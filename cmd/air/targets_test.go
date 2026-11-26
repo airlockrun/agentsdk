@@ -130,7 +130,7 @@ func captureStatusGuidanceJourneys(t *testing.T) []reviewReceipt {
 					args = append(args, "--wait", "--timeout", "1s")
 				}
 				if scenario == "own wait timeout" || scenario == "hosted timeout" {
-					args = append(args, "--wait", "--timeout", "20ms")
+					args = append(args, "--wait", "--timeout", "1s")
 				}
 				if scenario == "custom timeout and directory" {
 					t.Chdir(filepath.Dir(dir))

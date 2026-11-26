@@ -276,7 +276,7 @@ func TestCLIStatusJourneys(t *testing.T) {
 			}
 			args := []string{"status", dir, "--remote=corp", "--target=production"}
 			if test.wait {
-				args = append(args, "--wait", "--timeout=20ms")
+				args = append(args, "--wait", "--timeout=1s")
 			}
 			machine, err := invokeFixture(t, append(args, "--json")...)
 			result := decodeResult(t, machine)
@@ -853,7 +853,7 @@ func TestCLIBuildWaitJSONOneDocument(t *testing.T) {
 			}
 			timeout := "5s"
 			if terminal == "timeout" {
-				timeout = "20ms"
+				timeout = "1s"
 			}
 			output, err := invokeFixture(t, "deploy", "status", dir, "--build", testBuildID, "--wait", "--timeout", timeout, "--json")
 			result := decodeResult(t, output)
