@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -31,6 +32,22 @@ func runReviewCLI(t *testing.T, args []string, stdout, stderr *os.File) error {
 	t.Helper()
 	if binary := os.Getenv("AIR_CLI_CAPTURE_BINARY"); binary != "" {
 		command := exec.CommandContext(t.Context(), binary, args...)
+		// Frozen CLI binaries use the OS-native paths and cannot see the Go
+		// test overrides. Only run them where both directories are redirectable
+		// independently of the user's home directory.
+		switch runtime.GOOS {
+		case "darwin", "ios", "plan9":
+			t.Fatalf("external CLI capture cannot isolate config and cache on %s; unset AIR_CLI_CAPTURE_BINARY to run the in-process review", runtime.GOOS)
+		}
+		cfg, err := userConfigDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cache, err := userCacheDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		command.Env = append(os.Environ(), "XDG_CONFIG_HOME="+cfg, "XDG_CACHE_HOME="+cache, "AppData="+cfg, "LocalAppData="+cache)
 		command.Stdout, command.Stderr = stdout, stderr
 		return command.Run()
 	}
