@@ -253,5 +253,6 @@ func (a *Agent) RegisterMCP(m *MCP) *MCPHandle {
 		panic("agentsdk: duplicate RegisterMCP: " + copy.Slug)
 	}
 	a.mcps[copy.Slug] = &copy
+	a.registerResourceChange("mcp_server", copy.Slug, copy.OnChange)
 	return &MCPHandle{slug: copy.Slug, agent: a}
 }

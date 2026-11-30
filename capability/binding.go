@@ -35,3 +35,9 @@ func Qualified(kind Kind, target, alias, operation string) Path {
 }
 
 func AppAlias(slug string) string { return binding.AppAlias(slug) }
+
+// AppDependency identifies a consumer-local dependency slot. The provider
+// deployment is resolved by the host under this consumer's admitted run.
+func AppDependency(slug, operation string) Path {
+	return Qualified(AppTool, "dependency:"+slug, AppAlias(slug), operation)
+}

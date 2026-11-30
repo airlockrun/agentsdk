@@ -49,6 +49,12 @@ type User struct {
 	PlatformMember bool
 }
 
+// Application is the host-attributed acting application, never its owner.
+type Application struct {
+	ID   string
+	Name string
+}
+
 // Origin describes the initiating surface and the current execution mode.
 type Origin struct {
 	Interface Interface
@@ -60,13 +66,15 @@ type Origin struct {
 // Caller is an immutable snapshot of host-attributed execution metadata.
 // Its zero value is invalid. User and Origin return independent value snapshots.
 type Caller struct {
-	kind         CallerKind
-	access       Access
-	user         User
-	hasUser      bool
-	initiator    User
-	hasInitiator bool
-	origin       Origin
+	kind           CallerKind
+	access         Access
+	user           User
+	hasUser        bool
+	initiator      User
+	hasInitiator   bool
+	application    Application
+	hasApplication bool
+	origin         Origin
 }
 
 func (c Caller) requireValid() {
@@ -99,6 +107,13 @@ func (c Caller) User() (User, bool) {
 func (c Caller) Initiator() (User, bool) {
 	c.requireValid()
 	return c.initiator, c.hasInitiator
+}
+
+// Application returns the acting application when the host supplies its identity.
+// Application executions have no acting User; human attribution is Initiator.
+func (c Caller) Application() (Application, bool) {
+	c.requireValid()
+	return c.application, c.hasApplication
 }
 
 // Origin returns host-attributed source metadata, not authentication authority.
@@ -135,6 +150,9 @@ func callerFromWire(w wire.Caller) Caller {
 	}
 	if w.Initiator != nil {
 		c.initiator, c.hasInitiator = User(*w.Initiator), true
+	}
+	if w.Application != nil {
+		c.application, c.hasApplication = Application(*w.Application), true
 	}
 	return c
 }

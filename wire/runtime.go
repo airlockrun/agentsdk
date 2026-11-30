@@ -7,7 +7,7 @@ import (
 
 // AppRuntimeProtocol identifies the app capability execution contract, independent
 // of SDK semver and the JavaScript executor's framed protocol.
-const AppRuntimeProtocol = "airlock.app-runtime.v4"
+const AppRuntimeProtocol = "airlock.app-runtime.v5"
 
 func CheckAppRuntimeProtocol(reported string) error {
 	if reported != AppRuntimeProtocol {
@@ -44,6 +44,7 @@ type RuntimeContext struct {
 	BridgeID            string                  `json:"bridgeId,omitempty"`
 	ConversationID      string                  `json:"conversationId,omitempty"`
 	Caller              Caller                  `json:"caller"`
+	RuntimeGeneration   int64                   `json:"runtimeGeneration,omitempty"`
 	SupportedModalities []string                `json:"supportedModalities,omitempty"`
 	Job                 *RuntimeJobContext      `json:"job,omitempty"`
 	Definition          *RuntimeAgentDefinition `json:"definition,omitempty"`

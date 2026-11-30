@@ -115,5 +115,14 @@ func validateChildCapabilities(parent, child AgentDefinition) error {
 			return fmt.Errorf("child %s exceeds parent MCP selection: %s", child.Slug, slug)
 		}
 	}
+	bound = map[string]bool{}
+	for _, slug := range parent.Apps {
+		bound[slug] = true
+	}
+	for _, slug := range child.Apps {
+		if !bound[slug] {
+			return fmt.Errorf("child %s exceeds parent app dependency selection: %s", child.Slug, slug)
+		}
+	}
 	return nil
 }

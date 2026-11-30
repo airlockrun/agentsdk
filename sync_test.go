@@ -89,7 +89,7 @@ func TestSyncWithAirlock(t *testing.T) {
 	a.RegisterMCP(&MCP{
 		Slug: "docs", Name: "Docs", URL: "https://example.com/mcp", AuthMode: MCPAuthNone, BindingMode: BindingShared,
 	})
-	a.AddInstruction(&Instruction{Text: "Prefer concise answers.", Access: []Access{AccessUser}})
+	a.toolUsage = []ToolUsage{{Text: "Prefer concise answers.", Access: []Access{AccessUser}}}
 	a.RegisterModel(&ModelSlot{Slug: "writer", Capability: CapText, Description: "Writing model"})
 	jobHandle := RegisterJob(a, testJobDefinition(1))
 	jobHandle.Cron(&JobCron[testJobInput]{
@@ -166,8 +166,8 @@ func TestSyncWithAirlock(t *testing.T) {
 	if len(body.MCPServers) != 1 || body.MCPServers[0].Slug != "docs" || body.MCPServers[0].BindingMode != wire.BindingShared {
 		t.Fatalf("MCP servers = %+v", body.MCPServers)
 	}
-	if len(body.Instructions) != 1 || body.Instructions[0].Text != "Prefer concise answers." {
-		t.Fatalf("instructions = %+v", body.Instructions)
+	if len(body.ToolUsage) != 1 || body.ToolUsage[0].Text != "Prefer concise answers." {
+		t.Fatalf("toolUsage = %+v", body.ToolUsage)
 	}
 	if len(body.ModelSlots) != 1 || body.ModelSlots[0].Slug != "writer" {
 		t.Fatalf("model slots = %+v", body.ModelSlots)

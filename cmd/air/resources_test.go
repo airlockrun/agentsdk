@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,13 +12,72 @@ import (
 	"testing"
 )
 
+func TestNativeApplicationBindingUsesTargetConfiguration(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
+	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
+	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
+	puts := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
+			t.Error("lost authenticated configuration caller")
+		}
+		switch r.URL.Path {
+		case "/api/v1/agents/" + testBuildAgentID:
+			fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"app"}}`, testBuildAgentID)
+		case "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewRuntimeID:
+			fmt.Fprintf(w, `{"deployment":{"id":%q,"runtimeAgentId":%q,"appId":%q,"kind":"personal_preview","ownerUserId":%q,"ownerWorkspaceId":%q,"name":%q}}`, previewRuntimeID, previewRuntimeID, testBuildAgentID, previewOwnerID, previewWorkspaceID, previewName)
+		case prefix + "/bindings":
+			fmt.Fprintf(w, `{"runtimeAgentId":%q,"bindings":[{"type":"app","slug":"catalog","selection":"unbound","sourceKind":"UNBOUND"}]}`, previewRuntimeID)
+		case prefix + "/bindings/app/catalog":
+			puts++
+			if r.Method != http.MethodPut {
+				t.Errorf("unexpected mutation %s", r.Method)
+			}
+			var request airlockv1.SetTargetBindingRequest
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			if err := protoUnmarshal.Unmarshal(raw, &request); err != nil {
+				t.Error(err)
+			}
+			if request.AppDependency == nil || request.AppDependency.ProviderRuntimeId != fixtureJobID || request.AppDependency.Access != "user" || request.ResourceId != "" {
+				t.Errorf("unexpected consent: %v", &request)
+			}
+			fmt.Fprintf(w, `{"runtimeAgentId":%q,"bindings":[]}`, previewRuntimeID)
+		default:
+			t.Errorf("unexpected API %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	if err := saveLoginCredentials(server.URL, "developer@example.com", testAccessToken, ""); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	binding := agentBinding{}
+	binding.putRemote("corp", agentRemoteBinding{AirlockURL: server.URL, AgentID: testBuildAgentID, Previews: map[string]previewReference{testBuildAgentID: {DeploymentID: previewRuntimeID, Name: previewName}}})
+	if err := writeAgentBinding(dir, binding); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := captureCommandStdoutResult(t, func() error {
+		return cmdResources([]string{"bind", "preview/catalog", "--provider-runtime", fixtureJobID, "--access", "user", "--dir", dir})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if puts != 1 {
+		t.Fatalf("configuration PUT count=%d", puts)
+	}
+}
+
 func TestResourceDiscoverySeparationJourneys(t *testing.T) {
 	var receipts []reviewReceipt
 	for _, journey := range []string{"global", "name", "uuid", "slots", "slot", "candidates", "removed connector list", "resource help", "management help"} {
 		for _, machine := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/json=%t", journey, machine), func(t *testing.T) {
 				t.Chdir(t.TempDir())
-				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+				setCaptureProfile(t)
 				t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 				t.Setenv("SOL_COMMAND_CONTROL_SOCKET", "")
 				root := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
@@ -178,6 +239,47 @@ func TestResourceBindingCLI(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestResourceChangeDiagnosticsUseReadOnlyExactTarget(t *testing.T) {
+	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
+	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	root := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
+	diagnostics := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+testAccessToken {
+			t.Error("diagnostics lost read-only operator scope", r.Method, r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/agents/" + testBuildAgentID:
+			fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"app"}}`, testBuildAgentID)
+		case root:
+			fmt.Fprintf(w, `{"deployment":{"id":%q,"runtimeAgentId":%q,"appId":%q,"name":"production","kind":"production"}}`, testBuildAgentID, testBuildAgentID, testBuildAgentID)
+		case root + "/bindings":
+			fmt.Fprintf(w, `{"runtimeAgentId":%q,"bindings":[{"type":"app","slug":"catalog"}]}`, testBuildAgentID)
+		case root + "/bindings/app/catalog/changes":
+			diagnostics++
+			fmt.Fprint(w, `{"status":{"reason":"assessment_required","changeId":"exact-change","upgradeStatus":"denied"},"changes":[{"id":"exact-change","status":"pending","assessment":"awaiting_decision","upgradeStatus":"denied","denialReason":"permission_disabled","before":{"description":"old"},"after":{"description":"new behavior"}}]}`)
+		default:
+			t.Error("unexpected diagnostics route", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	if err := saveLoginCredentials(server.URL, "operator@example.com", testAccessToken, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, command := range []string{"status", "changes"} {
+		if err := cmdResources([]string{command, "production/catalog", "--type", "app", "--url", server.URL, "--agent", testBuildAgentID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if diagnostics != 2 {
+		t.Fatal("did not inspect exact target", diagnostics)
 	}
 }
 

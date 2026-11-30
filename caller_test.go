@@ -72,11 +72,12 @@ func TestCallerInvalidPanics(t *testing.T) {
 		"invalid run masks outer caller": func() {
 			CallerFromContext(contextWithRun(testcaller.With(context.Background(), testWireCaller("anonymous", wire.AccessPublic)), &run{}))
 		},
-		"kind":      func() { (Caller{}).Kind() },
-		"access":    func() { (Caller{}).Access() },
-		"user":      func() { (Caller{}).User() },
-		"initiator": func() { (Caller{}).Initiator() },
-		"origin":    func() { (Caller{}).Origin() },
+		"kind":        func() { (Caller{}).Kind() },
+		"access":      func() { (Caller{}).Access() },
+		"user":        func() { (Caller{}).User() },
+		"initiator":   func() { (Caller{}).Initiator() },
+		"origin":      func() { (Caller{}).Origin() },
+		"application": func() { (Caller{}).Application() },
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
@@ -85,6 +86,33 @@ func TestCallerInvalidPanics(t *testing.T) {
 				}
 			}()
 			call()
+		})
+	}
+}
+
+func TestCallerApplicationAndInitiatorRemainSeparate(t *testing.T) {
+	for _, human := range []bool{false, true} {
+		t.Run(map[bool]string{false: "scheduled", true: "human initiated"}[human], func(t *testing.T) {
+			w := testWireCaller("application", wire.AccessUser)
+			w.Application = &wire.CallerApplication{ID: "consumer", Name: "Consumer"}
+			if human {
+				w.Initiator = &wire.CallerUser{ID: "initiator", PlatformMember: true}
+			}
+			caller := callerFromWire(w)
+			if _, exists := caller.User(); exists {
+				t.Fatal("application impersonates a human")
+			}
+			app, exists := caller.Application()
+			if !exists || app.ID != "consumer" || caller.Kind() != CallerApplication {
+				t.Fatalf("application attribution=%+v exists=%t", app, exists)
+			}
+			if _, exists := caller.Initiator(); exists != human {
+				t.Fatal("initiator attribution lost or fabricated")
+			}
+			app.ID, w.Application.ID = "mutated", "mutated wire"
+			if app, _ := caller.Application(); app.ID != "consumer" {
+				t.Fatal("application metadata is mutable through a snapshot")
+			}
 		})
 	}
 }

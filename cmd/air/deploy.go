@@ -489,25 +489,9 @@ func getAgentDetail(ctx context.Context, baseURL, token, agentID string) (*airlo
 
 type staleSourceError struct {
 	statusCode int
-	gitRemote  string
-	gitBranch  string
 }
 
 func (e *staleSourceError) Error() string { return "source state is stale" }
-
-func deploySourceStateError(stale *staleSourceError, target agentRemoteBinding, baseURL, remoteName string) error {
-	if stale.gitRemote != "" {
-		branchArg := ""
-		if stale.gitBranch != "" {
-			branchArg = " --branch " + stale.gitBranch
-		}
-		return fmt.Errorf("the connected Git branch changed since this workspace last synced.\n\nClone the current branch into another directory:\n  git clone%s %s ../%s-latest\n\nMerge your changes there and push through Git", branchArg, stale.gitRemote, target.Slug)
-	}
-	if stale.statusCode == http.StatusPreconditionRequired {
-		return fmt.Errorf("Airlock already has source for %s (%s), but this workspace has no synchronized source state.\n\nClone the current source into another directory:\n  airlock clone %s ../%s-airlock --remote %s --url %s\n\nMerge your changes into that directory, then deploy from there:\n  cd ../%s-airlock\n  go tool air deploy -m \"Describe this deployment\"\n\nUse --force only to replace Airlock's current source", target.Slug, target.AgentID, target.AgentID, target.Slug, remoteName, baseURL, target.Slug)
-	}
-	return fmt.Errorf("Airlock source changed since this workspace last synced.\n\nClone the current source into another directory:\n  airlock clone %s ../%s-airlock --remote %s --url %s\n\nMerge your changes into that directory, then deploy from there:\n  cd ../%s-airlock\n  go tool air deploy -m \"Describe this deployment\"\n\nUse --force only to replace Airlock's current source", target.AgentID, target.Slug, remoteName, baseURL, target.Slug)
-}
 
 type acceptedSource struct {
 	State      string
@@ -516,7 +500,7 @@ type acceptedSource struct {
 	TaskID     string
 }
 
-func uploadSource(ctx context.Context, baseURL, token, sourcePath, dir, sourceETag, commitMessage, candidateConfig string) (acceptedSource, error) {
+func uploadSource(ctx context.Context, baseURL, token, sourcePath, dir, sourceETag, commitMessage, candidateConfig string, sourceBase workspaceSourceBase) (acceptedSource, error) {
 	archive, err := os.CreateTemp("", "air-source-upload-*.tar.gz")
 	if err != nil {
 		return acceptedSource{}, err
@@ -548,6 +532,13 @@ func uploadSource(ctx context.Context, baseURL, token, sourcePath, dir, sourceET
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/gzip")
+		if sourceBase.RuntimeID != "" || sourceBase.RevisionID != "" {
+			if !deployUUIDRe.MatchString(sourceBase.RuntimeID) || !deployUUIDRe.MatchString(sourceBase.RevisionID) {
+				return nil, errors.New("invalid saved workspace source base; clone/pull the target and reconcile local changes")
+			}
+			req.Header.Set(wire.SourceBaseRuntimeHeader, sourceBase.RuntimeID)
+			req.Header.Set(wire.SourceBaseRevisionHeader, sourceBase.RevisionID)
+		}
 		if sourceETag != "" {
 			req.Header.Set("If-Match", quoteETag(sourceETag))
 		}
@@ -568,8 +559,6 @@ func uploadSource(ctx context.Context, baseURL, token, sourcePath, dir, sourceET
 		_, _ = io.Copy(io.Discard, resp.Body)
 		return acceptedSource{}, &staleSourceError{
 			statusCode: resp.StatusCode,
-			gitRemote:  strings.TrimSpace(resp.Header.Get("X-Airlock-Git-Remote")),
-			gitBranch:  strings.TrimSpace(resp.Header.Get("X-Airlock-Git-Branch")),
 		}
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

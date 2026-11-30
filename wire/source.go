@@ -8,10 +8,12 @@ import (
 )
 
 const (
-	SourceStateHeader      = "X-Airlock-Source-State"
-	SourceRevisionHeader   = "X-Airlock-Source-Revision"
-	SourceGenerationHeader = "X-Airlock-Source-Generation"
-	SourceTaskHeader       = "X-Airlock-Task-ID"
+	SourceStateHeader        = "X-Airlock-Source-State"
+	SourceRevisionHeader     = "X-Airlock-Source-Revision"
+	SourceGenerationHeader   = "X-Airlock-Source-Generation"
+	SourceTaskHeader         = "X-Airlock-Task-ID"
+	SourceBaseRuntimeHeader  = "X-Airlock-Source-Base-Runtime"
+	SourceBaseRevisionHeader = "X-Airlock-Source-Base-Revision"
 
 	sourceETagPrefix = "airlock-source-v1:"
 )

@@ -7,6 +7,32 @@ complete final migration from earlier stable and prerelease SDKs. Apply only the
 instructions relevant to the application's source. An application already on
 v0.8.1 receives no instructions when rebuilding against v0.8.1.
 
+## v0.12.0
+
+Replace app `AddInstruction(&agentsdk.Instruction{...})` registrations with ordered
+`ToolUsage: []agentsdk.ToolUsage{{Access: []agentsdk.Access{agentsdk.AccessUser,
+agentsdk.AccessAdmin}, Text: "..."}}` in `agentsdk.Config`. Move each fragment's
+Text and Access unchanged, retaining order. Empty Access applies to all callers;
+explicit Access values match exactly. ToolUsage is tool inspection guidance, not
+system-prompt injection. Keep task-agent `AgentDefinition.Instructions` unchanged.
+Description is UI/discovery metadata, not producer contract assessment content.
+
+Native dependency consent selects a concrete provider deployment and access,
+without tool names. Remove `--tools` from native `air resources bind` invocations
+and `tools` from app candidate selections. All permitted native tools at the bound
+access are eligible after whole-contract assessment. Internal tools remain private.
+Rebuild host and apps together for exact runtime protocol v5; v4 images cannot
+sync with this host. Stored app guidance preserves its text, access and order.
+
+Applications using observable dependency adaptation can attach ordinary `OnChange`
+functions to App/MCP declarations. Callback return does not accept compatibility.
+Inspect whole metadata through `Changes` and target the exact receipt with
+`AcceptChange`, or use application-wide `Agent.RequestUpgrade` with `ChangeID` and
+`Reason`. Use stable job/agent request keys for asynchronous assessment. See
+[external changes](reference/changes.md) for scope, permission, selected-tool
+independence and practical application/platform lock recovery. These APIs are
+additive; adopting the lifecycle requires application source changes.
+
 ## v0.11.0
 
 Use `resources list` for global connector/resource discovery and `resources list preview`

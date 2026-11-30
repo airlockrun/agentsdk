@@ -24,7 +24,7 @@ func captureStatusGuidanceJourneys(t *testing.T) []reviewReceipt {
 	for _, scenario := range []string{"building", "queued", "candidate only", "saved running", "saved succeeded", "saved failed", "invalid saved task", "ready", "ready stale terminal cache", "failed older runtime", "stopped", "hosted building", "hosted queued", "hosted candidate only", "hosted saved running", "wait completed", "hosted wait completed", "own wait completed", "hosted own wait completed", "own wait timeout", "hosted timeout", "failed wait", "custom timeout and directory", "inspect building"} {
 		for _, machine := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/json=%t", scenario, machine), func(t *testing.T) {
-				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+				setCaptureProfile(t)
 				for _, name := range []string{"AIRLOCK_DEVELOPMENT_SESSION", "AIRLOCK_INTEGRATION_TOKEN", "AIRLOCK_TOKEN", "AIRLOCK_DEVELOPER_RUN_ID"} {
 					t.Setenv(name, "")
 				}

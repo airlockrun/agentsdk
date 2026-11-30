@@ -303,7 +303,7 @@ type MCPResourceContent struct {
 // AgentManifest is the complete canonical declaration of an agent image. The
 // SDK emits it in offline manifest mode and sends the same value during runtime
 // synchronization. Slices are deterministically ordered by their identifiers,
-// except Instructions, StartupHooks, and SuggestedPrompts, whose registration
+// except ToolUsage, StartupHooks, and SuggestedPrompts, whose declaration
 // order is semantic.
 type AgentManifest struct {
 	Capabilities      *AppCapabilities   `json:"capabilities,omitempty"`
@@ -320,10 +320,11 @@ type AgentManifest struct {
 	Routes            []RouteDef         `json:"routes"`
 	Topics            []TopicDef         `json:"topics"`
 	MCPServers        []MCPDef           `json:"mcpServers"`
+	Apps              []AppDef           `json:"apps,omitempty"`
 	Connections       []ConnectionDef    `json:"connections"`
 	EnvVars           []EnvVarDef        `json:"envVars"`
 	Directories       []DirectoryDef     `json:"directories"`
-	Instructions      []InstructionDef   `json:"instructions"`
+	ToolUsage         []ToolUsage        `json:"toolUsage"`
 	ModelSlots        []ModelSlotDef     `json:"modelSlots"`
 	StaticAssets      []StaticAssetDef   `json:"staticAssets"`
 	StartupHooks      []StartupHookDef   `json:"startupHooks"`
@@ -424,7 +425,7 @@ type SessionCompactResponse struct {
 	Revision string `json:"revision"`
 }
 
-type InstructionDef struct {
+type ToolUsage struct {
 	Text   string   `json:"text"`
 	Access []Access `json:"access,omitempty"`
 }
@@ -519,6 +520,17 @@ type JobCronDef struct {
 	InputSchemaHash  string          `json:"inputSchemaHash"`
 	OutputSchemaHash string          `json:"outputSchemaHash"`
 	Input            json.RawMessage `json:"input"`
+}
+
+// JobQueueFullResponse reports rejected admission, not accepted deferred work.
+type JobQueueFullResponse struct {
+	Code          string `json:"code"`
+	Error         string `json:"error"`
+	Retryable     bool   `json:"retryable"`
+	RuntimeID     string `json:"runtimeId"`
+	Limit         int64  `json:"limit"`
+	ObservedCount int64  `json:"observedCount"`
+	CountRelation string `json:"countRelation"`
 }
 
 // JobManifest is the canonical job declaration emitted by an agent image in

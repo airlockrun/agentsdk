@@ -3,7 +3,6 @@ package agentruntime
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/airlockrun/goai"
@@ -68,13 +67,13 @@ func compact(ctx context.Context, in Input, history []session.Message, prompt st
 			s.Messages[i].ID = uuid.NewString()
 		}
 	}
-	freed = max(0, estimate-session.EstimateMessagesTokens(s.Messages)-overhead)
-	if err := in.Store.Compact(ctx, s.Messages, freed); err != nil {
-		return nil, fmt.Errorf("persist compaction: %w", err)
-	}
 	s.Tokens = session.Tokens{Input: session.EstimateMessagesTokens(s.Messages) + overhead}
 	if s.IsOverflow() {
-		return nil, errors.New("agentruntime: compacted context and tool definitions exceed model input limit")
+		return nil, fmt.Errorf("%w: compacted context and tool definitions exceed model input limit", session.ErrContextUncompactable)
+	}
+	freed = max(0, estimate-s.Tokens.Input)
+	if err := in.Store.Compact(ctx, s.Messages, freed); err != nil {
+		return nil, fmt.Errorf("persist compaction: %w", err)
 	}
 	return s.Messages, nil
 }

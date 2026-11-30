@@ -22,7 +22,8 @@ import (
 type Config struct {
 	noUnkeyedLiterals
 
-	Description string // required — shown to users in the Airlock UI
+	Description string      // required — shown to users in the Airlock UI
+	ToolUsage   []ToolUsage // ordered, access-scoped help for inspecting and using app tools
 	// Icon identifies the app in the Airlock UI (app list, sidebar, header).
 	// It accepts one emoji, including multi-codepoint sequences, not an image
 	// URL, HTML, or an icon-library name. Choose an emoji for the app's domain.
@@ -77,6 +78,8 @@ type Agent struct {
 	routes           map[string]*Route
 	auths            map[string]*Connection
 	mcps             map[string]*MCP
+	apps             map[string]wire.AppDef
+	changeHandlers   map[string]func(context.Context, ResourceChange) error
 	envVars          map[string]*EnvVar
 	envConfig        wire.EnvConfigSnapshot
 	topics           map[string]*Topic
@@ -84,7 +87,7 @@ type Agent struct {
 	directories      []*directory // registration order; longest-prefix wins at lookup
 	connectors       map[string]*Connector
 
-	instructions     []*Instruction // access-scoped system prompt fragments; see AddInstruction
+	toolUsage        []ToolUsage
 	suggestedPrompts []wire.SuggestedPrompt
 	modelSlots       []*ModelSlot // named model slots; see RegisterModel
 	startHooks       []startHook
@@ -184,10 +187,17 @@ func (a *Agent) initializeRuntime(mode migrationMode, downTo int64) {
 }
 
 func newAgentRegistrationState(cfg Config) *Agent {
+	usage := make([]ToolUsage, len(cfg.ToolUsage))
+	for i, entry := range cfg.ToolUsage {
+		validateToolUsage(&entry)
+		entry.Access = append([]Access(nil), entry.Access...)
+		usage[i] = entry
+	}
 	uiContext, uiCancel := context.WithCancel(context.Background())
 	a := &Agent{
 		phase:            agentDefining,
 		description:      cfg.Description,
+		toolUsage:        usage,
 		icon:             cfg.Icon,
 		capabilities:     cfg.Capabilities,
 		sensitiveSet:     make(map[string]struct{}),
@@ -199,6 +209,7 @@ func newAgentRegistrationState(cfg Config) *Agent {
 		routes:           make(map[string]*Route),
 		auths:            make(map[string]*Connection),
 		mcps:             make(map[string]*MCP),
+		apps:             make(map[string]wire.AppDef),
 		envVars:          make(map[string]*EnvVar),
 		topics:           make(map[string]*Topic),
 		staticAssets:     make(map[string]*StaticAsset),

@@ -68,6 +68,7 @@ type cliOperation struct {
 	RuntimeID           string `json:"runtimeId,omitempty"`
 	Target              string `json:"target,omitempty"`
 	RequestID           string `json:"requestId,omitempty"`
+	LockID              string `json:"lockId,omitempty"`
 	HostID              string `json:"hostId,omitempty"`
 	ConnectorID         string `json:"connectorId,omitempty"`
 	JobID               string `json:"jobId,omitempty"`
@@ -371,6 +372,10 @@ func invokeCLI(args []string, stdout *os.File) error {
 			if result.Operation != nil && result.Operation.Admission == "accepted" {
 				code = "observation_permission_denied"
 			}
+		}
+		if operationNotApproved(err) && (result.Operation == nil || result.Operation.Admission != "accepted") {
+			code = "operation_not_approved"
+			result.Guidance = append([]cliAction{{Kind: "new_instruction", Message: "The operation was not approved or executed. No new approval request was created. Do not automatically resubmit or promise another permission card in a retry question. Report the outcome and wait for a fresh admitted user instruction, including an authenticated question answer, before requesting new permission through the normal approval flow; never replay the original shell command."}}, result.Guidance...)
 		}
 		var stale *staleSourceError
 		if errors.As(err, &stale) {

@@ -25,11 +25,9 @@ disposable local initialization; durable work belongs in a registered job.
 header, including public routes and assets. Airlock supplies credentials and
 caller attribution; app-token possession is not proof of human identity.
 
-Web, bridge, and global MCP conversations expose registered tools in `run_js` as
-`apps.<alias>.tools.<name>(input)` after app discovery, with no bare `tools`
-global. Airlock publishes their schemas during inspection and validates inputs.
-Application-owned task agents are separate model loops with definition-private
-`tools.<name>` bindings inside synchronous `run_js` calls.
+Web, bridge, and global MCP tools use `apps.<alias>.tools.<name>` in `run_js`.
+Application task agents have definition-private `tools.<name>` bindings;
+native dependency catalogues are detailed in `/libs/agentsdk/reference/apps.md`.
 
 Airlock is the runtime around the agent: auth, storage (S3-like), the LLM
 proxy, credential injection for outbound HTTP/MCP, conversation history,
@@ -45,9 +43,12 @@ Read the relevant companion at its build-container path:
 
 - **[Local development](reference/local-development.md)** (`/libs/agentsdk/reference/local-development.md`) — offline builds, generated files, deterministic tests and non-Go service packaging.
 - **[Environment configuration](reference/environment.md)** (`/libs/agentsdk/reference/environment.md`) — declared environment slots, immutable startup snapshots, and explicit target restarts.
+- **[Recoverable locks](reference/locks.md)** (`/libs/agentsdk/reference/locks.md`) — exact Lock/Locks/Unlock, public diagnostics and authenticated operator recovery.
+- **[External changes](reference/changes.md)** (`/libs/agentsdk/reference/changes.md`) — OnChange, exact acceptance, application-wide RequestUpgrade and resource Status.
 
 - **[Runtime ingress](reference/ingress.md)** (`/libs/agentsdk/reference/ingress.md`) - host delivery authentication, attribution, health/manifest exceptions, and HTTP tests.
 - **[Caller identity](reference/caller.md)** (`/libs/agentsdk/reference/caller.md`) - snapshots, origin, and test callers.
+- **Native app dependencies** — /libs/agentsdk/reference/apps.md.
 - **[Task agents](reference/agents.md)** (`/libs/agentsdk/reference/agents.md`) - typed application-owned agents, private tools, budgets, durable IDs, and continuation.
 - **Stored scripts** — /libs/agentsdk/reference/scripts.md.
 - **[Object storage](reference/files.md)** (`/libs/agentsdk/reference/files.md`) — `RegisterDirectory`, the
@@ -366,31 +367,27 @@ alongside the signature.
 database, and storage context. Hosted chat executes JavaScript in an isolated
 Deno runtime and invokes app tools through the authenticated capability endpoint.
 
-## AddInstruction — access-scoped system prompt fragments
+## ToolUsage — access-scoped app tool guidance
 
-Airlock already renders a base system prompt covering `run_js`, registered
-tools (with TS signatures), MCP tools, connection helpers, public-caller safety
-guards, and environment context (date, platform, conversation id). **Do not
-re-declare any of that.** `AddInstruction` is only for content the baseline
-can't infer:
-
-- The agent's persona, tone, voice
-- Domain rules the LLM can't deduce from the tool signatures
-- Per-access behavior differences the user explicitly asked for
+`Description` is UI/discovery metadata. Declare tool workflow guidance in Config:
 
 ```go
-agent.AddInstruction(&agentsdk.Instruction{
-    Text: "You are a concise events assistant for the Berlin meetup. Answer in English.",
-})
-agent.AddInstruction(&agentsdk.Instruction{
-    Text:   "Public callers: only answer questions about event times and location.",
-    Access: []agentsdk.Access{agentsdk.AccessPublic},
+agent := agentsdk.New(agentsdk.Config{
+    Description: "Berlin meetup event tools",
+    ToolUsage: []agentsdk.ToolUsage{
+        {Text: "Look up event details before changing a booking."},
+        {Access: []agentsdk.Access{agentsdk.AccessUser, agentsdk.AccessAdmin},
+         Text: "Use the booking identifier returned by lookup when updating a booking."},
+    },
 })
 ```
 
-Multiple calls accumulate in registration order. Empty `Access` slice = visible
-to every caller. **Scope:** chat-style runs only (web UI, bridges). Webhooks and
-jobs invoke your Go handler directly and never build a system prompt.
+Entries retain declaration order and are defensively copied. Empty `Access` means
+all callers; nonempty lists match access exactly, not hierarchically. Duplicate
+access values and empty text are rejected. Applicable help is exposed during app
+inspection and native dependency tool inspection, not injected into a system
+prompt. Native dependency assessment includes applicable help and accessible tool
+contracts, but excludes app Description and inaccessible guidance.
 
 ## RegisterWebhook
 
@@ -577,48 +574,12 @@ agent.RegisterMCP(&agentsdk.MCP{
 
 ## RegisterEnvVar — operator-configured environment variables
 
-**Use sparingly.** For ordinary configuration, just define values in code —
-env vars add operator burden for no benefit. For credentials that authenticate
-proxied HTTP/MCP calls, prefer `RegisterConnection` / `RegisterMCP` with
-`AuthInjection` — Airlock injects the credential at proxy time and the agent
-code never touches it.
-
-`RegisterEnvVar` is for the cases those don't cover: the user explicitly asked
-for a configurable env var, or you're shelling out to a CLI that reads its
-credentials from environment variables. Two flavours, controlled by `Secret`:
-
-```go
-// Plain config — operator sees/edits the value in the UI; Default ships a
-// working setting.
-region := agent.RegisterEnvVar(&agentsdk.EnvVar{
-    Slug:        "aws_region",
-    Description: "Default AWS region",
-    Default:     "us-east-1",
-    Pattern:     `^[a-z]{2}-[a-z]+-\d$`, // optional regex; rejected on save if no match
-})
-
-// Secret — write-only in the UI (rotate, no read-back). Added to the redact set
-// before startup hooks. Default is forbidden for secrets (the SDK panics).
-accessKey := agent.RegisterEnvVar(&agentsdk.EnvVar{
-    Slug: "aws_access_key_id", Description: "AWS IAM access key id",
-    Secret: true, Pattern: `^AKIA[0-9A-Z]{16}$`,
-})
-```
-
-Use the credential by reading it inside a tool and passing it to the subprocess
-environment (`cmd.Env = append(os.Environ(), "AWS_ACCESS_KEY_ID="+ak, ...)`).
-
-**`Get`'s contract**: reads the immutable process-start snapshot, using the stored
-value (or `Default`, or `""` if neither). It performs no network I/O. Errors
-report unavailable runtime/configuration or a value that doesn't match the declared `Pattern` — including the empty
-string. So if you declare `Pattern: "^.+$"` (or any tighter regex), `err != nil`
-is exactly your "operator hasn't configured this yet" signal; no separate
-`if v == ""` guard is needed. With no `Pattern`, `("", nil)` is a valid return
-and your code decides what to do with it. Surface the slug in the error so the
-operator knows what to set in the Environment settings subcategory. Saving a
-value does not refresh or restart a running app; explicitly restart the target
-to load it. See [environment configuration](reference/environment.md) for
-snapshot compatibility, presence counts and CLI status.
+**Use sparingly.** Prefer code constants for ordinary configuration and
+`RegisterConnection` / `RegisterMCP` with `AuthInjection` for proxied credentials.
+Use `RegisterEnvVar` for explicitly requested configuration or subprocess credentials.
+`Get` reads an immutable startup snapshot; saving requires an explicit target restart.
+See [environment configuration](reference/environment.md) for declaration examples,
+required-value patterns, secret handling, snapshot compatibility and CLI status.
 
 ## Seal / Unseal — persist secrets the agent generates at runtime
 

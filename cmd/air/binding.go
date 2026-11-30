@@ -18,6 +18,13 @@ const bindingSchema = "targets-v1"
 type agentBinding struct {
 	DefaultRemote string
 	Remotes       map[string]agentRemoteBinding
+	SourceBase    workspaceSourceBase
+}
+
+// SourceBase describes the files in this directory, independently of target
+// selection and observed target ETags. Only source synchronization advances it.
+type workspaceSourceBase struct {
+	Origin, RuntimeID, RevisionID string
 }
 
 type agentRemoteBinding struct {
@@ -120,6 +127,12 @@ func loadAgentBinding(dir string) (agentBinding, bool, error) {
 				b.DefaultRemote = unquoted
 			case "schema":
 				schema = unquoted
+			case "source_base_origin":
+				b.SourceBase.Origin = unquoted
+			case "source_base_runtime":
+				b.SourceBase.RuntimeID = unquoted
+			case "source_base_revision":
+				b.SourceBase.RevisionID = unquoted
 			default:
 				return agentBinding{}, false, fmt.Errorf("%s: unknown top-level key %q", path, key)
 			}
@@ -196,6 +209,9 @@ func loadAgentBinding(dir string) (agentBinding, bool, error) {
 	if schema != bindingSchema {
 		return agentBinding{}, false, fmt.Errorf("%s: unsupported alpha binding schema", path)
 	}
+	if err := validateWorkspaceSourceBase(b.SourceBase); err != nil {
+		return agentBinding{}, false, fmt.Errorf("%s: %w", path, err)
+	}
 	for _, remote := range b.Remotes {
 		for _, ref := range remote.Previews {
 			if !deployUUIDRe.MatchString(ref.DeploymentID) || !validRemoteName(ref.Name) || ref.Name == "preview" || ref.Name == "production" {
@@ -218,6 +234,9 @@ func loadAgentBinding(dir string) (agentBinding, bool, error) {
 }
 
 func writeAgentBinding(dir string, b agentBinding) error {
+	if err := validateWorkspaceSourceBase(b.SourceBase); err != nil {
+		return err
+	}
 	if b.DefaultRemote == "" {
 		return fmt.Errorf("%s: default_remote is required", agentBindingPath)
 	}
@@ -240,6 +259,13 @@ func writeAgentBinding(dir string, b agentBinding) error {
 	}
 	var content strings.Builder
 	fmt.Fprintf(&content, "schema = %s\ndefault_remote = %s\n", strconv.Quote(bindingSchema), strconv.Quote(b.DefaultRemote))
+	for _, field := range []struct{ key, value string }{
+		{"source_base_origin", b.SourceBase.Origin}, {"source_base_runtime", b.SourceBase.RuntimeID}, {"source_base_revision", b.SourceBase.RevisionID},
+	} {
+		if field.value != "" {
+			fmt.Fprintf(&content, "%s = %s\n", field.key, strconv.Quote(field.value))
+		}
+	}
 	var names []string
 	for name := range b.Remotes {
 		names = append(names, name)
@@ -337,6 +363,19 @@ func writeAgentBinding(dir string, b agentBinding) error {
 	}
 	closed = true
 	return os.Rename(tmpPath, path)
+}
+
+func validateWorkspaceSourceBase(base workspaceSourceBase) error {
+	if base == (workspaceSourceBase{}) {
+		return nil
+	}
+	if _, err := canonicalAuthOrigin(base.Origin); err != nil {
+		return fmt.Errorf("invalid workspace source base origin: %w", err)
+	}
+	if !deployUUIDRe.MatchString(base.RuntimeID) || !deployUUIDRe.MatchString(base.RevisionID) {
+		return errors.New("workspace source base requires an origin, runtime and immutable revision; clone or pull before publishing")
+	}
+	return nil
 }
 
 func (b agentBinding) remote(name string) (agentRemoteBinding, bool) {

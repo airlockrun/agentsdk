@@ -610,6 +610,7 @@ const (
 // to call tools from Go.
 type MCP struct {
 	noUnkeyedLiterals
+	OnChange func(context.Context, ResourceChange) error
 
 	Slug     string  // unique per agent; binds as mcp_{slug} in run_js
 	Name     string  // required
@@ -634,11 +635,9 @@ type MCPToolCallResponse = wire.MCPToolCallResponse
 // image/audio; Name for resource_link display.
 type MCPContent = wire.MCPContent
 
-// Instruction is the self-contained declaration passed to agent.AddInstruction.
-// The Text fragment is appended to the system prompt for runs whose caller
-// access matches one of the listed Access levels. Empty Access slice means
-// "applies to every access level."
-type Instruction struct {
+// ToolUsage declares app tool guidance exposed during inspection. Entries retain
+// declaration order. Access matches exactly; an empty slice applies to all callers.
+type ToolUsage struct {
 	noUnkeyedLiterals
 
 	Text   string

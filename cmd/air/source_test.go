@@ -46,6 +46,9 @@ func TestCmdCloneCreatesBoundWorkspace(t *testing.T) {
 		t.Fatalf("binding = %#v, ok=%v, err=%v", binding, ok, err)
 	}
 	remote, ok := binding.remote(defaultRemoteName)
+	if binding.SourceBase != (workspaceSourceBase{Origin: srv.URL, RuntimeID: agentID, RevisionID: testSourceRevision}) {
+		t.Fatalf("clone did not bind directory to its actual source base: %+v", binding.SourceBase)
+	}
 	if !ok || remote.AgentID != agentID || remote.Targets[agentID].SourceState != state || remote.Targets[agentID].SourceETag == "" || remote.AirlockURL != srv.URL {
 		t.Fatalf("remote = %#v, ok=%v", remote, ok)
 	}
@@ -226,10 +229,11 @@ func TestUploadSourceSendsPrecondition(t *testing.T) {
 		t.Fatal(err)
 	}
 	version := wire.SourceVersion{Revision: testSourceRevision, Generation: 4}
-	var gotMatch, gotMessage string
+	var gotMatch, gotMessage, gotBaseRuntime, gotBaseRevision string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMatch = r.Header.Get("If-Match")
 		gotMessage = r.Header.Get("X-Airlock-Commit-Message")
+		gotBaseRuntime, gotBaseRevision = r.Header.Get(wire.SourceBaseRuntimeHeader), r.Header.Get(wire.SourceBaseRevisionHeader)
 		w.Header().Set(wire.SourceStateHeader, state)
 		w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
 		w.Header().Set(wire.SourceGenerationHeader, "4")
@@ -237,12 +241,16 @@ func TestUploadSourceSendsPrecondition(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
 	defer srv.Close()
-	got, err := uploadSource(context.Background(), srv.URL, "token", "/api/v1/agents/agent/source", dir, version.ETag(), "Add reminders", "")
+	base := workspaceSourceBase{RuntimeID: testBuildAgentID, RevisionID: previewOwnerID}
+	got, err := uploadSource(context.Background(), srv.URL, "token", "/api/v1/agents/agent/source", dir, version.ETag(), "Add reminders", "", base)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.State != state || unquoteETag(gotMatch) != version.ETag() || gotMessage != "Add reminders" {
 		t.Fatalf("accepted=%#v If-Match=%q message=%q", got, gotMatch, gotMessage)
+	}
+	if gotBaseRuntime != base.RuntimeID || gotBaseRevision != base.RevisionID || gotBaseRevision == version.Revision {
+		t.Fatalf("actual source base replaced by fresh target metadata: runtime=%s revision=%s", gotBaseRuntime, gotBaseRevision)
 	}
 }
 

@@ -125,6 +125,7 @@ func cmdClone(args []string) (retErr error) {
 	target.AirlockURL = baseURL
 	target.Targets = map[string]targetSourceBinding{selected.info.Id: {Name: selected.info.Name, OwnerUserID: selected.info.OwnerUserId, SourceETag: metadata.ETag, SourceState: metadata.State}}
 	binding := agentBinding{}
+	binding.SourceBase = workspaceSourceBase{Origin: baseURL, RuntimeID: selected.info.Id, RevisionID: metadata.Revision}
 	binding.putRemote(remoteName, target)
 	if err := writeAgentBinding(dst, binding); err != nil {
 		return err
@@ -227,6 +228,9 @@ func cmdPull(args []string) error {
 		if err := selected.saveSource(state); err != nil {
 			return err
 		}
+		if err := selected.saveSourceBase(metadata.Revision); err != nil {
+			return err
+		}
 		fmt.Println("Local source already matches Airlock")
 		setResult(map[string]string{"directory": dir, "source": "matches"}, "completed")
 		return nil
@@ -252,6 +256,9 @@ func cmdPull(args []string) error {
 	}
 	state.SourceState, state.SourceETag = remoteState, metadata.ETag
 	if err := selected.saveSource(state); err != nil {
+		return err
+	}
+	if err := selected.saveSourceBase(metadata.Revision); err != nil {
 		return err
 	}
 	setSelectedContext(selected)

@@ -561,6 +561,67 @@ func TestCLIPreviewAcceptedAndFailedWaitDoNotReplay(t *testing.T) {
 	}
 }
 
+func TestCLIDeploymentNotApprovedDoesNotCreateOrReplayApproval(t *testing.T) {
+	for _, jsonMode := range []bool{false, true} {
+		t.Run(fmt.Sprint(jsonMode), func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
+			t.Setenv("SOL_COMMAND_CONTROL_SOCKET", "")
+			dir := t.TempDir()
+			mustWrite(t, filepath.Join(dir, "go.mod"), "module candidate\n")
+			uploads := 0
+			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/agents/" + testBuildAgentID:
+					fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"candidate"}}`, testBuildAgentID)
+				case "/api/v1/agent-sdk":
+					fmt.Fprintf(w, `{"version":%q}`, agentsdk.Version)
+				case prefix:
+					fmt.Fprintf(w, `{"deployment":{"id":%q,"appId":%q,"runtimeAgentId":%q,"kind":"production","name":"production","status":"draft"}}`, testBuildAgentID, testBuildAgentID, testBuildAgentID)
+				case prefix + "/source":
+					if r.Method != http.MethodPut {
+						t.Errorf("unexpected source method %s", r.Method)
+					}
+					uploads++
+					w.WriteHeader(http.StatusForbidden)
+					fmt.Fprint(w, `{"error":"operation_not_approved","detail":"Operation not approved. No new approval request was created. A fresh user instruction is required before requesting new permission."}`)
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			if err := saveLoginCredentials(server.URL, "developer@example.test", testAccessToken, ""); err != nil {
+				t.Fatal(err)
+			}
+			binding := agentBinding{}
+			binding.putRemote("default", agentRemoteBinding{AirlockURL: server.URL, AgentID: testBuildAgentID})
+			if err := writeAgentBinding(dir, binding); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"deploy", dir, "--target", "production", "-m", "Deploy"}
+			if jsonMode {
+				args = append(args, "--json")
+			}
+			output, err := invokeFixture(t, args...)
+			if err == nil || uploads != 1 {
+				t.Fatalf("denial replayed: %v uploads=%d %s", err, uploads, output)
+			}
+			if !strings.Contains(err.Error(), "Deployment not approved") || !strings.Contains(err.Error(), "No new approval request was created") {
+				t.Fatal(err)
+			}
+			if jsonMode {
+				result := decodeResult(t, output)
+				if result.Error.Code != "operation_not_approved" || result.Error.ApprovalID != "" || result.Status != "failed" || result.Operation.Admission != "blocked" || result.Guidance[0].Kind != "new_instruction" {
+					t.Fatalf("terminal denial became pending approval: %s", output)
+				}
+			}
+			t.Logf("error: %v\nstdout: %s", err, output)
+		})
+	}
+}
+
 func TestCLILoginPendingJSONOmitsCredentials(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("AIRLOCK_TOKEN", "")

@@ -486,7 +486,7 @@ goai is distributed. See LICENSE for the full license text.
 
 
 ================================================================================
-github.com/airlockrun/sol v0.1.23
+github.com/airlockrun/sol v0.1.24
 ================================================================================
 Copyright 2026 Oleg Karpov
 

@@ -18,11 +18,12 @@ if !ok {
 | `Kind() CallerKind` | `CallerAnonymous`, `CallerUser`, or `CallerApplication`: who the work acts as. |
 | `Access() Access` | App access: `AccessPublic`, `AccessUser`, or `AccessAdmin`. Not an identity or platform membership check. |
 | `User() (User, bool)` | The human the work acts as, present for a user caller. |
+| `Application() (Application, bool)` | The acting application, with stable logical `ID` and display `Name`, when supplied by the host. Never its owner or binding creator. |
 | `Initiator() (User, bool)` | The human who initiated the work, when present. Attribution, not an alternate authorization identity. |
 | `Origin() Origin` | Source interface, platform/client metadata, and execution kind. |
 
 The snapshot is not a credential or a live authorization query. Its fields are
-private, its zero value is invalid, and returned user/origin values do not mutate
+private, its zero value is invalid, and returned user/application/origin values do not mutate
 execution state. Host operations independently restore and revalidate the
 admitted run's authority.
 Invocation receipts, job lease tokens, sessions, and credential coordinates are
@@ -42,10 +43,12 @@ There are no external identity attributes, provider APIs, or `externalAuth`
 implementation.
 
 Anonymous callers have no human user. Application callers act as the app, not
-its owner. App-owned webhooks, crons, and native work have neither a human user
-nor a human initiator; never fill either from the app owner. There is no app-owned
-launch-with-human-initiator feature. User-initiated jobs remain user work and
-preserve their user initiator.
+its owner. App-owned webhooks, crons, and native work do not manufacture a human
+initiator. Native app-dependency tools act as the consuming application and may
+retain the separately attributed human who initiated the consumer execution.
+Their durable jobs preserve that application caller and attribution after the
+foreground tool returns. Ordinary user-initiated jobs remain user work and
+preserve their user initiator. A human initiator is never an alternate grant.
 
 ## Origin
 

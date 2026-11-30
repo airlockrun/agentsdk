@@ -37,6 +37,20 @@ directs the user to the pending confirmation in the developer conversation.
 Do not replay the whole shell. Capture complete stdout separately from stderr and
 check process outcome before JSON parsing; truncating or merging streams loses this contract.
 
+`operation_not_approved` is a terminal approval-intent denial (HTTP 403), not
+`approval_required`: no new approval request or permission card was created.
+Deployment reports "Deployment not approved" and blocked admission; the target
+was not changed by that blocked deployment. Human and JSON diagnostics retain
+the server's explanation. JSON guidance `new_instruction` directs the agent to
+report the outcome and wait for fresh admitted user intent before requesting
+permission through the normal flow. Do not automatically resubmit, reuse an old
+approval, or promise another permission card in a retry-question loop. A live
+matching grant remains reusable without a new permission request.
+An authenticated question answer can establish fresh intent through its exact
+admitted continuation; it is not approval and does not reset an old decision.
+Act on a fresh instruction through the ordinary permission flow without requiring
+the user to repeat the same instruction in free text or answer another retry question.
+
 Every public command accepts `--json` before the payload separator. Stdout
 contains one JSON document. Diagnostics, progress and local subprocess logs
 use stderr; there is no implicit JSON Lines or streaming JSON mode.
