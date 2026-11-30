@@ -101,8 +101,8 @@ func (a *Agent) validateRegistrations() {
 	for _, m := range a.mcps {
 		validateMCP(m)
 	}
-	for _, i := range a.instructions {
-		validateInstruction(i)
+	for _, i := range a.toolUsage {
+		validateToolUsage(&i)
 	}
 	seenModels := make(map[string]struct{}, len(a.modelSlots))
 	for _, slot := range a.modelSlots {
@@ -437,18 +437,15 @@ func validateMCP(m *MCP) {
 	validateBindingMode(fmt.Sprintf("RegisterMCP(%q)", m.Slug), m.BindingMode, m.AuthMode == MCPAuthNone)
 }
 
-func validateInstruction(i *Instruction) {
-	if i == nil {
-		panic("agentsdk: AddInstruction: nil *Instruction")
-	}
+func validateToolUsage(i *ToolUsage) {
 	if strings.TrimSpace(i.Text) == "" {
-		panic("agentsdk: AddInstruction: Text is required")
+		panic("agentsdk: Config.ToolUsage: Text is required")
 	}
 	seen := make(map[Access]struct{}, len(i.Access))
 	for _, access := range i.Access {
-		validateAccess("AddInstruction", access)
+		validateAccess("Config.ToolUsage", access)
 		if _, ok := seen[access]; ok {
-			panic(fmt.Sprintf("agentsdk: AddInstruction: duplicate Access %q", access))
+			panic(fmt.Sprintf("agentsdk: Config.ToolUsage: duplicate Access %q", access))
 		}
 		seen[access] = struct{}{}
 	}

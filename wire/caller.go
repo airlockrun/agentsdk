@@ -17,11 +17,18 @@ const maxCallerHeaderBytes = 16 << 10
 
 // Caller is host-attributed execution metadata, not an authentication credential.
 type Caller struct {
-	Kind      string       `json:"kind"`
-	Access    Access       `json:"access"`
-	User      *CallerUser  `json:"user,omitempty"`
-	Initiator *CallerUser  `json:"initiator,omitempty"`
-	Origin    CallerOrigin `json:"origin"`
+	Kind        string             `json:"kind"`
+	Access      Access             `json:"access"`
+	User        *CallerUser        `json:"user,omitempty"`
+	Initiator   *CallerUser        `json:"initiator,omitempty"`
+	Application *CallerApplication `json:"application,omitempty"`
+	Origin      CallerOrigin       `json:"origin"`
+}
+
+// CallerApplication identifies the acting application, not its owner or creator.
+type CallerApplication struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type CallerUser struct {
@@ -40,6 +47,9 @@ type CallerOrigin struct {
 
 // Validate checks metadata consistency without establishing authority or resolving identity.
 func (c Caller) Validate() error {
+	if c.Application != nil && (c.Kind != "application" || strings.TrimSpace(c.Application.ID) == "") {
+		return errors.New("application identity requires an application caller and a nonempty ID")
+	}
 	switch c.Access {
 	case AccessPublic, AccessUser, AccessAdmin:
 	default:

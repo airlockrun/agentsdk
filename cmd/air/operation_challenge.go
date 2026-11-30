@@ -14,6 +14,11 @@ import (
 
 type approvalRequiredError struct{ id string }
 
+func operationNotApproved(err error) bool {
+	var status *httpStatusError
+	return errors.As(err, &status) && status.StatusCode == http.StatusForbidden && status.Message == "operation_not_approved"
+}
+
 func (e *approvalRequiredError) Error() string {
 	return "approval_required: " + e.id + "; protected operation was not executed; resolve the pending human confirmation in the developer conversation; do not replay the whole shell command"
 }

@@ -9,6 +9,37 @@ import (
 	"github.com/airlockrun/agentsdk/wire"
 )
 
+func TestNativeAppDependencyCatalogUsesSelectedNativeContracts(t *testing.T) {
+	input, output := json.RawMessage(`{"type":"object","description":"native input","required":["query"],"properties":{"query":{"type":"string"}}}`), json.RawMessage(`{"type":"string","description":"native output"}`)
+	native := wire.ToolDef{Name: "inspect", Description: "Provider description", Access: wire.AccessAdmin, InputSchema: input, OutputSchema: output, InputExamples: []json.RawMessage{json.RawMessage(`{"query":"example"}`)}}
+	manifest := wire.AgentManifest{Apps: []wire.AppDef{{Slug: "first", Name: "First", Description: "First slot", RequiredAccess: wire.AccessUser}, {Slug: "second", Name: "Second", Description: "Second slot", RequiredAccess: wire.AccessAdmin}}}
+	defs, err := Catalog(manifest, Discovery{AppTools: map[string][]wire.ToolDef{"first": {native}, "second": {native}, "undeclared": {native}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var apps []Definition
+	for _, d := range defs {
+		if d.Path.Kind() == AppTool {
+			apps = append(apps, d)
+		}
+	}
+	if len(apps) != 2 || apps[0].Path.ID() == apps[1].Path.ID() || apps[0].Path.Direct() == apps[1].Path.Direct() || apps[0].Path.JS() == apps[1].Path.JS() {
+		t.Fatalf("two consumer slots must have independent identities: %+v", apps)
+	}
+	for _, d := range apps {
+		if d.Target != Platform || !strings.HasPrefix(d.Path.CanonicalNamespace(), "dependency:") || d.Description != native.Description || !reflect.DeepEqual(d.InputSchema, input) || !reflect.DeepEqual(d.OutputSchema, output) || !reflect.DeepEqual(d.InputExamples, native.InputExamples) {
+			t.Fatalf("native contract was wrapped or lost: %+v", d)
+		}
+		if !strings.HasPrefix(d.Path.JS(), "apps.") || !strings.Contains(d.Path.JS(), ".tools.inspect") {
+			t.Fatalf("unexpected native dependency namespace: %s", d.Path.JS())
+		}
+	}
+	native.Access = wire.AccessInternal
+	if _, err := Catalog(manifest, Discovery{AppTools: map[string][]wire.ToolDef{"first": {native}}}); err == nil {
+		t.Fatal("private provider tool leaked into consumer catalog")
+	}
+}
+
 func TestMCPOutputSchemaDescribesResponseEnvelope(t *testing.T) {
 	remote := json.RawMessage(`{"type":"array","items":{"type":"integer"}}`)
 	defs, err := Catalog(wire.AgentManifest{MCPServers: []wire.MCPDef{{Slug: "external", BindingMode: wire.BindingPerUser}}}, Discovery{MCPSchemas: map[string][]wire.MCPToolSchema{"external": {{Name: "lookup", OutputSchema: remote}}}})
@@ -139,11 +170,14 @@ func TestIdentityDoesNotUsePresentationAliases(t *testing.T) {
 func TestDefinitionCatalogPrivacy(t *testing.T) {
 	d := wire.AgentDefinition{Slug: "worker", Description: "Work", Instructions: "Finish", ModelSlot: "reasoning",
 		InputSchema: []byte(`{"type":"object"}`), OutputSchema: []byte(`{"type":"object"}`), Budget: wire.AgentBudget{Steps: 150}, MaxAttempts: 1, MaxConcurrency: 1,
+		Apps: []string{"private_app"},
 		MCPs: []string{"private"}, Tools: []wire.AgentToolDefinition{{Name: "private_tool", Description: "Private", InputSchema: []byte(`{}`), OutputSchema: []byte(`{}`)}}}
 	d.ContractHash, _ = wire.AgentDefinitionHash(d)
 	m := wire.AgentManifest{AgentDefinitions: []wire.AgentDefinition{d}, ModelSlots: []wire.ModelSlotDef{{Slug: "reasoning", Capability: "text"}},
+		Apps:  []wire.AppDef{{Slug: "private_app", Name: "Private", Description: "Task dependency", RequiredAccess: wire.AccessUser}, {Slug: "chat_app", Name: "Chat", Description: "Chat dependency", RequiredAccess: wire.AccessUser}},
 		Tools: []wire.ToolDef{{Name: "global_tool", Access: wire.AccessUser}}, MCPServers: []wire.MCPDef{{Slug: "private", BindingMode: wire.BindingShared}, {Slug: "chat", BindingMode: wire.BindingPerUser}}}
 	discovery := Discovery{MCPSchemas: map[string][]wire.MCPToolSchema{"private": {{Name: "lookup"}}, "chat": {{Name: "search"}}}}
+	discovery.AppTools = map[string][]wire.ToolDef{"private_app": {{Name: "lookup", Access: wire.AccessUser}}, "chat_app": {{Name: "search", Access: wire.AccessUser}}}
 	for _, scoped := range []bool{false, true} {
 		t.Run(map[bool]string{false: "chat", true: "task"}[scoped], func(t *testing.T) {
 			var defs []Definition
@@ -163,6 +197,9 @@ func TestDefinitionCatalogPrivacy(t *testing.T) {
 			wantPrivateMCP := true
 			if found["tool//private_tool"] != scoped || found["mcp/private/lookup"] != wantPrivateMCP || found["tool//global_tool"] == scoped || found["mcp/chat/search"] == scoped {
 				t.Fatalf("inventory=%v", found)
+			}
+			if !found[AppDependency("private_app", "lookup").ID()] || found[AppDependency("chat_app", "search").ID()] == scoped {
+				t.Fatalf("task dependency selection escaped its immutable definition: %v", found)
 			}
 		})
 	}

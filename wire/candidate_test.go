@@ -52,3 +52,33 @@ func TestCandidateResourceAcknowledgmentContract(t *testing.T) {
 		})
 	}
 }
+
+func TestCandidateAppSelectionRequiresExplicitConsent(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		selection CandidateSelection
+		valid     bool
+	}{
+		{"user access", CandidateSelection{Type: "app", Slug: "crm", ResourceID: "11111111-1111-1111-1111-111111111111", Access: AccessUser}, true},
+		{"default access", CandidateSelection{Type: "app", Slug: "crm", ResourceID: "11111111-1111-1111-1111-111111111111"}, true},
+		{"internal access", CandidateSelection{Type: "app", Slug: "crm", ResourceID: "11111111-1111-1111-1111-111111111111", Access: AccessInternal}, false},
+		{"override", CandidateSelection{Type: "app", Slug: "crm", ResourceID: "11111111-1111-1111-1111-111111111111", AcknowledgedFingerprint: strings.Repeat("a", 64)}, false},
+		{"HTTP cannot grant app access", CandidateSelection{Type: "connection", Slug: "crm", FixtureName: "fixture", Access: AccessAdmin}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value, err := (CandidateConfig{Version: 1, Selections: []CandidateSelection{tc.selection}}).HeaderValue()
+			if (err == nil) != tc.valid {
+				t.Fatalf("valid=%v err=%v", tc.valid, err)
+			}
+			if tc.valid {
+				var decoded CandidateConfig
+				if err := json.Unmarshal([]byte(value), &decoded); err != nil {
+					t.Fatal(err)
+				}
+				if decoded.Selections[0] != tc.selection {
+					t.Fatal("consent selection lost in transport")
+				}
+			}
+		})
+	}
+}

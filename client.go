@@ -85,7 +85,8 @@ func (c *airlockClient) getRange(ctx context.Context, path string, start, end in
 
 // doJSON sends a JSON request and decodes the JSON response.
 // Returns *AuthRequiredError on 402, *JobEnqueueUnavailableError for a typed
-// enqueue-unavailable 409, and a generic error on other non-2xx responses.
+// enqueue-unavailable 409, *JobQueueFullError for queue-full 429, and a generic
+// error on other non-2xx responses.
 func (c *airlockClient) doJSON(ctx context.Context, method, path string, reqBody, result any) error {
 	return c.doJSONWithHeaders(ctx, method, path, reqBody, result, nil)
 }
@@ -132,6 +133,12 @@ func (c *airlockClient) doJSONWithHeaders(ctx context.Context, method, path stri
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		b, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode == http.StatusTooManyRequests && method == http.MethodPost && path == "/api/agent/jobs" {
+			var full wire.JobQueueFullResponse
+			if err := json.Unmarshal(b, &full); err == nil && full.Code == "job_queue_full" && full.Retryable && full.Limit > 0 && full.ObservedCount >= full.Limit && full.CountRelation == "at_least" {
+				return &JobQueueFullError{JobQueueFullResponse: full}
+			}
+		}
 		if strings.HasPrefix(path, "/api/agent/storage") {
 			if err := storageDirectoryResponseError(b); err != nil {
 				return err

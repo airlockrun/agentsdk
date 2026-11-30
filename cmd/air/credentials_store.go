@@ -17,8 +17,10 @@ import (
 
 const credentialsLockTimeout = 30 * time.Second
 
+var userConfigDir = os.UserConfigDir
+
 func credentialsPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := userConfigDir()
 	if err != nil {
 		return "", err
 	}

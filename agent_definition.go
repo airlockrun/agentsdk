@@ -31,6 +31,7 @@ type AgentDefinition[In, Out any] struct {
 	Capabilities           *AgentCapabilityPolicy
 	Tools                  []tool.Tool
 	MCPs                   []*MCPHandle
+	Apps                   []*AppHandle
 	Subagents              []Subagent
 	Budget                 *AgentBudget
 	MaxAttempts            int
@@ -158,7 +159,17 @@ func RegisterAgent[In, Out any](a *Agent, def *AgentDefinition[In, Out]) *AgentH
 		}
 		d.Subagents = append(d.Subagents, slug)
 	}
+	for _, app := range def.Apps {
+		if app == nil || app.agent != a {
+			panic("agentsdk: RegisterAgent: App must be registered on this app")
+		}
+		if _, exists := a.apps[app.slug]; !exists {
+			panic("agentsdk: RegisterAgent: App must be registered on this app")
+		}
+		d.Apps = append(d.Apps, app.slug)
+	}
 	sort.Strings(d.MCPs)
+	sort.Strings(d.Apps)
 	sort.Strings(d.Subagents)
 	hash, err := wire.AgentDefinitionHash(d)
 	if err != nil {

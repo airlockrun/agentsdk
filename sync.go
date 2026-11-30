@@ -53,6 +53,10 @@ func (a *Agent) Manifest() wire.AgentManifest {
 }
 
 func (a *Agent) buildManifest() wire.AgentManifest {
+	apps := make([]wire.AppDef, 0, len(a.apps))
+	for _, slug := range sortedKeys(a.apps) {
+		apps = append(apps, a.apps[slug])
+	}
 	connectors := make([]wire.ConnectorNeedDef, 0, len(a.connectors))
 	for _, slug := range sortedKeys(a.connectors) {
 		need := a.connectors[slug]
@@ -174,9 +178,9 @@ func (a *Agent) buildManifest() wire.AgentManifest {
 		})
 	}
 
-	instructions := make([]wire.InstructionDef, 0, len(a.instructions))
-	for _, ep := range a.instructions {
-		instructions = append(instructions, wire.InstructionDef{
+	toolUsage := make([]wire.ToolUsage, 0, len(a.toolUsage))
+	for _, ep := range a.toolUsage {
+		toolUsage = append(toolUsage, wire.ToolUsage{
 			Text:   ep.Text,
 			Access: toWireAccesses(ep.Access),
 		})
@@ -221,6 +225,7 @@ func (a *Agent) buildManifest() wire.AgentManifest {
 	}
 
 	return wire.AgentManifest{
+		Apps:              apps,
 		Capabilities:      a.capabilityManifest(),
 		SuggestedPrompts:  a.suggestedPromptManifest(),
 		RuntimeProtocol:   wire.AppRuntimeProtocol,
@@ -238,7 +243,7 @@ func (a *Agent) buildManifest() wire.AgentManifest {
 		Connections:       connections,
 		EnvVars:           envVars,
 		Directories:       directories,
-		Instructions:      instructions,
+		ToolUsage:         toolUsage,
 		ModelSlots:        modelSlots,
 		StaticAssets:      staticAssets,
 		StartupHooks:      startupHooks,

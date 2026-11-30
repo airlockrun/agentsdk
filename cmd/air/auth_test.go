@@ -870,7 +870,7 @@ func TestAuthenticatedRedirectDoesNotLeakToken(t *testing.T) {
 
 func authHelperCommand(operation, origin string) *exec.Cmd {
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAuthProcessHelper$")
-	cmd.Env = append(os.Environ(), "AIR_AUTH_HELPER=1", "AIR_AUTH_HELPER_OPERATION="+operation, "AIR_AUTH_HELPER_ORIGIN="+origin)
+	cmd.Env = append(os.Environ(), "AIR_AUTH_HELPER=1", "AIR_AUTH_HELPER_PROFILE="+cliTestProfile, "AIR_AUTH_HELPER_OPERATION="+operation, "AIR_AUTH_HELPER_ORIGIN="+origin)
 	return cmd
 }
 

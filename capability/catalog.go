@@ -34,9 +34,10 @@ type Definition struct {
 	InputExamples []json.RawMessage
 }
 
-// Discovery contains platform-resolved schemas for declared external MCP servers.
+// Discovery contains host-resolved interfaces for declared dependencies.
 type Discovery struct {
 	MCPSchemas map[string][]wire.MCPToolSchema
+	AppTools   map[string][]wire.ToolDef
 }
 
 // Fixed returns the complete fixed inventory, never a caller-selected subset.
@@ -115,6 +116,9 @@ func Fixed() []Definition {
 // selecting a subset cannot hide a conflicting definition and escalate access.
 // Declared tools retain their manifest schemas and examples verbatim.
 func Catalog(manifest wire.AgentManifest, discovery Discovery) ([]Definition, error) {
+	if err := wire.ValidateApps(manifest.Apps); err != nil {
+		return nil, err
+	}
 	defs := Fixed()
 	for _, t := range manifest.Tools {
 		defs = append(defs, Definition{Path: Local(Tool, "", t.Name), Target: App, Access: t.Access,
@@ -176,6 +180,16 @@ func Catalog(manifest wire.AgentManifest, discovery Discovery) ([]Definition, er
 			return nil, err
 		}
 	}
+	for _, app := range manifest.Apps {
+		for _, t := range discovery.AppTools[app.Slug] {
+			if t.Access == wire.AccessInternal {
+				return nil, fmt.Errorf("app dependency %q: internal tool %q cannot be exported", app.Slug, t.Name)
+			}
+			defs = append(defs, Definition{Path: AppDependency(app.Slug, t.Name), Target: Platform, Access: wire.AccessUser,
+				Description: t.Description, LLMHint: t.LLMHint, InputSchema: t.InputSchema,
+				OutputSchema: t.OutputSchema, InputExamples: t.InputExamples})
+		}
+	}
 	ids, direct, js := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for i := range defs {
 		d := &defs[i]
@@ -233,6 +247,17 @@ func DefinitionCatalog(manifest wire.AgentManifest, scope wire.RuntimeAgentDefin
 			manifest.MCPServers = append(manifest.MCPServers, m)
 		}
 	}
+	boundApps := make(map[string]bool, len(selected.Apps))
+	for _, slug := range selected.Apps {
+		boundApps[slug] = true
+	}
+	apps := manifest.Apps
+	manifest.Apps = nil
+	for _, app := range apps {
+		if boundApps[app.Slug] {
+			manifest.Apps = append(manifest.Apps, app)
+		}
+	}
 	defs, err := Catalog(manifest, discovery)
 	if err != nil || selected.Capabilities == nil {
 		return defs, err
@@ -243,7 +268,7 @@ func DefinitionCatalog(manifest wire.AgentManifest, scope wire.RuntimeAgentDefin
 	}
 	filtered := make([]Definition, 0, len(defs))
 	for _, d := range defs {
-		if d.Target == Executor || d.Path.Kind() == Tool || d.Path.Kind() == MCP || allowed[d.Path.ID()] {
+		if d.Target == Executor || d.Path.Kind() == Tool || d.Path.Kind() == MCP || d.Path.Kind() == AppTool || allowed[d.Path.ID()] {
 			filtered = append(filtered, d)
 		}
 	}

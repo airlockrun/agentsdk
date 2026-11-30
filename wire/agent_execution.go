@@ -28,6 +28,7 @@ type AgentDefinition struct {
 	ContractHash           string                 `json:"contractHash"`
 	Tools                  []AgentToolDefinition  `json:"tools,omitempty"`
 	MCPs                   []string               `json:"mcps,omitempty"`
+	Apps                   []string               `json:"apps,omitempty"`
 	Subagents              []string               `json:"subagents,omitempty"`
 	Budget                 AgentBudget            `json:"budget"`
 	MaxAttempts            int32                  `json:"maxAttempts"`
@@ -192,6 +193,13 @@ var agentIdentifier = regexp.MustCompile(`^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$`)
 // ValidateAgentDefinitions validates private contracts and their manifest-local
 // references, including exact hashes and a maximum of one child level.
 func ValidateAgentDefinitions(manifest AgentManifest) error {
+	if err := ValidateApps(manifest.Apps); err != nil {
+		return err
+	}
+	apps := make(map[string]bool, len(manifest.Apps))
+	for _, app := range manifest.Apps {
+		apps[app.Slug] = true
+	}
 	defs := make(map[string]AgentDefinition, len(manifest.AgentDefinitions))
 	models := make(map[string]string, len(manifest.ModelSlots))
 	for _, m := range manifest.ModelSlots {
@@ -291,6 +299,13 @@ func ValidateAgentDefinitions(manifest AgentManifest) error {
 			}
 			if err := validateChildCapabilities(d, child); err != nil {
 				return fail(err.Error())
+			}
+			seen[slug] = true
+		}
+		seen = map[string]bool{}
+		for _, slug := range d.Apps {
+			if !apps[slug] || seen[slug] {
+				return fail("unknown or duplicate app dependency: " + slug)
 			}
 			seen[slug] = true
 		}

@@ -31,7 +31,33 @@ The host and apps require matching `airlock.env-config.v1` support. Rebuild apps
 with the compatible SDK; loaded-revision status is unknown until a compatible
 runtime reaches readiness. The host's private startup payload must never appear
 in logs, build input, operator metadata or source attachments. No additional SDK
-runtime protocol version is required beyond `airlock.app-runtime.v4`.
+runtime protocol version is required beyond `airlock.app-runtime.v5`.
 
 Production configuration is available after the deployment exists. Missing
 configuration is informational; it does not introduce a build/deployment gate.
+
+## Declaration and access
+
+Use code constants for ordinary configuration and proxied HTTP/MCP resources for
+credentials that application code does not need to handle. Declare env slots for
+explicit operator configuration or subprocess credentials:
+
+```go
+region := agent.RegisterEnvVar(&agentsdk.EnvVar{
+    Slug: "aws_region", Description: "Default AWS region",
+    Default: "us-east-1", Pattern: `^[a-z]{2}-[a-z]+-\d$`,
+})
+accessKey := agent.RegisterEnvVar(&agentsdk.EnvVar{
+    Slug: "aws_access_key_id", Description: "AWS IAM access key id",
+    Secret: true, Pattern: `^AKIA[0-9A-Z]{16}$`,
+})
+```
+
+Ordinary values are visible/editable; secrets are write-only and cannot declare
+defaults. Read subprocess credentials inside the tool and pass them through its
+environment, for example `cmd.Env = append(os.Environ(), "AWS_ACCESS_KEY_ID="+ak, ...)`.
+`Get` returns the stored value, declared default, or empty string without network
+I/O. Invalid effective values, including empty strings rejected by `Pattern`,
+return errors. Without a pattern, `("", nil)` is valid. Surface the slug, not the
+secret value, when directing operators to settings. Applications can use
+[recoverable locks](locks.md) for explicit missing-configuration corrective checks.

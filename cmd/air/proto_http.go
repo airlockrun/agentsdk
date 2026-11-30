@@ -35,6 +35,9 @@ func (e *httpStatusError) Error() string {
 	if e.Message != "" {
 		message = fmt.Sprintf("%s: %s", e.Status, e.Message)
 	}
+	if e.StatusCode == http.StatusForbidden && e.Message == "operation_not_approved" && e.Detail != "" {
+		message = fmt.Sprintf("%s: %s", e.Status, e.Detail)
+	}
 	if e.AccessToken != "" {
 		message = strings.ReplaceAll(message, e.AccessToken, "[redacted]")
 	}

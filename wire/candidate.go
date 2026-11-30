@@ -23,6 +23,20 @@ type CandidateSelection struct {
 	ResourceID              string `json:"resourceId,omitempty"`
 	FixtureName             string `json:"fixtureName,omitempty"`
 	AcknowledgedFingerprint string `json:"acknowledgedFingerprint,omitempty"`
+	Access                  Access `json:"access,omitempty"`
+}
+
+type AppDependencySelection struct {
+	ProviderRuntimeID string `json:"providerRuntimeId"`
+	Access            Access `json:"access,omitempty"`
+}
+
+func (s AppDependencySelection) Validate() error {
+	id, err := uuid.Parse(s.ProviderRuntimeID)
+	if err != nil || id == uuid.Nil || id.String() != s.ProviderRuntimeID || s.Access != "" && s.Access != AccessUser && s.Access != AccessAdmin {
+		return errors.New("app selection requires an exact provider runtime and user or admin access")
+	}
+	return nil
 }
 
 var candidateName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$`)
@@ -33,12 +47,22 @@ func (c CandidateConfig) HeaderValue() (string, error) {
 	}
 	seen := map[string]bool{}
 	for _, s := range c.Selections {
-		if (s.Type != "connection" && s.Type != "mcp_server") || !candidateName.MatchString(s.Slug) || (s.ResourceID == "") == (s.FixtureName == "") || seen[s.Type+"/"+s.Slug] {
+		if (s.Type != "connection" && s.Type != "mcp_server" && s.Type != "app") || !candidateName.MatchString(s.Slug) || (s.ResourceID == "") == (s.FixtureName == "") || seen[s.Type+"/"+s.Slug] {
 			return "", errors.New("candidate selection requires a unique known type/slot and exactly one resource or fixture")
 		}
 		seen[s.Type+"/"+s.Slug] = true
 		if s.FixtureName != "" && (s.Type != "connection" || !candidateName.MatchString(s.FixtureName)) {
 			return "", errors.New("candidate fixtures require a named HTTP connection fixture")
+		}
+		if s.Type == "app" {
+			if s.AcknowledgedFingerprint != "" {
+				return "", errors.New("app consent does not accept resource compatibility overrides")
+			}
+			if err := (AppDependencySelection{ProviderRuntimeID: s.ResourceID, Access: s.Access}).Validate(); err != nil {
+				return "", err
+			}
+		} else if s.Access != "" {
+			return "", errors.New("access selection requires an app dependency")
 		}
 		if s.ResourceID != "" {
 			id, err := uuid.Parse(s.ResourceID)

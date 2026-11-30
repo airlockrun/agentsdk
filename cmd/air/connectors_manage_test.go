@@ -22,7 +22,7 @@ func TestConnectorManagementSeparationJourneys(t *testing.T) {
 			for _, machine := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/%s/json=%t", operation, state, machine), func(t *testing.T) {
 					t.Chdir(t.TempDir())
-					t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+					setCaptureProfile(t)
 					t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 					t.Setenv("SOL_COMMAND_CONTROL_SOCKET", "")
 					posts := 0

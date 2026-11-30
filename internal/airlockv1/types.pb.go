@@ -5126,6 +5126,7 @@ func (x *EnvVarInfo) GetPresent() bool {
 type AgentAccessSettings struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	AllowPublicRoutes bool                   `protobuf:"varint,3,opt,name=allow_public_routes,json=allowPublicRoutes,proto3" json:"allow_public_routes,omitempty"`
+	AllowSelfUpgrade  *bool                  `protobuf:"varint,4,opt,name=allow_self_upgrade,json=allowSelfUpgrade,proto3,oneof" json:"allow_self_upgrade,omitempty"`
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -5163,6 +5164,13 @@ func (*AgentAccessSettings) Descriptor() ([]byte, []int) {
 func (x *AgentAccessSettings) GetAllowPublicRoutes() bool {
 	if x != nil {
 		return x.AllowPublicRoutes
+	}
+	return false
+}
+
+func (x *AgentAccessSettings) GetAllowSelfUpgrade() bool {
+	if x != nil && x.AllowSelfUpgrade != nil {
+		return *x.AllowSelfUpgrade
 	}
 	return false
 }
@@ -8609,9 +8617,11 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"updated_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12\x1a\n" +
 	"\brequired\x18\t \x01(\bR\brequired\x12\x18\n" +
 	"\apresent\x18\n" +
-	" \x01(\bR\apresent\"p\n" +
+	" \x01(\bR\apresent\"\xba\x01\n" +
 	"\x13AgentAccessSettings\x12.\n" +
-	"\x13allow_public_routes\x18\x03 \x01(\bR\x11allowPublicRoutesJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\vmcp_enabledR\x10allow_public_mcp\"\xa5\x01\n" +
+	"\x13allow_public_routes\x18\x03 \x01(\bR\x11allowPublicRoutes\x121\n" +
+	"\x12allow_self_upgrade\x18\x04 \x01(\bH\x00R\x10allowSelfUpgrade\x88\x01\x01B\x15\n" +
+	"\x13_allow_self_upgradeJ\x04\b\x01\x10\x02J\x04\b\x02\x10\x03R\vmcp_enabledR\x10allow_public_mcp\"\xa5\x01\n" +
 	"\x0fSetupCountsInfo\x12 \n" +
 	"\vconnections\x18\x01 \x01(\x05R\vconnections\x12\x1f\n" +
 	"\vmcp_servers\x18\x02 \x01(\x05R\n" +
@@ -9241,6 +9251,7 @@ func file_airlock_v1_types_proto_init() {
 	}
 	file_airlock_v1_types_proto_msgTypes[16].OneofWrappers = []any{}
 	file_airlock_v1_types_proto_msgTypes[34].OneofWrappers = []any{}
+	file_airlock_v1_types_proto_msgTypes[44].OneofWrappers = []any{}
 	file_airlock_v1_types_proto_msgTypes[51].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

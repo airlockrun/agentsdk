@@ -59,11 +59,43 @@ digest is computed from the exact streamed archive bytes.
 Cloning `--target preview` requires an existing reference for that app/remote; use a
 concrete target name to clone source outside it. A clone downloads source, not
 ownership/preview association; use explicit `preview select` to share intentionally.
-A source conflict requires pull/merge or deliberate
-`--force`; credentials remain outside the source tree. `--wait`/Ctrl-C stops
+A source conflict requires reconciliation and retesting. Clone the current target
+into a separate directory, merge/reapply your local edits there, test, then deploy
+from that directory. `pull --force` discards local edits. Deploy `--force` only
+refreshes the target ETag; it does not reconcile files or change their source base.
+Credentials remain outside the source tree. `--wait`/Ctrl-C stops
 observation, not the server deployment task. Build status and runtime status are
 separate: inspect `air deploy status` for a particular build, `air status` for
 the selected deployed runtime.
+
+The directory's actual source base (origin, runtime and immutable revision) lives
+in `.airlock/local/agent.toml`, separately from each target's last-observed ETag.
+Clone/pull and exact admitted source snapshots establish that base; target
+selection, inspection and ETag refresh do not. Uploads send
+`X-Airlock-Source-Base-Runtime` and `X-Airlock-Source-Base-Revision`. An existing
+target rejects changed files without a known base or whose base does not contain
+its current source. Update the CLI and clone/pull before publishing from a
+directory without provenance; do not copy target metadata into the base fields.
+
+Hosted uploads use the host-retained command starting checkpoint, not client
+base headers. Preserve your edits before reconciliation. Clone current source
+into a separate directory, reapply/merge retained edits, and retest. Use
+`air preview select <existing-preview-name-or-UUID> --dir <directory>` to target
+the existing preview; selection alone does not change the directory's actual base.
+Publication succeeds only if that retained base contains the selected target's
+current history. Copying reconciled files into a divergent hosted checkpoint or
+refreshing an ETag does not establish that ancestry.
+
+There is one live personal developer session per user/application; do not create
+a second session/preview as a reconciliation shortcut. If the existing hosted
+branch cannot incorporate current history through the supported source flow,
+export/preserve edits, explicitly delete the existing developer session through
+its lifecycle UI/API, and wait for active work to settle and preview cleanup to
+complete before creating its replacement from current source. Deletion is
+destructive, not an automatic retry. Reapply edits and rebuild/retest there.
+Preview releases preserve the tested snapshot exactly and reject previews missing
+current production history; they do not silently merge or replace production
+changes. A rejected publication leaves the retained workspace unchanged.
 
 ## Inspect builds without uploading source
 

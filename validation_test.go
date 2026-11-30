@@ -232,7 +232,7 @@ func TestRegistrationValidation(t *testing.T) {
 			name: "instruction access",
 			want: "invalid Access",
 			call: func(a *Agent) {
-				a.AddInstruction(&Instruction{Text: "Rule", Access: []Access{"member"}})
+				New(Config{Description: "App", ToolUsage: []ToolUsage{{Text: "Rule", Access: []Access{"member"}}}})
 			},
 		},
 		{
@@ -290,11 +290,6 @@ func TestRegistrationsAreCopied(t *testing.T) {
 	connection.AuthParams["prompt"] = "none"
 	connection.Headers["Accept"] = "text/plain"
 
-	instruction := &Instruction{Text: "Rule", Access: []Access{AccessUser}}
-	a.AddInstruction(instruction)
-	instruction.Text = "Mutated"
-	instruction.Access[0] = AccessPublic
-
 	model := &ModelSlot{Slug: "summary", Capability: CapText, Description: "Summary"}
 	a.RegisterModel(model)
 	model.Capability = CapImage
@@ -309,9 +304,6 @@ func TestRegistrationsAreCopied(t *testing.T) {
 	gotConnection := a.auths["api"]
 	if gotConnection.Scopes[0] != "read" || gotConnection.AuthParams["prompt"] != "consent" || gotConnection.Headers["Accept"] != "application/json" {
 		t.Fatalf("registered connection changed after caller mutation: %+v", gotConnection)
-	}
-	if a.instructions[0].Text != "Rule" || a.instructions[0].Access[0] != AccessUser {
-		t.Fatalf("registered instruction changed after caller mutation: %+v", a.instructions[0])
 	}
 	if a.modelSlots[0].Capability != CapText {
 		t.Fatalf("registered model changed after caller mutation: %+v", a.modelSlots[0])

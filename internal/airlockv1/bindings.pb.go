@@ -9,6 +9,7 @@ package airlockv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	structpb "google.golang.org/protobuf/types/known/structpb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -29,6 +30,7 @@ const (
 	TargetBindingInfo_RESOURCE    TargetBindingInfo_SourceKind = 2
 	TargetBindingInfo_FIXTURE     TargetBindingInfo_SourceKind = 3
 	TargetBindingInfo_UNBOUND     TargetBindingInfo_SourceKind = 4 // explicit blocked-unbound override or missing required binding
+	TargetBindingInfo_APPLICATION TargetBindingInfo_SourceKind = 5
 )
 
 // Enum value maps for TargetBindingInfo_SourceKind.
@@ -39,6 +41,7 @@ var (
 		2: "RESOURCE",
 		3: "FIXTURE",
 		4: "UNBOUND",
+		5: "APPLICATION",
 	}
 	TargetBindingInfo_SourceKind_value = map[string]int32{
 		"UNSPECIFIED": 0,
@@ -46,6 +49,7 @@ var (
 		"RESOURCE":    2,
 		"FIXTURE":     3,
 		"UNBOUND":     4,
+		"APPLICATION": 5,
 	}
 )
 
@@ -73,7 +77,267 @@ func (x TargetBindingInfo_SourceKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TargetBindingInfo_SourceKind.Descriptor instead.
 func (TargetBindingInfo_SourceKind) EnumDescriptor() ([]byte, []int) {
-	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{0, 0}
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{3, 0}
+}
+
+type ResourceEligibility struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ready         bool                   `protobuf:"varint,1,opt,name=ready,proto3" json:"ready,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	ChangeId      string                 `protobuf:"bytes,4,opt,name=change_id,json=changeId,proto3" json:"change_id,omitempty"`
+	UpgradeStatus string                 `protobuf:"bytes,5,opt,name=upgrade_status,json=upgradeStatus,proto3" json:"upgrade_status,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResourceEligibility) Reset() {
+	*x = ResourceEligibility{}
+	mi := &file_airlock_v1_bindings_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResourceEligibility) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResourceEligibility) ProtoMessage() {}
+
+func (x *ResourceEligibility) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_bindings_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResourceEligibility.ProtoReflect.Descriptor instead.
+func (*ResourceEligibility) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ResourceEligibility) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *ResourceEligibility) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ResourceEligibility) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+func (x *ResourceEligibility) GetChangeId() string {
+	if x != nil {
+		return x.ChangeId
+	}
+	return ""
+}
+
+func (x *ResourceEligibility) GetUpgradeStatus() string {
+	if x != nil {
+		return x.UpgradeStatus
+	}
+	return ""
+}
+
+type ExternalInterfaceChangeInfo struct {
+	state              protoimpl.MessageState `protogen:"open.v1"`
+	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	ResourceType       string                 `protobuf:"bytes,2,opt,name=resource_type,json=resourceType,proto3" json:"resource_type,omitempty"`
+	Slug               string                 `protobuf:"bytes,3,opt,name=slug,proto3" json:"slug,omitempty"`
+	ConsumerRevisionId string                 `protobuf:"bytes,4,opt,name=consumer_revision_id,json=consumerRevisionId,proto3" json:"consumer_revision_id,omitempty"`
+	SourceId           string                 `protobuf:"bytes,5,opt,name=source_id,json=sourceId,proto3" json:"source_id,omitempty"`
+	Before             *structpb.Struct       `protobuf:"bytes,6,opt,name=before,proto3" json:"before,omitempty"`
+	After              *structpb.Struct       `protobuf:"bytes,7,opt,name=after,proto3" json:"after,omitempty"`
+	Status             string                 `protobuf:"bytes,8,opt,name=status,proto3" json:"status,omitempty"`
+	Assessment         string                 `protobuf:"bytes,9,opt,name=assessment,proto3" json:"assessment,omitempty"`
+	UpgradeStatus      string                 `protobuf:"bytes,10,opt,name=upgrade_status,json=upgradeStatus,proto3" json:"upgrade_status,omitempty"`
+	TaskId             string                 `protobuf:"bytes,11,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	DenialReason       string                 `protobuf:"bytes,12,opt,name=denial_reason,json=denialReason,proto3" json:"denial_reason,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *ExternalInterfaceChangeInfo) Reset() {
+	*x = ExternalInterfaceChangeInfo{}
+	mi := &file_airlock_v1_bindings_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExternalInterfaceChangeInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExternalInterfaceChangeInfo) ProtoMessage() {}
+
+func (x *ExternalInterfaceChangeInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_bindings_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExternalInterfaceChangeInfo.ProtoReflect.Descriptor instead.
+func (*ExternalInterfaceChangeInfo) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ExternalInterfaceChangeInfo) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetResourceType() string {
+	if x != nil {
+		return x.ResourceType
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetSlug() string {
+	if x != nil {
+		return x.Slug
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetConsumerRevisionId() string {
+	if x != nil {
+		return x.ConsumerRevisionId
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetSourceId() string {
+	if x != nil {
+		return x.SourceId
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetBefore() *structpb.Struct {
+	if x != nil {
+		return x.Before
+	}
+	return nil
+}
+
+func (x *ExternalInterfaceChangeInfo) GetAfter() *structpb.Struct {
+	if x != nil {
+		return x.After
+	}
+	return nil
+}
+
+func (x *ExternalInterfaceChangeInfo) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetAssessment() string {
+	if x != nil {
+		return x.Assessment
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetUpgradeStatus() string {
+	if x != nil {
+		return x.UpgradeStatus
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ExternalInterfaceChangeInfo) GetDenialReason() string {
+	if x != nil {
+		return x.DenialReason
+	}
+	return ""
+}
+
+type ResourceChangeDiagnostics struct {
+	state         protoimpl.MessageState         `protogen:"open.v1"`
+	Status        *ResourceEligibility           `protobuf:"bytes,1,opt,name=status,proto3" json:"status,omitempty"`
+	Changes       []*ExternalInterfaceChangeInfo `protobuf:"bytes,2,rep,name=changes,proto3" json:"changes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ResourceChangeDiagnostics) Reset() {
+	*x = ResourceChangeDiagnostics{}
+	mi := &file_airlock_v1_bindings_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ResourceChangeDiagnostics) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ResourceChangeDiagnostics) ProtoMessage() {}
+
+func (x *ResourceChangeDiagnostics) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_bindings_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ResourceChangeDiagnostics.ProtoReflect.Descriptor instead.
+func (*ResourceChangeDiagnostics) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ResourceChangeDiagnostics) GetStatus() *ResourceEligibility {
+	if x != nil {
+		return x.Status
+	}
+	return nil
+}
+
+func (x *ResourceChangeDiagnostics) GetChanges() []*ExternalInterfaceChangeInfo {
+	if x != nil {
+		return x.Changes
+	}
+	return nil
 }
 
 type TargetBindingInfo struct {
@@ -90,13 +354,14 @@ type TargetBindingInfo struct {
 	OverrideAcknowledged bool                             `protobuf:"varint,10,opt,name=override_acknowledged,json=overrideAcknowledged,proto3" json:"override_acknowledged,omitempty"`
 	OverrideStale        bool                             `protobuf:"varint,11,opt,name=override_stale,json=overrideStale,proto3" json:"override_stale,omitempty"`
 	SourceKind           TargetBindingInfo_SourceKind     `protobuf:"varint,12,opt,name=source_kind,json=sourceKind,proto3,enum=airlock.v1.TargetBindingInfo_SourceKind" json:"source_kind,omitempty"`
+	AppDependency        *AppDependencyBindingInfo        `protobuf:"bytes,13,opt,name=app_dependency,json=appDependency,proto3" json:"app_dependency,omitempty"`
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
 
 func (x *TargetBindingInfo) Reset() {
 	*x = TargetBindingInfo{}
-	mi := &file_airlock_v1_bindings_proto_msgTypes[0]
+	mi := &file_airlock_v1_bindings_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -108,7 +373,7 @@ func (x *TargetBindingInfo) String() string {
 func (*TargetBindingInfo) ProtoMessage() {}
 
 func (x *TargetBindingInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_bindings_proto_msgTypes[0]
+	mi := &file_airlock_v1_bindings_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -121,7 +386,7 @@ func (x *TargetBindingInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TargetBindingInfo.ProtoReflect.Descriptor instead.
 func (*TargetBindingInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{0}
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *TargetBindingInfo) GetType() string {
@@ -208,6 +473,149 @@ func (x *TargetBindingInfo) GetSourceKind() TargetBindingInfo_SourceKind {
 	return TargetBindingInfo_UNSPECIFIED
 }
 
+func (x *TargetBindingInfo) GetAppDependency() *AppDependencyBindingInfo {
+	if x != nil {
+		return x.AppDependency
+	}
+	return nil
+}
+
+type AppDependencyBindingInfo struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	BindingId         string                 `protobuf:"bytes,1,opt,name=binding_id,json=bindingId,proto3" json:"binding_id,omitempty"`
+	ProviderRuntimeId string                 `protobuf:"bytes,2,opt,name=provider_runtime_id,json=providerRuntimeId,proto3" json:"provider_runtime_id,omitempty"`
+	Access            string                 `protobuf:"bytes,4,opt,name=access,proto3" json:"access,omitempty"`
+	Ready             bool                   `protobuf:"varint,5,opt,name=ready,proto3" json:"ready,omitempty"`
+	Reason            string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"`
+	Message           string                 `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *AppDependencyBindingInfo) Reset() {
+	*x = AppDependencyBindingInfo{}
+	mi := &file_airlock_v1_bindings_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppDependencyBindingInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppDependencyBindingInfo) ProtoMessage() {}
+
+func (x *AppDependencyBindingInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_bindings_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppDependencyBindingInfo.ProtoReflect.Descriptor instead.
+func (*AppDependencyBindingInfo) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *AppDependencyBindingInfo) GetBindingId() string {
+	if x != nil {
+		return x.BindingId
+	}
+	return ""
+}
+
+func (x *AppDependencyBindingInfo) GetProviderRuntimeId() string {
+	if x != nil {
+		return x.ProviderRuntimeId
+	}
+	return ""
+}
+
+func (x *AppDependencyBindingInfo) GetAccess() string {
+	if x != nil {
+		return x.Access
+	}
+	return ""
+}
+
+func (x *AppDependencyBindingInfo) GetReady() bool {
+	if x != nil {
+		return x.Ready
+	}
+	return false
+}
+
+func (x *AppDependencyBindingInfo) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *AppDependencyBindingInfo) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+type AppDependencySelection struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	ProviderRuntimeId string                 `protobuf:"bytes,1,opt,name=provider_runtime_id,json=providerRuntimeId,proto3" json:"provider_runtime_id,omitempty"`
+	Access            string                 `protobuf:"bytes,3,opt,name=access,proto3" json:"access,omitempty"` // user by default; admin must be explicitly selected
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *AppDependencySelection) Reset() {
+	*x = AppDependencySelection{}
+	mi := &file_airlock_v1_bindings_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AppDependencySelection) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AppDependencySelection) ProtoMessage() {}
+
+func (x *AppDependencySelection) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_bindings_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AppDependencySelection.ProtoReflect.Descriptor instead.
+func (*AppDependencySelection) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *AppDependencySelection) GetProviderRuntimeId() string {
+	if x != nil {
+		return x.ProviderRuntimeId
+	}
+	return ""
+}
+
+func (x *AppDependencySelection) GetAccess() string {
+	if x != nil {
+		return x.Access
+	}
+	return ""
+}
+
 type ListTargetBindingsResponse struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	RuntimeAgentId string                 `protobuf:"bytes,1,opt,name=runtime_agent_id,json=runtimeAgentId,proto3" json:"runtime_agent_id,omitempty"`
@@ -215,15 +623,16 @@ type ListTargetBindingsResponse struct {
 	Bindings       []*TargetBindingInfo   `protobuf:"bytes,3,rep,name=bindings,proto3" json:"bindings,omitempty"`
 	// Included only when include_fixtures=true for a personal preview.
 	// Names and slots come from its server-resolved immutable source.
-	Fixtures                []*PreviewFixtureOption `protobuf:"bytes,4,rep,name=fixtures,proto3" json:"fixtures,omitempty"`
-	FixtureSourceRevisionId string                  `protobuf:"bytes,5,opt,name=fixture_source_revision_id,json=fixtureSourceRevisionId,proto3" json:"fixture_source_revision_id,omitempty"`
+	Fixtures                []*PreviewFixtureOption      `protobuf:"bytes,4,rep,name=fixtures,proto3" json:"fixtures,omitempty"`
+	FixtureSourceRevisionId string                       `protobuf:"bytes,5,opt,name=fixture_source_revision_id,json=fixtureSourceRevisionId,proto3" json:"fixture_source_revision_id,omitempty"`
+	IncomingAppDependencies []*IncomingAppDependencyInfo `protobuf:"bytes,6,rep,name=incoming_app_dependencies,json=incomingAppDependencies,proto3" json:"incoming_app_dependencies,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
 
 func (x *ListTargetBindingsResponse) Reset() {
 	*x = ListTargetBindingsResponse{}
-	mi := &file_airlock_v1_bindings_proto_msgTypes[1]
+	mi := &file_airlock_v1_bindings_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -235,7 +644,7 @@ func (x *ListTargetBindingsResponse) String() string {
 func (*ListTargetBindingsResponse) ProtoMessage() {}
 
 func (x *ListTargetBindingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_bindings_proto_msgTypes[1]
+	mi := &file_airlock_v1_bindings_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -248,7 +657,7 @@ func (x *ListTargetBindingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTargetBindingsResponse.ProtoReflect.Descriptor instead.
 func (*ListTargetBindingsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{1}
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListTargetBindingsResponse) GetRuntimeAgentId() string {
@@ -286,6 +695,141 @@ func (x *ListTargetBindingsResponse) GetFixtureSourceRevisionId() string {
 	return ""
 }
 
+func (x *ListTargetBindingsResponse) GetIncomingAppDependencies() []*IncomingAppDependencyInfo {
+	if x != nil {
+		return x.IncomingAppDependencies
+	}
+	return nil
+}
+
+type IncomingAppDependencyInfo struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	BindingId         string                 `protobuf:"bytes,1,opt,name=binding_id,json=bindingId,proto3" json:"binding_id,omitempty"`
+	Slot              string                 `protobuf:"bytes,2,opt,name=slot,proto3" json:"slot,omitempty"`
+	Access            string                 `protobuf:"bytes,4,opt,name=access,proto3" json:"access,omitempty"`
+	ConsumerVisible   bool                   `protobuf:"varint,5,opt,name=consumer_visible,json=consumerVisible,proto3" json:"consumer_visible,omitempty"`
+	ConsumerRuntimeId string                 `protobuf:"bytes,6,opt,name=consumer_runtime_id,json=consumerRuntimeId,proto3" json:"consumer_runtime_id,omitempty"`
+	ConsumerName      string                 `protobuf:"bytes,7,opt,name=consumer_name,json=consumerName,proto3" json:"consumer_name,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *IncomingAppDependencyInfo) Reset() {
+	*x = IncomingAppDependencyInfo{}
+	mi := &file_airlock_v1_bindings_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IncomingAppDependencyInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IncomingAppDependencyInfo) ProtoMessage() {}
+
+func (x *IncomingAppDependencyInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_bindings_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IncomingAppDependencyInfo.ProtoReflect.Descriptor instead.
+func (*IncomingAppDependencyInfo) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *IncomingAppDependencyInfo) GetBindingId() string {
+	if x != nil {
+		return x.BindingId
+	}
+	return ""
+}
+
+func (x *IncomingAppDependencyInfo) GetSlot() string {
+	if x != nil {
+		return x.Slot
+	}
+	return ""
+}
+
+func (x *IncomingAppDependencyInfo) GetAccess() string {
+	if x != nil {
+		return x.Access
+	}
+	return ""
+}
+
+func (x *IncomingAppDependencyInfo) GetConsumerVisible() bool {
+	if x != nil {
+		return x.ConsumerVisible
+	}
+	return false
+}
+
+func (x *IncomingAppDependencyInfo) GetConsumerRuntimeId() string {
+	if x != nil {
+		return x.ConsumerRuntimeId
+	}
+	return ""
+}
+
+func (x *IncomingAppDependencyInfo) GetConsumerName() string {
+	if x != nil {
+		return x.ConsumerName
+	}
+	return ""
+}
+
+type ClearTargetBindingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppBindingId  string                 `protobuf:"bytes,1,opt,name=app_binding_id,json=appBindingId,proto3" json:"app_binding_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ClearTargetBindingRequest) Reset() {
+	*x = ClearTargetBindingRequest{}
+	mi := &file_airlock_v1_bindings_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ClearTargetBindingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ClearTargetBindingRequest) ProtoMessage() {}
+
+func (x *ClearTargetBindingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_bindings_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ClearTargetBindingRequest.ProtoReflect.Descriptor instead.
+func (*ClearTargetBindingRequest) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ClearTargetBindingRequest) GetAppBindingId() string {
+	if x != nil {
+		return x.AppBindingId
+	}
+	return ""
+}
+
 type PreviewFixtureOption struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
@@ -296,7 +840,7 @@ type PreviewFixtureOption struct {
 
 func (x *PreviewFixtureOption) Reset() {
 	*x = PreviewFixtureOption{}
-	mi := &file_airlock_v1_bindings_proto_msgTypes[2]
+	mi := &file_airlock_v1_bindings_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -308,7 +852,7 @@ func (x *PreviewFixtureOption) String() string {
 func (*PreviewFixtureOption) ProtoMessage() {}
 
 func (x *PreviewFixtureOption) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_bindings_proto_msgTypes[2]
+	mi := &file_airlock_v1_bindings_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -321,7 +865,7 @@ func (x *PreviewFixtureOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreviewFixtureOption.ProtoReflect.Descriptor instead.
 func (*PreviewFixtureOption) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{2}
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *PreviewFixtureOption) GetName() string {
@@ -339,18 +883,19 @@ func (x *PreviewFixtureOption) GetSlot() string {
 }
 
 type SetTargetBindingRequest struct {
-	state                   protoimpl.MessageState `protogen:"open.v1"`
-	ResourceId              string                 `protobuf:"bytes,1,opt,name=resource_id,json=resourceId,proto3" json:"resource_id,omitempty"`
-	FixtureName             string                 `protobuf:"bytes,2,opt,name=fixture_name,json=fixtureName,proto3" json:"fixture_name,omitempty"`
-	SourceRevisionId        string                 `protobuf:"bytes,3,opt,name=source_revision_id,json=sourceRevisionId,proto3" json:"source_revision_id,omitempty"`
-	AcknowledgedFingerprint string                 `protobuf:"bytes,4,opt,name=acknowledged_fingerprint,json=acknowledgedFingerprint,proto3" json:"acknowledged_fingerprint,omitempty"`
+	state                   protoimpl.MessageState  `protogen:"open.v1"`
+	ResourceId              string                  `protobuf:"bytes,1,opt,name=resource_id,json=resourceId,proto3" json:"resource_id,omitempty"`
+	FixtureName             string                  `protobuf:"bytes,2,opt,name=fixture_name,json=fixtureName,proto3" json:"fixture_name,omitempty"`
+	SourceRevisionId        string                  `protobuf:"bytes,3,opt,name=source_revision_id,json=sourceRevisionId,proto3" json:"source_revision_id,omitempty"`
+	AcknowledgedFingerprint string                  `protobuf:"bytes,4,opt,name=acknowledged_fingerprint,json=acknowledgedFingerprint,proto3" json:"acknowledged_fingerprint,omitempty"`
+	AppDependency           *AppDependencySelection `protobuf:"bytes,5,opt,name=app_dependency,json=appDependency,proto3" json:"app_dependency,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
 
 func (x *SetTargetBindingRequest) Reset() {
 	*x = SetTargetBindingRequest{}
-	mi := &file_airlock_v1_bindings_proto_msgTypes[3]
+	mi := &file_airlock_v1_bindings_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -362,7 +907,7 @@ func (x *SetTargetBindingRequest) String() string {
 func (*SetTargetBindingRequest) ProtoMessage() {}
 
 func (x *SetTargetBindingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_bindings_proto_msgTypes[3]
+	mi := &file_airlock_v1_bindings_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -375,7 +920,7 @@ func (x *SetTargetBindingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTargetBindingRequest.ProtoReflect.Descriptor instead.
 func (*SetTargetBindingRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{3}
+	return file_airlock_v1_bindings_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SetTargetBindingRequest) GetResourceId() string {
@@ -406,12 +951,44 @@ func (x *SetTargetBindingRequest) GetAcknowledgedFingerprint() string {
 	return ""
 }
 
+func (x *SetTargetBindingRequest) GetAppDependency() *AppDependencySelection {
+	if x != nil {
+		return x.AppDependency
+	}
+	return nil
+}
+
 var File_airlock_v1_bindings_proto protoreflect.FileDescriptor
 
 const file_airlock_v1_bindings_proto_rawDesc = "" +
 	"\n" +
 	"\x19airlock/v1/bindings.proto\x12\n" +
-	"airlock.v1\x1a\x1aairlock/v1/resources.proto\"\xe8\x04\n" +
+	"airlock.v1\x1a\x1aairlock/v1/resources.proto\x1a\x1cgoogle/protobuf/struct.proto\"\xa1\x01\n" +
+	"\x13ResourceEligibility\x12\x14\n" +
+	"\x05ready\x18\x01 \x01(\bR\x05ready\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x18\n" +
+	"\amessage\x18\x03 \x01(\tR\amessage\x12\x1b\n" +
+	"\tchange_id\x18\x04 \x01(\tR\bchangeId\x12%\n" +
+	"\x0eupgrade_status\x18\x05 \x01(\tR\rupgradeStatus\"\xb2\x03\n" +
+	"\x1bExternalInterfaceChangeInfo\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12#\n" +
+	"\rresource_type\x18\x02 \x01(\tR\fresourceType\x12\x12\n" +
+	"\x04slug\x18\x03 \x01(\tR\x04slug\x120\n" +
+	"\x14consumer_revision_id\x18\x04 \x01(\tR\x12consumerRevisionId\x12\x1b\n" +
+	"\tsource_id\x18\x05 \x01(\tR\bsourceId\x12/\n" +
+	"\x06before\x18\x06 \x01(\v2\x17.google.protobuf.StructR\x06before\x12-\n" +
+	"\x05after\x18\a \x01(\v2\x17.google.protobuf.StructR\x05after\x12\x16\n" +
+	"\x06status\x18\b \x01(\tR\x06status\x12\x1e\n" +
+	"\n" +
+	"assessment\x18\t \x01(\tR\n" +
+	"assessment\x12%\n" +
+	"\x0eupgrade_status\x18\n" +
+	" \x01(\tR\rupgradeStatus\x12\x17\n" +
+	"\atask_id\x18\v \x01(\tR\x06taskId\x12#\n" +
+	"\rdenial_reason\x18\f \x01(\tR\fdenialReason\"\x97\x01\n" +
+	"\x19ResourceChangeDiagnostics\x127\n" +
+	"\x06status\x18\x01 \x01(\v2\x1f.airlock.v1.ResourceEligibilityR\x06status\x12A\n" +
+	"\achanges\x18\x02 \x03(\v2'.airlock.v1.ExternalInterfaceChangeInfoR\achanges\"\xc6\x05\n" +
 	"\x11TargetBindingInfo\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12!\n" +
@@ -427,29 +1004,54 @@ const file_airlock_v1_bindings_proto_rawDesc = "" +
 	" \x01(\bR\x14overrideAcknowledged\x12%\n" +
 	"\x0eoverride_stale\x18\v \x01(\bR\roverrideStale\x12I\n" +
 	"\vsource_kind\x18\f \x01(\x0e2(.airlock.v1.TargetBindingInfo.SourceKindR\n" +
-	"sourceKind\"S\n" +
+	"sourceKind\x12K\n" +
+	"\x0eapp_dependency\x18\r \x01(\v2$.airlock.v1.AppDependencyBindingInfoR\rappDependency\"d\n" +
 	"\n" +
 	"SourceKind\x12\x0f\n" +
 	"\vUNSPECIFIED\x10\x00\x12\f\n" +
 	"\bDECLARED\x10\x01\x12\f\n" +
 	"\bRESOURCE\x10\x02\x12\v\n" +
 	"\aFIXTURE\x10\x03\x12\v\n" +
-	"\aUNBOUND\x10\x04\"\xa5\x02\n" +
+	"\aUNBOUND\x10\x04\x12\x0f\n" +
+	"\vAPPLICATION\x10\x05\"\xcf\x01\n" +
+	"\x18AppDependencyBindingInfo\x12\x1d\n" +
+	"\n" +
+	"binding_id\x18\x01 \x01(\tR\tbindingId\x12.\n" +
+	"\x13provider_runtime_id\x18\x02 \x01(\tR\x11providerRuntimeId\x12\x16\n" +
+	"\x06access\x18\x04 \x01(\tR\x06access\x12\x14\n" +
+	"\x05ready\x18\x05 \x01(\bR\x05ready\x12\x16\n" +
+	"\x06reason\x18\x06 \x01(\tR\x06reason\x12\x18\n" +
+	"\amessage\x18\a \x01(\tR\amessageJ\x04\b\x03\x10\x04\"f\n" +
+	"\x16AppDependencySelection\x12.\n" +
+	"\x13provider_runtime_id\x18\x01 \x01(\tR\x11providerRuntimeId\x12\x16\n" +
+	"\x06access\x18\x03 \x01(\tR\x06accessJ\x04\b\x02\x10\x03\"\x88\x03\n" +
 	"\x1aListTargetBindingsResponse\x12(\n" +
 	"\x10runtime_agent_id\x18\x01 \x01(\tR\x0eruntimeAgentId\x12'\n" +
 	"\x0fconfig_revision\x18\x02 \x01(\x03R\x0econfigRevision\x129\n" +
 	"\bbindings\x18\x03 \x03(\v2\x1d.airlock.v1.TargetBindingInfoR\bbindings\x12<\n" +
 	"\bfixtures\x18\x04 \x03(\v2 .airlock.v1.PreviewFixtureOptionR\bfixtures\x12;\n" +
-	"\x1afixture_source_revision_id\x18\x05 \x01(\tR\x17fixtureSourceRevisionId\">\n" +
+	"\x1afixture_source_revision_id\x18\x05 \x01(\tR\x17fixtureSourceRevisionId\x12a\n" +
+	"\x19incoming_app_dependencies\x18\x06 \x03(\v2%.airlock.v1.IncomingAppDependencyInfoR\x17incomingAppDependencies\"\xec\x01\n" +
+	"\x19IncomingAppDependencyInfo\x12\x1d\n" +
+	"\n" +
+	"binding_id\x18\x01 \x01(\tR\tbindingId\x12\x12\n" +
+	"\x04slot\x18\x02 \x01(\tR\x04slot\x12\x16\n" +
+	"\x06access\x18\x04 \x01(\tR\x06access\x12)\n" +
+	"\x10consumer_visible\x18\x05 \x01(\bR\x0fconsumerVisible\x12.\n" +
+	"\x13consumer_runtime_id\x18\x06 \x01(\tR\x11consumerRuntimeId\x12#\n" +
+	"\rconsumer_name\x18\a \x01(\tR\fconsumerNameJ\x04\b\x03\x10\x04\"A\n" +
+	"\x19ClearTargetBindingRequest\x12$\n" +
+	"\x0eapp_binding_id\x18\x01 \x01(\tR\fappBindingId\">\n" +
 	"\x14PreviewFixtureOption\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
-	"\x04slot\x18\x02 \x01(\tR\x04slot\"\xc6\x01\n" +
+	"\x04slot\x18\x02 \x01(\tR\x04slot\"\x91\x02\n" +
 	"\x17SetTargetBindingRequest\x12\x1f\n" +
 	"\vresource_id\x18\x01 \x01(\tR\n" +
 	"resourceId\x12!\n" +
 	"\ffixture_name\x18\x02 \x01(\tR\vfixtureName\x12,\n" +
 	"\x12source_revision_id\x18\x03 \x01(\tR\x10sourceRevisionId\x129\n" +
-	"\x18acknowledged_fingerprint\x18\x04 \x01(\tR\x17acknowledgedFingerprintB8Z6github.com/airlockrun/airlock/gen/airlock/v1;airlockv1b\x06proto3"
+	"\x18acknowledged_fingerprint\x18\x04 \x01(\tR\x17acknowledgedFingerprint\x12I\n" +
+	"\x0eapp_dependency\x18\x05 \x01(\v2\".airlock.v1.AppDependencySelectionR\rappDependencyB8Z6github.com/airlockrun/airlock/gen/airlock/v1;airlockv1b\x06proto3"
 
 var (
 	file_airlock_v1_bindings_proto_rawDescOnce sync.Once
@@ -464,25 +1066,40 @@ func file_airlock_v1_bindings_proto_rawDescGZIP() []byte {
 }
 
 var file_airlock_v1_bindings_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_airlock_v1_bindings_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_airlock_v1_bindings_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_airlock_v1_bindings_proto_goTypes = []any{
 	(TargetBindingInfo_SourceKind)(0),       // 0: airlock.v1.TargetBindingInfo.SourceKind
-	(*TargetBindingInfo)(nil),               // 1: airlock.v1.TargetBindingInfo
-	(*ListTargetBindingsResponse)(nil),      // 2: airlock.v1.ListTargetBindingsResponse
-	(*PreviewFixtureOption)(nil),            // 3: airlock.v1.PreviewFixtureOption
-	(*SetTargetBindingRequest)(nil),         // 4: airlock.v1.SetTargetBindingRequest
-	(*ResourceConfigurationComparison)(nil), // 5: airlock.v1.ResourceConfigurationComparison
+	(*ResourceEligibility)(nil),             // 1: airlock.v1.ResourceEligibility
+	(*ExternalInterfaceChangeInfo)(nil),     // 2: airlock.v1.ExternalInterfaceChangeInfo
+	(*ResourceChangeDiagnostics)(nil),       // 3: airlock.v1.ResourceChangeDiagnostics
+	(*TargetBindingInfo)(nil),               // 4: airlock.v1.TargetBindingInfo
+	(*AppDependencyBindingInfo)(nil),        // 5: airlock.v1.AppDependencyBindingInfo
+	(*AppDependencySelection)(nil),          // 6: airlock.v1.AppDependencySelection
+	(*ListTargetBindingsResponse)(nil),      // 7: airlock.v1.ListTargetBindingsResponse
+	(*IncomingAppDependencyInfo)(nil),       // 8: airlock.v1.IncomingAppDependencyInfo
+	(*ClearTargetBindingRequest)(nil),       // 9: airlock.v1.ClearTargetBindingRequest
+	(*PreviewFixtureOption)(nil),            // 10: airlock.v1.PreviewFixtureOption
+	(*SetTargetBindingRequest)(nil),         // 11: airlock.v1.SetTargetBindingRequest
+	(*structpb.Struct)(nil),                 // 12: google.protobuf.Struct
+	(*ResourceConfigurationComparison)(nil), // 13: airlock.v1.ResourceConfigurationComparison
 }
 var file_airlock_v1_bindings_proto_depIdxs = []int32{
-	5, // 0: airlock.v1.TargetBindingInfo.compatibility:type_name -> airlock.v1.ResourceConfigurationComparison
-	0, // 1: airlock.v1.TargetBindingInfo.source_kind:type_name -> airlock.v1.TargetBindingInfo.SourceKind
-	1, // 2: airlock.v1.ListTargetBindingsResponse.bindings:type_name -> airlock.v1.TargetBindingInfo
-	3, // 3: airlock.v1.ListTargetBindingsResponse.fixtures:type_name -> airlock.v1.PreviewFixtureOption
-	4, // [4:4] is the sub-list for method output_type
-	4, // [4:4] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	12, // 0: airlock.v1.ExternalInterfaceChangeInfo.before:type_name -> google.protobuf.Struct
+	12, // 1: airlock.v1.ExternalInterfaceChangeInfo.after:type_name -> google.protobuf.Struct
+	1,  // 2: airlock.v1.ResourceChangeDiagnostics.status:type_name -> airlock.v1.ResourceEligibility
+	2,  // 3: airlock.v1.ResourceChangeDiagnostics.changes:type_name -> airlock.v1.ExternalInterfaceChangeInfo
+	13, // 4: airlock.v1.TargetBindingInfo.compatibility:type_name -> airlock.v1.ResourceConfigurationComparison
+	0,  // 5: airlock.v1.TargetBindingInfo.source_kind:type_name -> airlock.v1.TargetBindingInfo.SourceKind
+	5,  // 6: airlock.v1.TargetBindingInfo.app_dependency:type_name -> airlock.v1.AppDependencyBindingInfo
+	4,  // 7: airlock.v1.ListTargetBindingsResponse.bindings:type_name -> airlock.v1.TargetBindingInfo
+	10, // 8: airlock.v1.ListTargetBindingsResponse.fixtures:type_name -> airlock.v1.PreviewFixtureOption
+	8,  // 9: airlock.v1.ListTargetBindingsResponse.incoming_app_dependencies:type_name -> airlock.v1.IncomingAppDependencyInfo
+	6,  // 10: airlock.v1.SetTargetBindingRequest.app_dependency:type_name -> airlock.v1.AppDependencySelection
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_airlock_v1_bindings_proto_init() }
@@ -497,7 +1114,7 @@ func file_airlock_v1_bindings_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_airlock_v1_bindings_proto_rawDesc), len(file_airlock_v1_bindings_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   4,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

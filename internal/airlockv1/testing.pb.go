@@ -272,6 +272,7 @@ type CandidateSelection struct {
 	ResourceId              string                 `protobuf:"bytes,3,opt,name=resource_id,json=resourceId,proto3" json:"resource_id,omitempty"`
 	FixtureName             string                 `protobuf:"bytes,4,opt,name=fixture_name,json=fixtureName,proto3" json:"fixture_name,omitempty"`
 	AcknowledgedFingerprint string                 `protobuf:"bytes,5,opt,name=acknowledged_fingerprint,json=acknowledgedFingerprint,proto3" json:"acknowledged_fingerprint,omitempty"`
+	Access                  string                 `protobuf:"bytes,7,opt,name=access,proto3" json:"access,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -341,11 +342,21 @@ func (x *CandidateSelection) GetAcknowledgedFingerprint() string {
 	return ""
 }
 
+func (x *CandidateSelection) GetAccess() string {
+	if x != nil {
+		return x.Access
+	}
+	return ""
+}
+
 type SetCandidateConfigurationRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Selections    []*CandidateSelection  `protobuf:"bytes,1,rep,name=selections,proto3" json:"selections,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Selections []*CandidateSelection  `protobuf:"bytes,1,rep,name=selections,proto3" json:"selections,omitempty"`
+	// Values are encrypted server-side and never copied into source or task input.
+	Environment      map[string]string `protobuf:"bytes,2,rep,name=environment,proto3" json:"environment,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	ClearEnvironment []string          `protobuf:"bytes,3,rep,name=clear_environment,json=clearEnvironment,proto3" json:"clear_environment,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SetCandidateConfigurationRequest) Reset() {
@@ -381,6 +392,20 @@ func (*SetCandidateConfigurationRequest) Descriptor() ([]byte, []int) {
 func (x *SetCandidateConfigurationRequest) GetSelections() []*CandidateSelection {
 	if x != nil {
 		return x.Selections
+	}
+	return nil
+}
+
+func (x *SetCandidateConfigurationRequest) GetEnvironment() map[string]string {
+	if x != nil {
+		return x.Environment
+	}
+	return nil
+}
+
+func (x *SetCandidateConfigurationRequest) GetClearEnvironment() []string {
+	if x != nil {
+		return x.ClearEnvironment
 	}
 	return nil
 }
@@ -479,18 +504,24 @@ const file_airlock_v1_testing_proto_rawDesc = "" +
 	"\texit_code\x18\f \x01(\x05R\bexitCode\x12\x17\n" +
 	"\atask_id\x18\r \x01(\tR\x06taskId\"R\n" +
 	"\x19DeploymentTestRunResponse\x125\n" +
-	"\x04test\x18\x01 \x01(\v2!.airlock.v1.DeploymentTestRunInfoR\x04test\"\xbb\x01\n" +
+	"\x04test\x18\x01 \x01(\v2!.airlock.v1.DeploymentTestRunInfoR\x04test\"\xd9\x01\n" +
 	"\x12CandidateSelection\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x1f\n" +
 	"\vresource_id\x18\x03 \x01(\tR\n" +
 	"resourceId\x12!\n" +
 	"\ffixture_name\x18\x04 \x01(\tR\vfixtureName\x129\n" +
-	"\x18acknowledged_fingerprint\x18\x05 \x01(\tR\x17acknowledgedFingerprint\"b\n" +
+	"\x18acknowledged_fingerprint\x18\x05 \x01(\tR\x17acknowledgedFingerprint\x12\x16\n" +
+	"\x06access\x18\a \x01(\tR\x06accessJ\x04\b\x06\x10\a\"\xb0\x02\n" +
 	" SetCandidateConfigurationRequest\x12>\n" +
 	"\n" +
 	"selections\x18\x01 \x03(\v2\x1e.airlock.v1.CandidateSelectionR\n" +
-	"selections\"\xc5\x01\n" +
+	"selections\x12_\n" +
+	"\venvironment\x18\x02 \x03(\v2=.airlock.v1.SetCandidateConfigurationRequest.EnvironmentEntryR\venvironment\x12+\n" +
+	"\x11clear_environment\x18\x03 \x03(\tR\x10clearEnvironment\x1a>\n" +
+	"\x10EnvironmentEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc5\x01\n" +
 	"\x1eCandidateConfigurationResponse\x12,\n" +
 	"\x12source_revision_id\x18\x01 \x01(\tR\x10sourceRevisionId\x12#\n" +
 	"\rmanifest_json\x18\x02 \x01(\tR\fmanifestJson\x12'\n" +
@@ -509,7 +540,7 @@ func file_airlock_v1_testing_proto_rawDescGZIP() []byte {
 	return file_airlock_v1_testing_proto_rawDescData
 }
 
-var file_airlock_v1_testing_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_airlock_v1_testing_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
 var file_airlock_v1_testing_proto_goTypes = []any{
 	(*RunDeploymentTestsRequest)(nil),        // 0: airlock.v1.RunDeploymentTestsRequest
 	(*DeploymentTestRunInfo)(nil),            // 1: airlock.v1.DeploymentTestRunInfo
@@ -517,15 +548,17 @@ var file_airlock_v1_testing_proto_goTypes = []any{
 	(*CandidateSelection)(nil),               // 3: airlock.v1.CandidateSelection
 	(*SetCandidateConfigurationRequest)(nil), // 4: airlock.v1.SetCandidateConfigurationRequest
 	(*CandidateConfigurationResponse)(nil),   // 5: airlock.v1.CandidateConfigurationResponse
+	nil,                                      // 6: airlock.v1.SetCandidateConfigurationRequest.EnvironmentEntry
 }
 var file_airlock_v1_testing_proto_depIdxs = []int32{
 	1, // 0: airlock.v1.DeploymentTestRunResponse.test:type_name -> airlock.v1.DeploymentTestRunInfo
 	3, // 1: airlock.v1.SetCandidateConfigurationRequest.selections:type_name -> airlock.v1.CandidateSelection
-	2, // [2:2] is the sub-list for method output_type
-	2, // [2:2] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	6, // 2: airlock.v1.SetCandidateConfigurationRequest.environment:type_name -> airlock.v1.SetCandidateConfigurationRequest.EnvironmentEntry
+	3, // [3:3] is the sub-list for method output_type
+	3, // [3:3] is the sub-list for method input_type
+	3, // [3:3] is the sub-list for extension type_name
+	3, // [3:3] is the sub-list for extension extendee
+	0, // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_airlock_v1_testing_proto_init() }
@@ -539,7 +572,7 @@ func file_airlock_v1_testing_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_airlock_v1_testing_proto_rawDesc), len(file_airlock_v1_testing_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   7,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

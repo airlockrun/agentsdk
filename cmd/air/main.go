@@ -113,6 +113,8 @@ func run(args []string) error {
 		return cmdStageRuntimeFiles(args[1:])
 	case "env":
 		return cmdEnv(args[1:])
+	case "locks":
+		return cmdLocks(args[1:])
 	case "connectors":
 		return cmdConnectors(args[1:])
 	case "hosts":
@@ -736,8 +738,10 @@ func installAgentSDKSkill(dst, moduleDir string) error {
 	return os.RemoveAll(backup)
 }
 
+var userCacheDir = os.UserCacheDir
+
 func toolchainCacheDir() (string, error) {
-	dir, err := os.UserCacheDir()
+	dir, err := userCacheDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve user cache dir: %w", err)
 	}

@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/airlockrun/agentsdk"
 	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
@@ -213,6 +214,60 @@ func TestNeverRunLocalHost(t *testing.T) {
 	}
 	if err := cmdPreview([]string{"--target", "production", "-m", "No fallback"}); err == nil {
 		t.Fatal("preview accepted production selector")
+	}
+}
+
+func TestDeployForcePreservesActualWorkspaceBase(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "go.mod"), "module candidate\n")
+	current := wire.SourceVersion{Revision: testSourceRevision, Generation: 9}
+	base := workspaceSourceBase{RuntimeID: previewRuntimeID, RevisionID: previewWorkspaceID}
+	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
+	uploads := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/agents/" + testBuildAgentID:
+			fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"provenance"}}`, testBuildAgentID)
+		case "GET " + prefix:
+			fmt.Fprintf(w, `{"deployment":{"id":%q,"runtimeAgentId":%q,"appId":%q,"kind":"production","name":"production","sourceRevisionId":%q}}`, testBuildAgentID, testBuildAgentID, testBuildAgentID, current.Revision)
+		case "GET /api/v1/agent-sdk":
+			fmt.Fprintf(w, `{"version":%q}`, agentsdk.Version)
+		case "HEAD " + prefix + "/source":
+			w.Header().Set("ETag", quoteETag(current.ETag()))
+			w.Header().Set(wire.SourceStateHeader, "sha256:current")
+			w.Header().Set(wire.SourceRevisionHeader, current.Revision)
+			w.Header().Set(wire.SourceGenerationHeader, "9")
+		case "PUT " + prefix + "/source":
+			uploads++
+			if r.Header.Get("If-Match") != quoteETag(current.ETag()) || r.Header.Get(wire.SourceBaseRuntimeHeader) != base.RuntimeID || r.Header.Get(wire.SourceBaseRevisionHeader) != base.RevisionID {
+				t.Errorf("force replaced true source base: %v", r.Header)
+			}
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"error":"reconcile with current source and retest"}`)
+		default:
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	if err := saveLoginCredentials(server.URL, "developer@example.test", testAccessToken, ""); err != nil {
+		t.Fatal(err)
+	}
+	base.Origin = server.URL
+	binding := agentBinding{SourceBase: base}
+	binding.putRemote("corp", agentRemoteBinding{AirlockURL: server.URL, AgentID: testBuildAgentID})
+	if err := writeAgentBinding(dir, binding); err != nil {
+		t.Fatal(err)
+	}
+	err := deployToTarget(deployFlags{dir: dir, remote: "corp", target: "production", force: true, message: "Publish local work", timeout: time.Minute})
+	if err == nil || !strings.Contains(err.Error(), "reconcile") || uploads != 1 {
+		t.Fatalf("stale force deployment: uploads=%d err=%v", uploads, err)
+	}
+	after, _, err := loadAgentBinding(dir)
+	if err != nil || after.SourceBase != base {
+		t.Fatalf("failed publication rebased source: %+v %v", after.SourceBase, err)
 	}
 }
 

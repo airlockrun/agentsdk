@@ -29,13 +29,17 @@ func cmdResources(args []string) error {
 	}
 	resource, fixture, revision, data, method, path, tool, acknowledgment := "", "", "", "", "GET", "", "", ""
 	typ := ""
+	providerRuntime, appAccess := "", ""
+	exactBinding := ""
 	headers := map[string]string{}
 	var targetArgs []string
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
-		case "--resource", "--fixture", "--revision", "--data", "--method", "--path", "--tool", "--type", "--header", "--acknowledge":
+		case "--resource", "--fixture", "--revision", "--data", "--method", "--path", "--tool", "--type", "--header", "--acknowledge", "--provider-runtime", "--access", "--binding":
 			key := args[i]
 			allowed := key == "--type" || (key == "--resource" || key == "--acknowledge") && command == "bind" || (key == "--fixture" || key == "--revision") && command == "fixture" || key == "--revision" && command == "candidates" || key == "--data" && (command == "request" || command == "mcp-call") || (key == "--method" || key == "--path" || key == "--header") && command == "request" || key == "--tool" && command == "mcp-call"
+			allowed = allowed || command == "bind" && (key == "--provider-runtime" || key == "--access")
+			allowed = allowed || command == "unbind" && key == "--binding"
 			if !allowed {
 				return fmt.Errorf("%s is not supported by resources %s; pending candidate selections use preview/deploy --bind", key, command)
 			}
@@ -44,6 +48,12 @@ func cmdResources(args []string) error {
 			}
 			i++
 			switch key {
+			case "--binding":
+				exactBinding = args[i]
+			case "--provider-runtime":
+				providerRuntime = args[i]
+			case "--access":
+				appAccess = args[i]
 			case "--header":
 				name, value, ok := strings.Cut(args[i], ":")
 				if !ok || strings.TrimSpace(name) == "" {
@@ -73,7 +83,7 @@ func cmdResources(args []string) error {
 			targetArgs = append(targetArgs, args[i])
 		}
 	}
-	isBinding := command == "bindings" || command == "candidates" || command == "bind" || command == "fixture" || command == "unbind"
+	isBinding := command == "bindings" || command == "candidates" || command == "bind" || command == "fixture" || command == "unbind" || command == "changes" || command == "status"
 	f, positional, err := parseSelectionFlags(targetArgs)
 	if err != nil {
 		return err
@@ -122,6 +132,12 @@ func cmdResources(args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), f.timeout)
 	defer cancel()
 	if os.Getenv("AIRLOCK_INTEGRATION_TOKEN") != "" {
+		if command == "changes" || command == "status" {
+			return errors.New("change diagnostics require authenticated target inspection, not an integration token")
+		}
+		if providerRuntime != "" || appAccess != "" || exactBinding != "" {
+			return errors.New("native app binding requires authenticated target configuration administration")
+		}
 		return codegenResourceCommand(ctx, command, address, typ, f, path, method, data, tool, headers)
 	}
 	if isBinding {
@@ -164,17 +180,52 @@ func cmdResources(args []string) error {
 			}
 			return writeProtoJSON(&response)
 		}
+		if command == "changes" || command == "status" {
+			slot, err := resourceSlot(ctx, s, address.slot, typ)
+			if err != nil {
+				return err
+			}
+			var response airlockv1.ResourceChangeDiagnostics
+			if err := doProto(ctx, s.baseURL, http.MethodGet, s.path("/bindings/"+url.PathEscape(slot.Type)+"/"+url.PathEscape(address.slot)+"/changes"), s.token, nil, &response); err != nil {
+				return err
+			}
+			if command == "status" {
+				if response.Status == nil {
+					return errors.New("host returned no resource status")
+				}
+				return writeProtoJSON(response.Status)
+			}
+			return writeProtoJSON(&response)
+		}
 		if os.Getenv("AIRLOCK_DEVELOPMENT_SESSION") != "" && f.target == "production" {
 			return errors.New("production binding changes require an approved immutable deployment candidate; prepare selections with deploy --bind/--fixture, not a production execution grant")
 		}
-		slot, err := resourceSlot(ctx, s, address.slot, typ)
-		if err != nil {
-			return err
+		var slot *airlockv1.TargetBindingInfo
+		if exactBinding != "" {
+			if command != "unbind" || typ != "app" || !deployUUIDRe.MatchString(exactBinding) {
+				return errors.New("exact app consent revocation requires unbind target/slot --type app --binding UUID")
+			}
+			slot = &airlockv1.TargetBindingInfo{Type: "app", Slug: address.slot}
+		} else {
+			slot, err = resourceSlot(ctx, s, address.slot, typ)
+			if err != nil {
+				return err
+			}
 		}
 		var input proto.Message
 		verb := http.MethodPut
 		switch command {
 		case "bind":
+			if slot.Type == "app" {
+				if !deployUUIDRe.MatchString(providerRuntime) || resource != "" || fixture != "" || acknowledgment != "" || appAccess != "" && appAccess != "user" && appAccess != "admin" {
+					return errors.New("app binding requires --provider-runtime UUID and optional --access user|admin; resource/fixture selections are unavailable")
+				}
+				input = &airlockv1.SetTargetBindingRequest{AppDependency: &airlockv1.AppDependencySelection{ProviderRuntimeId: providerRuntime, Access: appAccess}}
+				break
+			}
+			if providerRuntime != "" || appAccess != "" {
+				return errors.New("--provider-runtime and --access require an app slot")
+			}
 			selected, e := parseResourceAddress(resource)
 			if e != nil || selected.target != "" || fixture != "" {
 				return errors.New("bind requires --resource /global-name or /UUID, without --fixture")
@@ -197,6 +248,9 @@ func cmdResources(args []string) error {
 				return errors.New("unbind takes no resource/fixture selection")
 			}
 			verb = http.MethodDelete
+			if exactBinding != "" {
+				input = &airlockv1.ClearTargetBindingRequest{AppBindingId: exactBinding}
+			}
 		}
 		var response airlockv1.ListTargetBindingsResponse
 		if err := doProto(ctx, s.baseURL, verb, s.path("/bindings/"+url.PathEscape(slot.Type)+"/"+url.PathEscape(address.slot)), s.token, input, &response); err != nil {

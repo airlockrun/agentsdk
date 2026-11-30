@@ -86,7 +86,7 @@ func captureCLIReviewJourneys(t *testing.T) []reviewReceipt {
 	for _, journey := range []string{"preview external", "preview hosted", "preview wait external", "preview wait hosted", "building", "ready", "failed older runtime", "restart needed", "env set", "tool completed", "agent pending", "help no auth", "invalid args", "accepted preview observation 403", "accepted preview observation 401", "accepted POST observation 403", "denied POST 403", "tool preflight 403", "denied tool POST 403", "accepted host observation 403", "accepted host observation 401"} {
 		for _, machine := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/json=%t", journey, machine), func(t *testing.T) {
-				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+				setCaptureProfile(t)
 				for _, key := range []string{"AIRLOCK_DEVELOPMENT_SESSION", "AIRLOCK_INTEGRATION_TOKEN", "AIRLOCK_DEVELOPER_RUN_ID", "AIRLOCK_WORKSPACE_COMMAND_TASK", "AIRLOCK_WORKSPACE_COMMAND_OWNER", "SOL_COMMAND_CONTROL_SOCKET"} {
 					t.Setenv(key, "")
 				}

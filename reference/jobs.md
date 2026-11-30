@@ -125,6 +125,30 @@ Airlock preserves the original job provenance. Airlock retains terminal jobs for
 30 days; reusing an ID after retention creates new work, so handlers must retain
 domain-level effect deduplication for as long as their side effects require it.
 `Get` returns typed output after success.
+
+Each concrete runtime accepts at most 1000 nonterminal jobs, including future
+jobs, retry waiting and running/cancellation-requested jobs until terminal.
+`Enqueue` and `EnqueueAt` return `*agentsdk.JobQueueFullError` for typed HTTP 429
+`job_queue_full` backpressure. Inspect `Retryable`, `Limit`, `ObservedCount` and
+`CountRelation`; `at_least` is a lower bound, not an exact large-backlog total.
+No new job is accepted on this error. Retry the same work ID with bounded caller
+backoff when capacity is available; equivalent retained-job replays succeed even
+at capacity. Do not replay uncertain external effects to retry admission.
+Queue-full does not grant a replacement delivery or change the rule that ordinary
+handler errors are terminal. Existing jobs above the cap remain stored and drain;
+there are no reserved/exempt jobs or overflow queues.
+
+Recurring declarations preserve every scheduled occurrence. At capacity their
+cursor does not advance: pending jobs are bounded, but accumulated catch-up age
+and obligations are not discarded. Static cron input is copied unchanged;
+`JobContext.ScheduledAt` identifies the intended occurrence and `JobContext.ID`
+is the stable effect-deduplication key across its delivery attempts. Different
+occurrences have different IDs. Cron materialization takes durable fair turns
+across eligible non-full runtimes independently of job dispatch turns.
+
+Operators can inspect the read-only `GET /api/v1/agents/{runtimeID}/jobs?limit=1`
+response's `queue` object (and the dashboard Jobs tab). It reports the limit,
+observed count and `exact`/`at_least` relation without scanning an entire backlog.
 `JobResult.Progress` contains the latest progress snapshot when one has been
 reported. `MaxAttempts` is the contract's delivery-attempt cap including the
 first attempt; `JobResult.AttemptLimit` is the current effective cap after any

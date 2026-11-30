@@ -5209,11 +5209,12 @@ func (x *TransferAgentOwnershipResponse) GetAgent() *AgentInfo {
 }
 
 type UpgradeAgentRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"` // optional — the failed run to fix
-	Description   string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`  // optional — extra instructions for the upgrade
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	RunId          string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`                              // optional — the failed run to fix
+	Description    string                 `protobuf:"bytes,2,opt,name=description,proto3" json:"description,omitempty"`                               // optional — extra instructions for the upgrade
+	RecoveryLockId string                 `protobuf:"bytes,3,opt,name=recovery_lock_id,json=recoveryLockId,proto3" json:"recovery_lock_id,omitempty"` // exact unresolved platform lock for an explicitly requested rebuild
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *UpgradeAgentRequest) Reset() {
@@ -5256,6 +5257,13 @@ func (x *UpgradeAgentRequest) GetRunId() string {
 func (x *UpgradeAgentRequest) GetDescription() string {
 	if x != nil {
 		return x.Description
+	}
+	return ""
+}
+
+func (x *UpgradeAgentRequest) GetRecoveryLockId() string {
+	if x != nil {
+		return x.RecoveryLockId
 	}
 	return ""
 }
@@ -6978,6 +6986,7 @@ type DeveloperSessionInfo struct {
 	ProductionReleaseState *DeveloperProductionReleaseState `protobuf:"bytes,25,opt,name=production_release_state,json=productionReleaseState,proto3" json:"production_release_state,omitempty"`
 	// Explicit steering target; empty when no delegated task is outstanding.
 	ActiveTaskId  string `protobuf:"bytes,26,opt,name=active_task_id,json=activeTaskId,proto3" json:"active_task_id,omitempty"`
+	AdvisoryOnly  bool   `protobuf:"varint,27,opt,name=advisory_only,json=advisoryOnly,proto3" json:"advisory_only,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7194,6 +7203,13 @@ func (x *DeveloperSessionInfo) GetActiveTaskId() string {
 	return ""
 }
 
+func (x *DeveloperSessionInfo) GetAdvisoryOnly() bool {
+	if x != nil {
+		return x.AdvisoryOnly
+	}
+	return false
+}
+
 type DeveloperProductionReleaseState struct {
 	state                    protoimpl.MessageState `protogen:"open.v1"`
 	PreviewRevisionId        string                 `protobuf:"bytes,1,opt,name=preview_revision_id,json=previewRevisionId,proto3" json:"preview_revision_id,omitempty"`
@@ -7300,6 +7316,7 @@ type LaunchDeveloperProductionReleaseRequest struct {
 	PreviewRevisionId        string                 `protobuf:"bytes,2,opt,name=preview_revision_id,json=previewRevisionId,proto3" json:"preview_revision_id,omitempty"`
 	PreviewRuntimeGeneration int64                  `protobuf:"varint,3,opt,name=preview_runtime_generation,json=previewRuntimeGeneration,proto3" json:"preview_runtime_generation,omitempty"`
 	ProductionSourceEtag     string                 `protobuf:"bytes,4,opt,name=production_source_etag,json=productionSourceEtag,proto3" json:"production_source_etag,omitempty"`
+	RecoveryLockId           string                 `protobuf:"bytes,5,opt,name=recovery_lock_id,json=recoveryLockId,proto3" json:"recovery_lock_id,omitempty"` // exact immutable platform recovery target
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -7358,6 +7375,13 @@ func (x *LaunchDeveloperProductionReleaseRequest) GetPreviewRuntimeGeneration() 
 func (x *LaunchDeveloperProductionReleaseRequest) GetProductionSourceEtag() string {
 	if x != nil {
 		return x.ProductionSourceEtag
+	}
+	return ""
+}
+
+func (x *LaunchDeveloperProductionReleaseRequest) GetRecoveryLockId() string {
+	if x != nil {
+		return x.RecoveryLockId
 	}
 	return ""
 }
@@ -10921,6 +10945,9 @@ type ErrorResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Error         string                 `protobuf:"bytes,1,opt,name=error,proto3" json:"error,omitempty"`
 	Detail        string                 `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
+	Code          string                 `protobuf:"bytes,3,opt,name=code,proto3" json:"code,omitempty"`
+	Retryable     bool                   `protobuf:"varint,4,opt,name=retryable,proto3" json:"retryable,omitempty"`
+	Queue         *JobQueueOccupancy     `protobuf:"bytes,5,opt,name=queue,proto3" json:"queue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -10967,6 +10994,27 @@ func (x *ErrorResponse) GetDetail() string {
 		return x.Detail
 	}
 	return ""
+}
+
+func (x *ErrorResponse) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+func (x *ErrorResponse) GetRetryable() bool {
+	if x != nil {
+		return x.Retryable
+	}
+	return false
+}
+
+func (x *ErrorResponse) GetQueue() *JobQueueOccupancy {
+	if x != nil {
+		return x.Queue
+	}
+	return nil
 }
 
 type ListGitCredentialsResponse struct {
@@ -12302,6 +12350,7 @@ type ListJobsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Jobs          []*JobInfo             `protobuf:"bytes,1,rep,name=jobs,proto3" json:"jobs,omitempty"`
 	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	Queue         *JobQueueOccupancy     `protobuf:"bytes,3,opt,name=queue,proto3" json:"queue,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12350,6 +12399,82 @@ func (x *ListJobsResponse) GetNextCursor() string {
 	return ""
 }
 
+func (x *ListJobsResponse) GetQueue() *JobQueueOccupancy {
+	if x != nil {
+		return x.Queue
+	}
+	return nil
+}
+
+// Counts at saturation are lower bounds, not exact backlog totals.
+type JobQueueOccupancy struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RuntimeId     string                 `protobuf:"bytes,1,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
+	Limit         int64                  `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+	ObservedCount int64                  `protobuf:"varint,3,opt,name=observed_count,json=observedCount,proto3" json:"observed_count,omitempty"`
+	CountRelation string                 `protobuf:"bytes,4,opt,name=count_relation,json=countRelation,proto3" json:"count_relation,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobQueueOccupancy) Reset() {
+	*x = JobQueueOccupancy{}
+	mi := &file_airlock_v1_api_proto_msgTypes[196]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobQueueOccupancy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobQueueOccupancy) ProtoMessage() {}
+
+func (x *JobQueueOccupancy) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_api_proto_msgTypes[196]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobQueueOccupancy.ProtoReflect.Descriptor instead.
+func (*JobQueueOccupancy) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{196}
+}
+
+func (x *JobQueueOccupancy) GetRuntimeId() string {
+	if x != nil {
+		return x.RuntimeId
+	}
+	return ""
+}
+
+func (x *JobQueueOccupancy) GetLimit() int64 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+func (x *JobQueueOccupancy) GetObservedCount() int64 {
+	if x != nil {
+		return x.ObservedCount
+	}
+	return 0
+}
+
+func (x *JobQueueOccupancy) GetCountRelation() string {
+	if x != nil {
+		return x.CountRelation
+	}
+	return ""
+}
+
 type GetJobResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Job           *JobInfo               `protobuf:"bytes,1,opt,name=job,proto3" json:"job,omitempty"`
@@ -12360,7 +12485,7 @@ type GetJobResponse struct {
 
 func (x *GetJobResponse) Reset() {
 	*x = GetJobResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[196]
+	mi := &file_airlock_v1_api_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12372,7 +12497,7 @@ func (x *GetJobResponse) String() string {
 func (*GetJobResponse) ProtoMessage() {}
 
 func (x *GetJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[196]
+	mi := &file_airlock_v1_api_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12385,7 +12510,7 @@ func (x *GetJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetJobResponse.ProtoReflect.Descriptor instead.
 func (*GetJobResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{196}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *GetJobResponse) GetJob() *JobInfo {
@@ -12411,7 +12536,7 @@ type RetryJobResponse struct {
 
 func (x *RetryJobResponse) Reset() {
 	*x = RetryJobResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[197]
+	mi := &file_airlock_v1_api_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12423,7 +12548,7 @@ func (x *RetryJobResponse) String() string {
 func (*RetryJobResponse) ProtoMessage() {}
 
 func (x *RetryJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[197]
+	mi := &file_airlock_v1_api_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12436,7 +12561,7 @@ func (x *RetryJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RetryJobResponse.ProtoReflect.Descriptor instead.
 func (*RetryJobResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{197}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *RetryJobResponse) GetJob() *JobInfo {
@@ -12458,7 +12583,7 @@ type GrantModelRequest struct {
 
 func (x *GrantModelRequest) Reset() {
 	*x = GrantModelRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[198]
+	mi := &file_airlock_v1_api_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12470,7 +12595,7 @@ func (x *GrantModelRequest) String() string {
 func (*GrantModelRequest) ProtoMessage() {}
 
 func (x *GrantModelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[198]
+	mi := &file_airlock_v1_api_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12483,7 +12608,7 @@ func (x *GrantModelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GrantModelRequest.ProtoReflect.Descriptor instead.
 func (*GrantModelRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{198}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *GrantModelRequest) GetProviderId() string {
@@ -12521,7 +12646,7 @@ type ModelGrantInfo struct {
 
 func (x *ModelGrantInfo) Reset() {
 	*x = ModelGrantInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[199]
+	mi := &file_airlock_v1_api_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12533,7 +12658,7 @@ func (x *ModelGrantInfo) String() string {
 func (*ModelGrantInfo) ProtoMessage() {}
 
 func (x *ModelGrantInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[199]
+	mi := &file_airlock_v1_api_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12546,7 +12671,7 @@ func (x *ModelGrantInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelGrantInfo.ProtoReflect.Descriptor instead.
 func (*ModelGrantInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{199}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *ModelGrantInfo) GetId() string {
@@ -12600,7 +12725,7 @@ type ListModelGrantsResponse struct {
 
 func (x *ListModelGrantsResponse) Reset() {
 	*x = ListModelGrantsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[200]
+	mi := &file_airlock_v1_api_proto_msgTypes[201]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12612,7 +12737,7 @@ func (x *ListModelGrantsResponse) String() string {
 func (*ListModelGrantsResponse) ProtoMessage() {}
 
 func (x *ListModelGrantsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[200]
+	mi := &file_airlock_v1_api_proto_msgTypes[201]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12625,7 +12750,7 @@ func (x *ListModelGrantsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListModelGrantsResponse.ProtoReflect.Descriptor instead.
 func (*ListModelGrantsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{200}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{201}
 }
 
 func (x *ListModelGrantsResponse) GetGrants() []*ModelGrantInfo {
@@ -12650,7 +12775,7 @@ type ModelUsageResponse struct {
 
 func (x *ModelUsageResponse) Reset() {
 	*x = ModelUsageResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[201]
+	mi := &file_airlock_v1_api_proto_msgTypes[202]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12662,7 +12787,7 @@ func (x *ModelUsageResponse) String() string {
 func (*ModelUsageResponse) ProtoMessage() {}
 
 func (x *ModelUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[201]
+	mi := &file_airlock_v1_api_proto_msgTypes[202]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12675,7 +12800,7 @@ func (x *ModelUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelUsageResponse.ProtoReflect.Descriptor instead.
 func (*ModelUsageResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{201}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{202}
 }
 
 func (x *ModelUsageResponse) GetAgentCount() int32 {
@@ -12703,7 +12828,7 @@ type AllowedModel struct {
 
 func (x *AllowedModel) Reset() {
 	*x = AllowedModel{}
-	mi := &file_airlock_v1_api_proto_msgTypes[202]
+	mi := &file_airlock_v1_api_proto_msgTypes[203]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12715,7 +12840,7 @@ func (x *AllowedModel) String() string {
 func (*AllowedModel) ProtoMessage() {}
 
 func (x *AllowedModel) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[202]
+	mi := &file_airlock_v1_api_proto_msgTypes[203]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12728,7 +12853,7 @@ func (x *AllowedModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AllowedModel.ProtoReflect.Descriptor instead.
 func (*AllowedModel) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{202}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{203}
 }
 
 func (x *AllowedModel) GetProviderId() string {
@@ -12757,7 +12882,7 @@ type ListAllowedModelsResponse struct {
 
 func (x *ListAllowedModelsResponse) Reset() {
 	*x = ListAllowedModelsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[203]
+	mi := &file_airlock_v1_api_proto_msgTypes[204]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12769,7 +12894,7 @@ func (x *ListAllowedModelsResponse) String() string {
 func (*ListAllowedModelsResponse) ProtoMessage() {}
 
 func (x *ListAllowedModelsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[203]
+	mi := &file_airlock_v1_api_proto_msgTypes[204]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12782,7 +12907,7 @@ func (x *ListAllowedModelsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAllowedModelsResponse.ProtoReflect.Descriptor instead.
 func (*ListAllowedModelsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{203}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{204}
 }
 
 func (x *ListAllowedModelsResponse) GetUnrestricted() bool {
@@ -12830,7 +12955,7 @@ type OwnedResourceInfo struct {
 
 func (x *OwnedResourceInfo) Reset() {
 	*x = OwnedResourceInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[204]
+	mi := &file_airlock_v1_api_proto_msgTypes[205]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -12842,7 +12967,7 @@ func (x *OwnedResourceInfo) String() string {
 func (*OwnedResourceInfo) ProtoMessage() {}
 
 func (x *OwnedResourceInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[204]
+	mi := &file_airlock_v1_api_proto_msgTypes[205]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -12855,7 +12980,7 @@ func (x *OwnedResourceInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OwnedResourceInfo.ProtoReflect.Descriptor instead.
 func (*OwnedResourceInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{204}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{205}
 }
 
 func (x *OwnedResourceInfo) GetId() string {
@@ -13009,7 +13134,7 @@ type ConnectorResourceStatusInfo struct {
 
 func (x *ConnectorResourceStatusInfo) Reset() {
 	*x = ConnectorResourceStatusInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[205]
+	mi := &file_airlock_v1_api_proto_msgTypes[206]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13021,7 +13146,7 @@ func (x *ConnectorResourceStatusInfo) String() string {
 func (*ConnectorResourceStatusInfo) ProtoMessage() {}
 
 func (x *ConnectorResourceStatusInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[205]
+	mi := &file_airlock_v1_api_proto_msgTypes[206]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13034,7 +13159,7 @@ func (x *ConnectorResourceStatusInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorResourceStatusInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorResourceStatusInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{205}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{206}
 }
 
 func (x *ConnectorResourceStatusInfo) GetReadiness() string {
@@ -13165,7 +13290,7 @@ type ListOwnedResourcesResponse struct {
 
 func (x *ListOwnedResourcesResponse) Reset() {
 	*x = ListOwnedResourcesResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[206]
+	mi := &file_airlock_v1_api_proto_msgTypes[207]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13177,7 +13302,7 @@ func (x *ListOwnedResourcesResponse) String() string {
 func (*ListOwnedResourcesResponse) ProtoMessage() {}
 
 func (x *ListOwnedResourcesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[206]
+	mi := &file_airlock_v1_api_proto_msgTypes[207]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13190,7 +13315,7 @@ func (x *ListOwnedResourcesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListOwnedResourcesResponse.ProtoReflect.Descriptor instead.
 func (*ListOwnedResourcesResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{206}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{207}
 }
 
 func (x *ListOwnedResourcesResponse) GetResources() []*OwnedResourceInfo {
@@ -13222,7 +13347,7 @@ type CreateConnectionResourceRequest struct {
 
 func (x *CreateConnectionResourceRequest) Reset() {
 	*x = CreateConnectionResourceRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[207]
+	mi := &file_airlock_v1_api_proto_msgTypes[208]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13234,7 +13359,7 @@ func (x *CreateConnectionResourceRequest) String() string {
 func (*CreateConnectionResourceRequest) ProtoMessage() {}
 
 func (x *CreateConnectionResourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[207]
+	mi := &file_airlock_v1_api_proto_msgTypes[208]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13247,7 +13372,7 @@ func (x *CreateConnectionResourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateConnectionResourceRequest.ProtoReflect.Descriptor instead.
 func (*CreateConnectionResourceRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{207}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{208}
 }
 
 func (x *CreateConnectionResourceRequest) GetDisplayName() string {
@@ -13373,7 +13498,7 @@ type ConnectionResourceConfiguration struct {
 
 func (x *ConnectionResourceConfiguration) Reset() {
 	*x = ConnectionResourceConfiguration{}
-	mi := &file_airlock_v1_api_proto_msgTypes[208]
+	mi := &file_airlock_v1_api_proto_msgTypes[209]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13385,7 +13510,7 @@ func (x *ConnectionResourceConfiguration) String() string {
 func (*ConnectionResourceConfiguration) ProtoMessage() {}
 
 func (x *ConnectionResourceConfiguration) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[208]
+	mi := &file_airlock_v1_api_proto_msgTypes[209]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13398,7 +13523,7 @@ func (x *ConnectionResourceConfiguration) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionResourceConfiguration.ProtoReflect.Descriptor instead.
 func (*ConnectionResourceConfiguration) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{208}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{209}
 }
 
 func (x *ConnectionResourceConfiguration) GetId() string {
@@ -13529,7 +13654,7 @@ type ConnectionOAuthMetadataResponse struct {
 
 func (x *ConnectionOAuthMetadataResponse) Reset() {
 	*x = ConnectionOAuthMetadataResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[209]
+	mi := &file_airlock_v1_api_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13541,7 +13666,7 @@ func (x *ConnectionOAuthMetadataResponse) String() string {
 func (*ConnectionOAuthMetadataResponse) ProtoMessage() {}
 
 func (x *ConnectionOAuthMetadataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[209]
+	mi := &file_airlock_v1_api_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13554,7 +13679,7 @@ func (x *ConnectionOAuthMetadataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionOAuthMetadataResponse.ProtoReflect.Descriptor instead.
 func (*ConnectionOAuthMetadataResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{209}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{210}
 }
 
 func (x *ConnectionOAuthMetadataResponse) GetOauthCallbackUrl() string {
@@ -13580,7 +13705,7 @@ type ConfigureConnectionOAuthRequest struct {
 
 func (x *ConfigureConnectionOAuthRequest) Reset() {
 	*x = ConfigureConnectionOAuthRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[210]
+	mi := &file_airlock_v1_api_proto_msgTypes[211]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13592,7 +13717,7 @@ func (x *ConfigureConnectionOAuthRequest) String() string {
 func (*ConfigureConnectionOAuthRequest) ProtoMessage() {}
 
 func (x *ConfigureConnectionOAuthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[210]
+	mi := &file_airlock_v1_api_proto_msgTypes[211]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13605,7 +13730,7 @@ func (x *ConfigureConnectionOAuthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureConnectionOAuthRequest.ProtoReflect.Descriptor instead.
 func (*ConfigureConnectionOAuthRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{210}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{211}
 }
 
 func (x *ConfigureConnectionOAuthRequest) GetAuthUrl() string {
@@ -13673,7 +13798,7 @@ type ResourceOAuthStartRequest struct {
 
 func (x *ResourceOAuthStartRequest) Reset() {
 	*x = ResourceOAuthStartRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[211]
+	mi := &file_airlock_v1_api_proto_msgTypes[212]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13685,7 +13810,7 @@ func (x *ResourceOAuthStartRequest) String() string {
 func (*ResourceOAuthStartRequest) ProtoMessage() {}
 
 func (x *ResourceOAuthStartRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[211]
+	mi := &file_airlock_v1_api_proto_msgTypes[212]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13698,7 +13823,7 @@ func (x *ResourceOAuthStartRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceOAuthStartRequest.ProtoReflect.Descriptor instead.
 func (*ResourceOAuthStartRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{211}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{212}
 }
 
 func (x *ResourceOAuthStartRequest) GetRedirectUri() string {
@@ -13717,7 +13842,7 @@ type SetResourceDirectRuntimeRequest struct {
 
 func (x *SetResourceDirectRuntimeRequest) Reset() {
 	*x = SetResourceDirectRuntimeRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[212]
+	mi := &file_airlock_v1_api_proto_msgTypes[213]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13729,7 +13854,7 @@ func (x *SetResourceDirectRuntimeRequest) String() string {
 func (*SetResourceDirectRuntimeRequest) ProtoMessage() {}
 
 func (x *SetResourceDirectRuntimeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[212]
+	mi := &file_airlock_v1_api_proto_msgTypes[213]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13742,7 +13867,7 @@ func (x *SetResourceDirectRuntimeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetResourceDirectRuntimeRequest.ProtoReflect.Descriptor instead.
 func (*SetResourceDirectRuntimeRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{212}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{213}
 }
 
 func (x *SetResourceDirectRuntimeRequest) GetAllowDirectRuntime() bool {
@@ -13762,7 +13887,7 @@ type CreateConnectionResourceResponse struct {
 
 func (x *CreateConnectionResourceResponse) Reset() {
 	*x = CreateConnectionResourceResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[213]
+	mi := &file_airlock_v1_api_proto_msgTypes[214]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13774,7 +13899,7 @@ func (x *CreateConnectionResourceResponse) String() string {
 func (*CreateConnectionResourceResponse) ProtoMessage() {}
 
 func (x *CreateConnectionResourceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[213]
+	mi := &file_airlock_v1_api_proto_msgTypes[214]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13787,7 +13912,7 @@ func (x *CreateConnectionResourceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateConnectionResourceResponse.ProtoReflect.Descriptor instead.
 func (*CreateConnectionResourceResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{213}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{214}
 }
 
 func (x *CreateConnectionResourceResponse) GetId() string {
@@ -13814,7 +13939,7 @@ type RenameResourceRequest struct {
 
 func (x *RenameResourceRequest) Reset() {
 	*x = RenameResourceRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[214]
+	mi := &file_airlock_v1_api_proto_msgTypes[215]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13826,7 +13951,7 @@ func (x *RenameResourceRequest) String() string {
 func (*RenameResourceRequest) ProtoMessage() {}
 
 func (x *RenameResourceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[214]
+	mi := &file_airlock_v1_api_proto_msgTypes[215]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13839,7 +13964,7 @@ func (x *RenameResourceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameResourceRequest.ProtoReflect.Descriptor instead.
 func (*RenameResourceRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{214}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{215}
 }
 
 func (x *RenameResourceRequest) GetDisplayName() string {
@@ -13879,7 +14004,7 @@ type ResourceConsumerInfo struct {
 
 func (x *ResourceConsumerInfo) Reset() {
 	*x = ResourceConsumerInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[215]
+	mi := &file_airlock_v1_api_proto_msgTypes[216]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -13891,7 +14016,7 @@ func (x *ResourceConsumerInfo) String() string {
 func (*ResourceConsumerInfo) ProtoMessage() {}
 
 func (x *ResourceConsumerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[215]
+	mi := &file_airlock_v1_api_proto_msgTypes[216]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -13904,7 +14029,7 @@ func (x *ResourceConsumerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceConsumerInfo.ProtoReflect.Descriptor instead.
 func (*ResourceConsumerInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{215}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{216}
 }
 
 func (x *ResourceConsumerInfo) GetAgentId() string {
@@ -14021,7 +14146,7 @@ type ListResourceConsumersResponse struct {
 
 func (x *ListResourceConsumersResponse) Reset() {
 	*x = ListResourceConsumersResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[216]
+	mi := &file_airlock_v1_api_proto_msgTypes[217]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14033,7 +14158,7 @@ func (x *ListResourceConsumersResponse) String() string {
 func (*ListResourceConsumersResponse) ProtoMessage() {}
 
 func (x *ListResourceConsumersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[216]
+	mi := &file_airlock_v1_api_proto_msgTypes[217]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14046,7 +14171,7 @@ func (x *ListResourceConsumersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourceConsumersResponse.ProtoReflect.Descriptor instead.
 func (*ListResourceConsumersResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{216}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{217}
 }
 
 func (x *ListResourceConsumersResponse) GetConsumers() []*ResourceConsumerInfo {
@@ -14070,7 +14195,7 @@ type ResourceGrantInfo struct {
 
 func (x *ResourceGrantInfo) Reset() {
 	*x = ResourceGrantInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[217]
+	mi := &file_airlock_v1_api_proto_msgTypes[218]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14082,7 +14207,7 @@ func (x *ResourceGrantInfo) String() string {
 func (*ResourceGrantInfo) ProtoMessage() {}
 
 func (x *ResourceGrantInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[217]
+	mi := &file_airlock_v1_api_proto_msgTypes[218]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14095,7 +14220,7 @@ func (x *ResourceGrantInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResourceGrantInfo.ProtoReflect.Descriptor instead.
 func (*ResourceGrantInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{217}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{218}
 }
 
 func (x *ResourceGrantInfo) GetId() string {
@@ -14149,7 +14274,7 @@ type ListResourceGrantsResponse struct {
 
 func (x *ListResourceGrantsResponse) Reset() {
 	*x = ListResourceGrantsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[218]
+	mi := &file_airlock_v1_api_proto_msgTypes[219]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14161,7 +14286,7 @@ func (x *ListResourceGrantsResponse) String() string {
 func (*ListResourceGrantsResponse) ProtoMessage() {}
 
 func (x *ListResourceGrantsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[218]
+	mi := &file_airlock_v1_api_proto_msgTypes[219]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14174,7 +14299,7 @@ func (x *ListResourceGrantsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourceGrantsResponse.ProtoReflect.Descriptor instead.
 func (*ListResourceGrantsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{218}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{219}
 }
 
 func (x *ListResourceGrantsResponse) GetGrants() []*ResourceGrantInfo {
@@ -14193,7 +14318,7 @@ type UpsertResourceGrantRequest struct {
 
 func (x *UpsertResourceGrantRequest) Reset() {
 	*x = UpsertResourceGrantRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[219]
+	mi := &file_airlock_v1_api_proto_msgTypes[220]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14205,7 +14330,7 @@ func (x *UpsertResourceGrantRequest) String() string {
 func (*UpsertResourceGrantRequest) ProtoMessage() {}
 
 func (x *UpsertResourceGrantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[219]
+	mi := &file_airlock_v1_api_proto_msgTypes[220]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14218,7 +14343,7 @@ func (x *UpsertResourceGrantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpsertResourceGrantRequest.ProtoReflect.Descriptor instead.
 func (*UpsertResourceGrantRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{219}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{220}
 }
 
 func (x *UpsertResourceGrantRequest) GetCapabilities() []string {
@@ -14237,7 +14362,7 @@ type TransferResourceOwnershipRequest struct {
 
 func (x *TransferResourceOwnershipRequest) Reset() {
 	*x = TransferResourceOwnershipRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[220]
+	mi := &file_airlock_v1_api_proto_msgTypes[221]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14249,7 +14374,7 @@ func (x *TransferResourceOwnershipRequest) String() string {
 func (*TransferResourceOwnershipRequest) ProtoMessage() {}
 
 func (x *TransferResourceOwnershipRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[220]
+	mi := &file_airlock_v1_api_proto_msgTypes[221]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14262,7 +14387,7 @@ func (x *TransferResourceOwnershipRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TransferResourceOwnershipRequest.ProtoReflect.Descriptor instead.
 func (*TransferResourceOwnershipRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{220}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{221}
 }
 
 func (x *TransferResourceOwnershipRequest) GetNewOwnerUserId() string {
@@ -14285,7 +14410,7 @@ type UsageSummary struct {
 
 func (x *UsageSummary) Reset() {
 	*x = UsageSummary{}
-	mi := &file_airlock_v1_api_proto_msgTypes[221]
+	mi := &file_airlock_v1_api_proto_msgTypes[222]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14297,7 +14422,7 @@ func (x *UsageSummary) String() string {
 func (*UsageSummary) ProtoMessage() {}
 
 func (x *UsageSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[221]
+	mi := &file_airlock_v1_api_proto_msgTypes[222]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14310,7 +14435,7 @@ func (x *UsageSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageSummary.ProtoReflect.Descriptor instead.
 func (*UsageSummary) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{221}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{222}
 }
 
 func (x *UsageSummary) GetCalls() int64 {
@@ -14368,7 +14493,7 @@ type UsageByAgent struct {
 
 func (x *UsageByAgent) Reset() {
 	*x = UsageByAgent{}
-	mi := &file_airlock_v1_api_proto_msgTypes[222]
+	mi := &file_airlock_v1_api_proto_msgTypes[223]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14380,7 +14505,7 @@ func (x *UsageByAgent) String() string {
 func (*UsageByAgent) ProtoMessage() {}
 
 func (x *UsageByAgent) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[222]
+	mi := &file_airlock_v1_api_proto_msgTypes[223]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14393,7 +14518,7 @@ func (x *UsageByAgent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageByAgent.ProtoReflect.Descriptor instead.
 func (*UsageByAgent) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{222}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{223}
 }
 
 func (x *UsageByAgent) GetAgentSlug() string {
@@ -14483,7 +14608,7 @@ type UsageByUser struct {
 
 func (x *UsageByUser) Reset() {
 	*x = UsageByUser{}
-	mi := &file_airlock_v1_api_proto_msgTypes[223]
+	mi := &file_airlock_v1_api_proto_msgTypes[224]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14495,7 +14620,7 @@ func (x *UsageByUser) String() string {
 func (*UsageByUser) ProtoMessage() {}
 
 func (x *UsageByUser) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[223]
+	mi := &file_airlock_v1_api_proto_msgTypes[224]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14508,7 +14633,7 @@ func (x *UsageByUser) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageByUser.ProtoReflect.Descriptor instead.
 func (*UsageByUser) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{223}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{224}
 }
 
 func (x *UsageByUser) GetUserEmail() string {
@@ -14575,7 +14700,7 @@ type UsageByModel struct {
 
 func (x *UsageByModel) Reset() {
 	*x = UsageByModel{}
-	mi := &file_airlock_v1_api_proto_msgTypes[224]
+	mi := &file_airlock_v1_api_proto_msgTypes[225]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14587,7 +14712,7 @@ func (x *UsageByModel) String() string {
 func (*UsageByModel) ProtoMessage() {}
 
 func (x *UsageByModel) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[224]
+	mi := &file_airlock_v1_api_proto_msgTypes[225]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14600,7 +14725,7 @@ func (x *UsageByModel) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageByModel.ProtoReflect.Descriptor instead.
 func (*UsageByModel) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{224}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{225}
 }
 
 func (x *UsageByModel) GetProviderCatalogId() string {
@@ -14665,7 +14790,7 @@ type GetUsageResponse struct {
 
 func (x *GetUsageResponse) Reset() {
 	*x = GetUsageResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[225]
+	mi := &file_airlock_v1_api_proto_msgTypes[226]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14677,7 +14802,7 @@ func (x *GetUsageResponse) String() string {
 func (*GetUsageResponse) ProtoMessage() {}
 
 func (x *GetUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[225]
+	mi := &file_airlock_v1_api_proto_msgTypes[226]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14690,7 +14815,7 @@ func (x *GetUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetUsageResponse.ProtoReflect.Descriptor instead.
 func (*GetUsageResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{225}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{226}
 }
 
 func (x *GetUsageResponse) GetSummary() *UsageSummary {
@@ -14744,7 +14869,7 @@ type ConnectorNeedCommandInfo struct {
 
 func (x *ConnectorNeedCommandInfo) Reset() {
 	*x = ConnectorNeedCommandInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[226]
+	mi := &file_airlock_v1_api_proto_msgTypes[227]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14756,7 +14881,7 @@ func (x *ConnectorNeedCommandInfo) String() string {
 func (*ConnectorNeedCommandInfo) ProtoMessage() {}
 
 func (x *ConnectorNeedCommandInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[226]
+	mi := &file_airlock_v1_api_proto_msgTypes[227]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14769,7 +14894,7 @@ func (x *ConnectorNeedCommandInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorNeedCommandInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorNeedCommandInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{226}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{227}
 }
 
 func (x *ConnectorNeedCommandInfo) GetName() string {
@@ -14841,7 +14966,7 @@ type ConnectorNeedDirectoryInfo struct {
 
 func (x *ConnectorNeedDirectoryInfo) Reset() {
 	*x = ConnectorNeedDirectoryInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[227]
+	mi := &file_airlock_v1_api_proto_msgTypes[228]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14853,7 +14978,7 @@ func (x *ConnectorNeedDirectoryInfo) String() string {
 func (*ConnectorNeedDirectoryInfo) ProtoMessage() {}
 
 func (x *ConnectorNeedDirectoryInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[227]
+	mi := &file_airlock_v1_api_proto_msgTypes[228]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14866,7 +14991,7 @@ func (x *ConnectorNeedDirectoryInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorNeedDirectoryInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorNeedDirectoryInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{227}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{228}
 }
 
 func (x *ConnectorNeedDirectoryInfo) GetName() string {
@@ -14925,7 +15050,7 @@ type NeedInfo struct {
 
 func (x *NeedInfo) Reset() {
 	*x = NeedInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[228]
+	mi := &file_airlock_v1_api_proto_msgTypes[229]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -14937,7 +15062,7 @@ func (x *NeedInfo) String() string {
 func (*NeedInfo) ProtoMessage() {}
 
 func (x *NeedInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[228]
+	mi := &file_airlock_v1_api_proto_msgTypes[229]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -14950,7 +15075,7 @@ func (x *NeedInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NeedInfo.ProtoReflect.Descriptor instead.
 func (*NeedInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{228}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{229}
 }
 
 func (x *NeedInfo) GetType() string {
@@ -15053,7 +15178,7 @@ type ListNeedsResponse struct {
 
 func (x *ListNeedsResponse) Reset() {
 	*x = ListNeedsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[229]
+	mi := &file_airlock_v1_api_proto_msgTypes[230]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15065,7 +15190,7 @@ func (x *ListNeedsResponse) String() string {
 func (*ListNeedsResponse) ProtoMessage() {}
 
 func (x *ListNeedsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[229]
+	mi := &file_airlock_v1_api_proto_msgTypes[230]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15078,7 +15203,7 @@ func (x *ListNeedsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNeedsResponse.ProtoReflect.Descriptor instead.
 func (*ListNeedsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{229}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{230}
 }
 
 func (x *ListNeedsResponse) GetNeeds() []*NeedInfo {
@@ -15100,7 +15225,7 @@ type IntegrationInfo struct {
 
 func (x *IntegrationInfo) Reset() {
 	*x = IntegrationInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[230]
+	mi := &file_airlock_v1_api_proto_msgTypes[231]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15112,7 +15237,7 @@ func (x *IntegrationInfo) String() string {
 func (*IntegrationInfo) ProtoMessage() {}
 
 func (x *IntegrationInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[230]
+	mi := &file_airlock_v1_api_proto_msgTypes[231]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15125,7 +15250,7 @@ func (x *IntegrationInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntegrationInfo.ProtoReflect.Descriptor instead.
 func (*IntegrationInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{230}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{231}
 }
 
 func (x *IntegrationInfo) GetType() string {
@@ -15165,7 +15290,7 @@ type ListIntegrationsResponse struct {
 
 func (x *ListIntegrationsResponse) Reset() {
 	*x = ListIntegrationsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[231]
+	mi := &file_airlock_v1_api_proto_msgTypes[232]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15177,7 +15302,7 @@ func (x *ListIntegrationsResponse) String() string {
 func (*ListIntegrationsResponse) ProtoMessage() {}
 
 func (x *ListIntegrationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[231]
+	mi := &file_airlock_v1_api_proto_msgTypes[232]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15190,7 +15315,7 @@ func (x *ListIntegrationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIntegrationsResponse.ProtoReflect.Descriptor instead.
 func (*ListIntegrationsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{231}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{232}
 }
 
 func (x *ListIntegrationsResponse) GetIntegrations() []*IntegrationInfo {
@@ -15210,7 +15335,7 @@ type IntegrationHTTPHeader struct {
 
 func (x *IntegrationHTTPHeader) Reset() {
 	*x = IntegrationHTTPHeader{}
-	mi := &file_airlock_v1_api_proto_msgTypes[232]
+	mi := &file_airlock_v1_api_proto_msgTypes[233]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15222,7 +15347,7 @@ func (x *IntegrationHTTPHeader) String() string {
 func (*IntegrationHTTPHeader) ProtoMessage() {}
 
 func (x *IntegrationHTTPHeader) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[232]
+	mi := &file_airlock_v1_api_proto_msgTypes[233]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15235,7 +15360,7 @@ func (x *IntegrationHTTPHeader) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntegrationHTTPHeader.ProtoReflect.Descriptor instead.
 func (*IntegrationHTTPHeader) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{232}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{233}
 }
 
 func (x *IntegrationHTTPHeader) GetName() string {
@@ -15264,7 +15389,7 @@ type InvokeConnectionRequest struct {
 
 func (x *InvokeConnectionRequest) Reset() {
 	*x = InvokeConnectionRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[233]
+	mi := &file_airlock_v1_api_proto_msgTypes[234]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15276,7 +15401,7 @@ func (x *InvokeConnectionRequest) String() string {
 func (*InvokeConnectionRequest) ProtoMessage() {}
 
 func (x *InvokeConnectionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[233]
+	mi := &file_airlock_v1_api_proto_msgTypes[234]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15289,7 +15414,7 @@ func (x *InvokeConnectionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeConnectionRequest.ProtoReflect.Descriptor instead.
 func (*InvokeConnectionRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{233}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{234}
 }
 
 func (x *InvokeConnectionRequest) GetMethod() string {
@@ -15331,7 +15456,7 @@ type InvokeConnectionResponse struct {
 
 func (x *InvokeConnectionResponse) Reset() {
 	*x = InvokeConnectionResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[234]
+	mi := &file_airlock_v1_api_proto_msgTypes[235]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15343,7 +15468,7 @@ func (x *InvokeConnectionResponse) String() string {
 func (*InvokeConnectionResponse) ProtoMessage() {}
 
 func (x *InvokeConnectionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[234]
+	mi := &file_airlock_v1_api_proto_msgTypes[235]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15356,7 +15481,7 @@ func (x *InvokeConnectionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeConnectionResponse.ProtoReflect.Descriptor instead.
 func (*InvokeConnectionResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{234}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{235}
 }
 
 func (x *InvokeConnectionResponse) GetStatusCode() int32 {
@@ -15392,7 +15517,7 @@ type IntegrationMCPTool struct {
 
 func (x *IntegrationMCPTool) Reset() {
 	*x = IntegrationMCPTool{}
-	mi := &file_airlock_v1_api_proto_msgTypes[235]
+	mi := &file_airlock_v1_api_proto_msgTypes[236]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15404,7 +15529,7 @@ func (x *IntegrationMCPTool) String() string {
 func (*IntegrationMCPTool) ProtoMessage() {}
 
 func (x *IntegrationMCPTool) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[235]
+	mi := &file_airlock_v1_api_proto_msgTypes[236]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15417,7 +15542,7 @@ func (x *IntegrationMCPTool) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntegrationMCPTool.ProtoReflect.Descriptor instead.
 func (*IntegrationMCPTool) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{235}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{236}
 }
 
 func (x *IntegrationMCPTool) GetName() string {
@@ -15458,7 +15583,7 @@ type ListIntegrationMCPToolsResponse struct {
 
 func (x *ListIntegrationMCPToolsResponse) Reset() {
 	*x = ListIntegrationMCPToolsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[236]
+	mi := &file_airlock_v1_api_proto_msgTypes[237]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15470,7 +15595,7 @@ func (x *ListIntegrationMCPToolsResponse) String() string {
 func (*ListIntegrationMCPToolsResponse) ProtoMessage() {}
 
 func (x *ListIntegrationMCPToolsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[236]
+	mi := &file_airlock_v1_api_proto_msgTypes[237]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15483,7 +15608,7 @@ func (x *ListIntegrationMCPToolsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListIntegrationMCPToolsResponse.ProtoReflect.Descriptor instead.
 func (*ListIntegrationMCPToolsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{236}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{237}
 }
 
 func (x *ListIntegrationMCPToolsResponse) GetTools() []*IntegrationMCPTool {
@@ -15510,7 +15635,7 @@ type InvokeMCPToolRequest struct {
 
 func (x *InvokeMCPToolRequest) Reset() {
 	*x = InvokeMCPToolRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[237]
+	mi := &file_airlock_v1_api_proto_msgTypes[238]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15522,7 +15647,7 @@ func (x *InvokeMCPToolRequest) String() string {
 func (*InvokeMCPToolRequest) ProtoMessage() {}
 
 func (x *InvokeMCPToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[237]
+	mi := &file_airlock_v1_api_proto_msgTypes[238]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15535,7 +15660,7 @@ func (x *InvokeMCPToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeMCPToolRequest.ProtoReflect.Descriptor instead.
 func (*InvokeMCPToolRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{237}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{238}
 }
 
 func (x *InvokeMCPToolRequest) GetTool() string {
@@ -15567,7 +15692,7 @@ type IntegrationMCPContent struct {
 
 func (x *IntegrationMCPContent) Reset() {
 	*x = IntegrationMCPContent{}
-	mi := &file_airlock_v1_api_proto_msgTypes[238]
+	mi := &file_airlock_v1_api_proto_msgTypes[239]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15579,7 +15704,7 @@ func (x *IntegrationMCPContent) String() string {
 func (*IntegrationMCPContent) ProtoMessage() {}
 
 func (x *IntegrationMCPContent) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[238]
+	mi := &file_airlock_v1_api_proto_msgTypes[239]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15592,7 +15717,7 @@ func (x *IntegrationMCPContent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IntegrationMCPContent.ProtoReflect.Descriptor instead.
 func (*IntegrationMCPContent) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{238}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{239}
 }
 
 func (x *IntegrationMCPContent) GetType() string {
@@ -15656,7 +15781,7 @@ type InvokeMCPToolResponse struct {
 
 func (x *InvokeMCPToolResponse) Reset() {
 	*x = InvokeMCPToolResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[239]
+	mi := &file_airlock_v1_api_proto_msgTypes[240]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15668,7 +15793,7 @@ func (x *InvokeMCPToolResponse) String() string {
 func (*InvokeMCPToolResponse) ProtoMessage() {}
 
 func (x *InvokeMCPToolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[239]
+	mi := &file_airlock_v1_api_proto_msgTypes[240]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15681,7 +15806,7 @@ func (x *InvokeMCPToolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeMCPToolResponse.ProtoReflect.Descriptor instead.
 func (*InvokeMCPToolResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{239}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{240}
 }
 
 func (x *InvokeMCPToolResponse) GetContent() []*IntegrationMCPContent {
@@ -15731,13 +15856,15 @@ type CandidateInfo struct {
 	Eligible            bool                             `protobuf:"varint,13,opt,name=eligible,proto3" json:"eligible,omitempty"`
 	CanOverride         bool                             `protobuf:"varint,14,opt,name=can_override,json=canOverride,proto3" json:"can_override,omitempty"`
 	IneligibilityReason string                           `protobuf:"bytes,15,opt,name=ineligibility_reason,json=ineligibilityReason,proto3" json:"ineligibility_reason,omitempty"`
+	NativeTools         []*ToolInfo                      `protobuf:"bytes,16,rep,name=native_tools,json=nativeTools,proto3" json:"native_tools,omitempty"`
+	DeploymentKind      string                           `protobuf:"bytes,17,opt,name=deployment_kind,json=deploymentKind,proto3" json:"deployment_kind,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache
 }
 
 func (x *CandidateInfo) Reset() {
 	*x = CandidateInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[240]
+	mi := &file_airlock_v1_api_proto_msgTypes[241]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15749,7 +15876,7 @@ func (x *CandidateInfo) String() string {
 func (*CandidateInfo) ProtoMessage() {}
 
 func (x *CandidateInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[240]
+	mi := &file_airlock_v1_api_proto_msgTypes[241]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15762,7 +15889,7 @@ func (x *CandidateInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CandidateInfo.ProtoReflect.Descriptor instead.
 func (*CandidateInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{240}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{241}
 }
 
 func (x *CandidateInfo) GetResourceId() string {
@@ -15870,6 +15997,20 @@ func (x *CandidateInfo) GetIneligibilityReason() string {
 	return ""
 }
 
+func (x *CandidateInfo) GetNativeTools() []*ToolInfo {
+	if x != nil {
+		return x.NativeTools
+	}
+	return nil
+}
+
+func (x *CandidateInfo) GetDeploymentKind() string {
+	if x != nil {
+		return x.DeploymentKind
+	}
+	return ""
+}
+
 type ListCandidatesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Candidates    []*CandidateInfo       `protobuf:"bytes,1,rep,name=candidates,proto3" json:"candidates,omitempty"`
@@ -15879,7 +16020,7 @@ type ListCandidatesResponse struct {
 
 func (x *ListCandidatesResponse) Reset() {
 	*x = ListCandidatesResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[241]
+	mi := &file_airlock_v1_api_proto_msgTypes[242]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15891,7 +16032,7 @@ func (x *ListCandidatesResponse) String() string {
 func (*ListCandidatesResponse) ProtoMessage() {}
 
 func (x *ListCandidatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[241]
+	mi := &file_airlock_v1_api_proto_msgTypes[242]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15904,7 +16045,7 @@ func (x *ListCandidatesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListCandidatesResponse.ProtoReflect.Descriptor instead.
 func (*ListCandidatesResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{241}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{242}
 }
 
 func (x *ListCandidatesResponse) GetCandidates() []*CandidateInfo {
@@ -15924,7 +16065,7 @@ type BindNeedRequest struct {
 
 func (x *BindNeedRequest) Reset() {
 	*x = BindNeedRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[242]
+	mi := &file_airlock_v1_api_proto_msgTypes[243]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15936,7 +16077,7 @@ func (x *BindNeedRequest) String() string {
 func (*BindNeedRequest) ProtoMessage() {}
 
 func (x *BindNeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[242]
+	mi := &file_airlock_v1_api_proto_msgTypes[243]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -15949,7 +16090,7 @@ func (x *BindNeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BindNeedRequest.ProtoReflect.Descriptor instead.
 func (*BindNeedRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{242}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{243}
 }
 
 func (x *BindNeedRequest) GetResourceId() string {
@@ -15975,7 +16116,7 @@ type BindConnectorGroupRequest struct {
 
 func (x *BindConnectorGroupRequest) Reset() {
 	*x = BindConnectorGroupRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[243]
+	mi := &file_airlock_v1_api_proto_msgTypes[244]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -15987,7 +16128,7 @@ func (x *BindConnectorGroupRequest) String() string {
 func (*BindConnectorGroupRequest) ProtoMessage() {}
 
 func (x *BindConnectorGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[243]
+	mi := &file_airlock_v1_api_proto_msgTypes[244]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16000,7 +16141,7 @@ func (x *BindConnectorGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BindConnectorGroupRequest.ProtoReflect.Descriptor instead.
 func (*BindConnectorGroupRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{243}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{244}
 }
 
 func (x *BindConnectorGroupRequest) GetTargetGroupId() string {
@@ -16019,7 +16160,7 @@ type CreateForNeedRequest struct {
 
 func (x *CreateForNeedRequest) Reset() {
 	*x = CreateForNeedRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[244]
+	mi := &file_airlock_v1_api_proto_msgTypes[245]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16031,7 +16172,7 @@ func (x *CreateForNeedRequest) String() string {
 func (*CreateForNeedRequest) ProtoMessage() {}
 
 func (x *CreateForNeedRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[244]
+	mi := &file_airlock_v1_api_proto_msgTypes[245]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16044,7 +16185,7 @@ func (x *CreateForNeedRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateForNeedRequest.ProtoReflect.Descriptor instead.
 func (*CreateForNeedRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{244}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{245}
 }
 
 func (x *CreateForNeedRequest) GetDisplayName() string {
@@ -16063,7 +16204,7 @@ type CreateForNeedResponse struct {
 
 func (x *CreateForNeedResponse) Reset() {
 	*x = CreateForNeedResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[245]
+	mi := &file_airlock_v1_api_proto_msgTypes[246]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16075,7 +16216,7 @@ func (x *CreateForNeedResponse) String() string {
 func (*CreateForNeedResponse) ProtoMessage() {}
 
 func (x *CreateForNeedResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[245]
+	mi := &file_airlock_v1_api_proto_msgTypes[246]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16088,7 +16229,7 @@ func (x *CreateForNeedResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateForNeedResponse.ProtoReflect.Descriptor instead.
 func (*CreateForNeedResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{245}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{246}
 }
 
 func (x *CreateForNeedResponse) GetResourceId() string {
@@ -16107,7 +16248,7 @@ type UpdateMeRequest struct {
 
 func (x *UpdateMeRequest) Reset() {
 	*x = UpdateMeRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[246]
+	mi := &file_airlock_v1_api_proto_msgTypes[247]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16119,7 +16260,7 @@ func (x *UpdateMeRequest) String() string {
 func (*UpdateMeRequest) ProtoMessage() {}
 
 func (x *UpdateMeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[246]
+	mi := &file_airlock_v1_api_proto_msgTypes[247]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16132,7 +16273,7 @@ func (x *UpdateMeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateMeRequest.ProtoReflect.Descriptor instead.
 func (*UpdateMeRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{246}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{247}
 }
 
 func (x *UpdateMeRequest) GetDisplayName() string {
@@ -16151,7 +16292,7 @@ type ListConnectorsResponse struct {
 
 func (x *ListConnectorsResponse) Reset() {
 	*x = ListConnectorsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[247]
+	mi := &file_airlock_v1_api_proto_msgTypes[248]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16163,7 +16304,7 @@ func (x *ListConnectorsResponse) String() string {
 func (*ListConnectorsResponse) ProtoMessage() {}
 
 func (x *ListConnectorsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[247]
+	mi := &file_airlock_v1_api_proto_msgTypes[248]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16176,7 +16317,7 @@ func (x *ListConnectorsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConnectorsResponse.ProtoReflect.Descriptor instead.
 func (*ListConnectorsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{247}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{248}
 }
 
 func (x *ListConnectorsResponse) GetConnectors() []*ConnectorInfo {
@@ -16197,7 +16338,7 @@ type GetConnectorResponse struct {
 
 func (x *GetConnectorResponse) Reset() {
 	*x = GetConnectorResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[248]
+	mi := &file_airlock_v1_api_proto_msgTypes[249]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16209,7 +16350,7 @@ func (x *GetConnectorResponse) String() string {
 func (*GetConnectorResponse) ProtoMessage() {}
 
 func (x *GetConnectorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[248]
+	mi := &file_airlock_v1_api_proto_msgTypes[249]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16222,7 +16363,7 @@ func (x *GetConnectorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetConnectorResponse.ProtoReflect.Descriptor instead.
 func (*GetConnectorResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{248}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{249}
 }
 
 func (x *GetConnectorResponse) GetConnector() *ConnectorInfo {
@@ -16259,7 +16400,7 @@ type ConnectorResourceGrantInfo struct {
 
 func (x *ConnectorResourceGrantInfo) Reset() {
 	*x = ConnectorResourceGrantInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[249]
+	mi := &file_airlock_v1_api_proto_msgTypes[250]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16271,7 +16412,7 @@ func (x *ConnectorResourceGrantInfo) String() string {
 func (*ConnectorResourceGrantInfo) ProtoMessage() {}
 
 func (x *ConnectorResourceGrantInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[249]
+	mi := &file_airlock_v1_api_proto_msgTypes[250]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16284,7 +16425,7 @@ func (x *ConnectorResourceGrantInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorResourceGrantInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorResourceGrantInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{249}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{250}
 }
 
 func (x *ConnectorResourceGrantInfo) GetId() string {
@@ -16331,7 +16472,7 @@ type SetConnectorLabelsRequest struct {
 
 func (x *SetConnectorLabelsRequest) Reset() {
 	*x = SetConnectorLabelsRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[250]
+	mi := &file_airlock_v1_api_proto_msgTypes[251]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16343,7 +16484,7 @@ func (x *SetConnectorLabelsRequest) String() string {
 func (*SetConnectorLabelsRequest) ProtoMessage() {}
 
 func (x *SetConnectorLabelsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[250]
+	mi := &file_airlock_v1_api_proto_msgTypes[251]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16356,7 +16497,7 @@ func (x *SetConnectorLabelsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetConnectorLabelsRequest.ProtoReflect.Descriptor instead.
 func (*SetConnectorLabelsRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{250}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{251}
 }
 
 func (x *SetConnectorLabelsRequest) GetLabels() map[string]string {
@@ -16375,7 +16516,7 @@ type ListHostsResponse struct {
 
 func (x *ListHostsResponse) Reset() {
 	*x = ListHostsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[251]
+	mi := &file_airlock_v1_api_proto_msgTypes[252]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16387,7 +16528,7 @@ func (x *ListHostsResponse) String() string {
 func (*ListHostsResponse) ProtoMessage() {}
 
 func (x *ListHostsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[251]
+	mi := &file_airlock_v1_api_proto_msgTypes[252]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16400,7 +16541,7 @@ func (x *ListHostsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListHostsResponse.ProtoReflect.Descriptor instead.
 func (*ListHostsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{251}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{252}
 }
 
 func (x *ListHostsResponse) GetHosts() []*HostInfo {
@@ -16421,7 +16562,7 @@ type GetHostResponse struct {
 
 func (x *GetHostResponse) Reset() {
 	*x = GetHostResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[252]
+	mi := &file_airlock_v1_api_proto_msgTypes[253]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16433,7 +16574,7 @@ func (x *GetHostResponse) String() string {
 func (*GetHostResponse) ProtoMessage() {}
 
 func (x *GetHostResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[252]
+	mi := &file_airlock_v1_api_proto_msgTypes[253]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16446,7 +16587,7 @@ func (x *GetHostResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHostResponse.ProtoReflect.Descriptor instead.
 func (*GetHostResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{252}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{253}
 }
 
 func (x *GetHostResponse) GetHost() *HostInfo {
@@ -16479,7 +16620,7 @@ type InspectHostEnrollmentRequest struct {
 
 func (x *InspectHostEnrollmentRequest) Reset() {
 	*x = InspectHostEnrollmentRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[253]
+	mi := &file_airlock_v1_api_proto_msgTypes[254]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16491,7 +16632,7 @@ func (x *InspectHostEnrollmentRequest) String() string {
 func (*InspectHostEnrollmentRequest) ProtoMessage() {}
 
 func (x *InspectHostEnrollmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[253]
+	mi := &file_airlock_v1_api_proto_msgTypes[254]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16504,7 +16645,7 @@ func (x *InspectHostEnrollmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectHostEnrollmentRequest.ProtoReflect.Descriptor instead.
 func (*InspectHostEnrollmentRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{253}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{254}
 }
 
 func (x *InspectHostEnrollmentRequest) GetUserCode() string {
@@ -16531,7 +16672,7 @@ type HostEnrollmentInfo struct {
 
 func (x *HostEnrollmentInfo) Reset() {
 	*x = HostEnrollmentInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[254]
+	mi := &file_airlock_v1_api_proto_msgTypes[255]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16543,7 +16684,7 @@ func (x *HostEnrollmentInfo) String() string {
 func (*HostEnrollmentInfo) ProtoMessage() {}
 
 func (x *HostEnrollmentInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[254]
+	mi := &file_airlock_v1_api_proto_msgTypes[255]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16556,7 +16697,7 @@ func (x *HostEnrollmentInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostEnrollmentInfo.ProtoReflect.Descriptor instead.
 func (*HostEnrollmentInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{254}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{255}
 }
 
 func (x *HostEnrollmentInfo) GetStatus() string {
@@ -16631,7 +16772,7 @@ type ApproveHostEnrollmentRequest struct {
 
 func (x *ApproveHostEnrollmentRequest) Reset() {
 	*x = ApproveHostEnrollmentRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[255]
+	mi := &file_airlock_v1_api_proto_msgTypes[256]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16643,7 +16784,7 @@ func (x *ApproveHostEnrollmentRequest) String() string {
 func (*ApproveHostEnrollmentRequest) ProtoMessage() {}
 
 func (x *ApproveHostEnrollmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[255]
+	mi := &file_airlock_v1_api_proto_msgTypes[256]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16656,7 +16797,7 @@ func (x *ApproveHostEnrollmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveHostEnrollmentRequest.ProtoReflect.Descriptor instead.
 func (*ApproveHostEnrollmentRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{255}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{256}
 }
 
 func (x *ApproveHostEnrollmentRequest) GetUserCode() string {
@@ -16675,7 +16816,7 @@ type DenyHostEnrollmentRequest struct {
 
 func (x *DenyHostEnrollmentRequest) Reset() {
 	*x = DenyHostEnrollmentRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[256]
+	mi := &file_airlock_v1_api_proto_msgTypes[257]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16687,7 +16828,7 @@ func (x *DenyHostEnrollmentRequest) String() string {
 func (*DenyHostEnrollmentRequest) ProtoMessage() {}
 
 func (x *DenyHostEnrollmentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[256]
+	mi := &file_airlock_v1_api_proto_msgTypes[257]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16700,7 +16841,7 @@ func (x *DenyHostEnrollmentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DenyHostEnrollmentRequest.ProtoReflect.Descriptor instead.
 func (*DenyHostEnrollmentRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{256}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{257}
 }
 
 func (x *DenyHostEnrollmentRequest) GetUserCode() string {
@@ -16725,7 +16866,7 @@ type RequestHostShellRequest struct {
 
 func (x *RequestHostShellRequest) Reset() {
 	*x = RequestHostShellRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[257]
+	mi := &file_airlock_v1_api_proto_msgTypes[258]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16737,7 +16878,7 @@ func (x *RequestHostShellRequest) String() string {
 func (*RequestHostShellRequest) ProtoMessage() {}
 
 func (x *RequestHostShellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[257]
+	mi := &file_airlock_v1_api_proto_msgTypes[258]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16750,7 +16891,7 @@ func (x *RequestHostShellRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestHostShellRequest.ProtoReflect.Descriptor instead.
 func (*RequestHostShellRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{257}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{258}
 }
 
 func (x *RequestHostShellRequest) GetCommand() string {
@@ -16817,7 +16958,7 @@ type RequestConnectorInstallRequest struct {
 
 func (x *RequestConnectorInstallRequest) Reset() {
 	*x = RequestConnectorInstallRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[258]
+	mi := &file_airlock_v1_api_proto_msgTypes[259]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16829,7 +16970,7 @@ func (x *RequestConnectorInstallRequest) String() string {
 func (*RequestConnectorInstallRequest) ProtoMessage() {}
 
 func (x *RequestConnectorInstallRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[258]
+	mi := &file_airlock_v1_api_proto_msgTypes[259]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16842,7 +16983,7 @@ func (x *RequestConnectorInstallRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestConnectorInstallRequest.ProtoReflect.Descriptor instead.
 func (*RequestConnectorInstallRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{258}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{259}
 }
 
 func (x *RequestConnectorInstallRequest) GetAgentId() string {
@@ -16906,7 +17047,7 @@ type RequestConnectorUpdateRequest struct {
 
 func (x *RequestConnectorUpdateRequest) Reset() {
 	*x = RequestConnectorUpdateRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[259]
+	mi := &file_airlock_v1_api_proto_msgTypes[260]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16918,7 +17059,7 @@ func (x *RequestConnectorUpdateRequest) String() string {
 func (*RequestConnectorUpdateRequest) ProtoMessage() {}
 
 func (x *RequestConnectorUpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[259]
+	mi := &file_airlock_v1_api_proto_msgTypes[260]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16931,7 +17072,7 @@ func (x *RequestConnectorUpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestConnectorUpdateRequest.ProtoReflect.Descriptor instead.
 func (*RequestConnectorUpdateRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{259}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{260}
 }
 
 func (x *RequestConnectorUpdateRequest) GetArtifactFileId() string {
@@ -16971,7 +17112,7 @@ type RequestConnectorRemoveRequest struct {
 
 func (x *RequestConnectorRemoveRequest) Reset() {
 	*x = RequestConnectorRemoveRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[260]
+	mi := &file_airlock_v1_api_proto_msgTypes[261]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -16983,7 +17124,7 @@ func (x *RequestConnectorRemoveRequest) String() string {
 func (*RequestConnectorRemoveRequest) ProtoMessage() {}
 
 func (x *RequestConnectorRemoveRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[260]
+	mi := &file_airlock_v1_api_proto_msgTypes[261]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -16996,7 +17137,7 @@ func (x *RequestConnectorRemoveRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestConnectorRemoveRequest.ProtoReflect.Descriptor instead.
 func (*RequestConnectorRemoveRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{260}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{261}
 }
 
 func (x *RequestConnectorRemoveRequest) GetTimeoutSeconds() int32 {
@@ -17015,7 +17156,7 @@ type RequestConnectorRollbackRequest struct {
 
 func (x *RequestConnectorRollbackRequest) Reset() {
 	*x = RequestConnectorRollbackRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[261]
+	mi := &file_airlock_v1_api_proto_msgTypes[262]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17027,7 +17168,7 @@ func (x *RequestConnectorRollbackRequest) String() string {
 func (*RequestConnectorRollbackRequest) ProtoMessage() {}
 
 func (x *RequestConnectorRollbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[261]
+	mi := &file_airlock_v1_api_proto_msgTypes[262]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17040,7 +17181,7 @@ func (x *RequestConnectorRollbackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RequestConnectorRollbackRequest.ProtoReflect.Descriptor instead.
 func (*RequestConnectorRollbackRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{261}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{262}
 }
 
 func (x *RequestConnectorRollbackRequest) GetTimeoutSeconds() int32 {
@@ -17059,7 +17200,7 @@ type HostManagementJobResponse struct {
 
 func (x *HostManagementJobResponse) Reset() {
 	*x = HostManagementJobResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[262]
+	mi := &file_airlock_v1_api_proto_msgTypes[263]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17071,7 +17212,7 @@ func (x *HostManagementJobResponse) String() string {
 func (*HostManagementJobResponse) ProtoMessage() {}
 
 func (x *HostManagementJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[262]
+	mi := &file_airlock_v1_api_proto_msgTypes[263]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17084,7 +17225,7 @@ func (x *HostManagementJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostManagementJobResponse.ProtoReflect.Descriptor instead.
 func (*HostManagementJobResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{262}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{263}
 }
 
 func (x *HostManagementJobResponse) GetJob() *HostManagementJobInfo {
@@ -17104,7 +17245,7 @@ type GetHostManagementJobResponse struct {
 
 func (x *GetHostManagementJobResponse) Reset() {
 	*x = GetHostManagementJobResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[263]
+	mi := &file_airlock_v1_api_proto_msgTypes[264]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17116,7 +17257,7 @@ func (x *GetHostManagementJobResponse) String() string {
 func (*GetHostManagementJobResponse) ProtoMessage() {}
 
 func (x *GetHostManagementJobResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[263]
+	mi := &file_airlock_v1_api_proto_msgTypes[264]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17129,7 +17270,7 @@ func (x *GetHostManagementJobResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetHostManagementJobResponse.ProtoReflect.Descriptor instead.
 func (*GetHostManagementJobResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{263}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{264}
 }
 
 func (x *GetHostManagementJobResponse) GetJob() *HostManagementJobInfo {
@@ -17160,7 +17301,7 @@ type ListConnectorArtifactsResponse struct {
 
 func (x *ListConnectorArtifactsResponse) Reset() {
 	*x = ListConnectorArtifactsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[264]
+	mi := &file_airlock_v1_api_proto_msgTypes[265]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17172,7 +17313,7 @@ func (x *ListConnectorArtifactsResponse) String() string {
 func (*ListConnectorArtifactsResponse) ProtoMessage() {}
 
 func (x *ListConnectorArtifactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[264]
+	mi := &file_airlock_v1_api_proto_msgTypes[265]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17185,7 +17326,7 @@ func (x *ListConnectorArtifactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListConnectorArtifactsResponse.ProtoReflect.Descriptor instead.
 func (*ListConnectorArtifactsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{264}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{265}
 }
 
 func (x *ListConnectorArtifactsResponse) GetArtifactSets() []*ConnectorArtifactSetInfo {
@@ -17233,7 +17374,7 @@ type DownloadConnectorArtifactRequest struct {
 
 func (x *DownloadConnectorArtifactRequest) Reset() {
 	*x = DownloadConnectorArtifactRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[265]
+	mi := &file_airlock_v1_api_proto_msgTypes[266]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17245,7 +17386,7 @@ func (x *DownloadConnectorArtifactRequest) String() string {
 func (*DownloadConnectorArtifactRequest) ProtoMessage() {}
 
 func (x *DownloadConnectorArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[265]
+	mi := &file_airlock_v1_api_proto_msgTypes[266]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17258,7 +17399,7 @@ func (x *DownloadConnectorArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadConnectorArtifactRequest.ProtoReflect.Descriptor instead.
 func (*DownloadConnectorArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{265}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{266}
 }
 
 func (x *DownloadConnectorArtifactRequest) GetNotices() bool {
@@ -17283,7 +17424,7 @@ type DownloadConnectorArtifactResponse struct {
 
 func (x *DownloadConnectorArtifactResponse) Reset() {
 	*x = DownloadConnectorArtifactResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[266]
+	mi := &file_airlock_v1_api_proto_msgTypes[267]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17295,7 +17436,7 @@ func (x *DownloadConnectorArtifactResponse) String() string {
 func (*DownloadConnectorArtifactResponse) ProtoMessage() {}
 
 func (x *DownloadConnectorArtifactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[266]
+	mi := &file_airlock_v1_api_proto_msgTypes[267]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17308,7 +17449,7 @@ func (x *DownloadConnectorArtifactResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use DownloadConnectorArtifactResponse.ProtoReflect.Descriptor instead.
 func (*DownloadConnectorArtifactResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{266}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{267}
 }
 
 // Deprecated: Marked as deprecated in airlock/v1/api.proto.
@@ -17367,7 +17508,7 @@ type CreateConnectorTargetGroupRequest struct {
 
 func (x *CreateConnectorTargetGroupRequest) Reset() {
 	*x = CreateConnectorTargetGroupRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[267]
+	mi := &file_airlock_v1_api_proto_msgTypes[268]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17379,7 +17520,7 @@ func (x *CreateConnectorTargetGroupRequest) String() string {
 func (*CreateConnectorTargetGroupRequest) ProtoMessage() {}
 
 func (x *CreateConnectorTargetGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[267]
+	mi := &file_airlock_v1_api_proto_msgTypes[268]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17392,7 +17533,7 @@ func (x *CreateConnectorTargetGroupRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use CreateConnectorTargetGroupRequest.ProtoReflect.Descriptor instead.
 func (*CreateConnectorTargetGroupRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{267}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{268}
 }
 
 func (x *CreateConnectorTargetGroupRequest) GetName() string {
@@ -17439,7 +17580,7 @@ type ListConnectorTargetGroupsResponse struct {
 
 func (x *ListConnectorTargetGroupsResponse) Reset() {
 	*x = ListConnectorTargetGroupsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[268]
+	mi := &file_airlock_v1_api_proto_msgTypes[269]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17451,7 +17592,7 @@ func (x *ListConnectorTargetGroupsResponse) String() string {
 func (*ListConnectorTargetGroupsResponse) ProtoMessage() {}
 
 func (x *ListConnectorTargetGroupsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[268]
+	mi := &file_airlock_v1_api_proto_msgTypes[269]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17464,7 +17605,7 @@ func (x *ListConnectorTargetGroupsResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ListConnectorTargetGroupsResponse.ProtoReflect.Descriptor instead.
 func (*ListConnectorTargetGroupsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{268}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{269}
 }
 
 func (x *ListConnectorTargetGroupsResponse) GetGroups() []*ConnectorTargetGroupInfo {
@@ -17486,7 +17627,7 @@ type ConnectorTargetGroupCandidateInfo struct {
 
 func (x *ConnectorTargetGroupCandidateInfo) Reset() {
 	*x = ConnectorTargetGroupCandidateInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[269]
+	mi := &file_airlock_v1_api_proto_msgTypes[270]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17498,7 +17639,7 @@ func (x *ConnectorTargetGroupCandidateInfo) String() string {
 func (*ConnectorTargetGroupCandidateInfo) ProtoMessage() {}
 
 func (x *ConnectorTargetGroupCandidateInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[269]
+	mi := &file_airlock_v1_api_proto_msgTypes[270]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17511,7 +17652,7 @@ func (x *ConnectorTargetGroupCandidateInfo) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use ConnectorTargetGroupCandidateInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorTargetGroupCandidateInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{269}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{270}
 }
 
 func (x *ConnectorTargetGroupCandidateInfo) GetGroup() *ConnectorTargetGroupInfo {
@@ -17551,7 +17692,7 @@ type ListConnectorTargetGroupCandidatesResponse struct {
 
 func (x *ListConnectorTargetGroupCandidatesResponse) Reset() {
 	*x = ListConnectorTargetGroupCandidatesResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[270]
+	mi := &file_airlock_v1_api_proto_msgTypes[271]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17563,7 +17704,7 @@ func (x *ListConnectorTargetGroupCandidatesResponse) String() string {
 func (*ListConnectorTargetGroupCandidatesResponse) ProtoMessage() {}
 
 func (x *ListConnectorTargetGroupCandidatesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[270]
+	mi := &file_airlock_v1_api_proto_msgTypes[271]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17576,7 +17717,7 @@ func (x *ListConnectorTargetGroupCandidatesResponse) ProtoReflect() protoreflect
 
 // Deprecated: Use ListConnectorTargetGroupCandidatesResponse.ProtoReflect.Descriptor instead.
 func (*ListConnectorTargetGroupCandidatesResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{270}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{271}
 }
 
 func (x *ListConnectorTargetGroupCandidatesResponse) GetCandidates() []*ConnectorTargetGroupCandidateInfo {
@@ -17596,7 +17737,7 @@ type AddConnectorTargetGroupMemberRequest struct {
 
 func (x *AddConnectorTargetGroupMemberRequest) Reset() {
 	*x = AddConnectorTargetGroupMemberRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[271]
+	mi := &file_airlock_v1_api_proto_msgTypes[272]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17608,7 +17749,7 @@ func (x *AddConnectorTargetGroupMemberRequest) String() string {
 func (*AddConnectorTargetGroupMemberRequest) ProtoMessage() {}
 
 func (x *AddConnectorTargetGroupMemberRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[271]
+	mi := &file_airlock_v1_api_proto_msgTypes[272]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17621,7 +17762,7 @@ func (x *AddConnectorTargetGroupMemberRequest) ProtoReflect() protoreflect.Messa
 
 // Deprecated: Use AddConnectorTargetGroupMemberRequest.ProtoReflect.Descriptor instead.
 func (*AddConnectorTargetGroupMemberRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{271}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{272}
 }
 
 func (x *AddConnectorTargetGroupMemberRequest) GetConnectorId() string {
@@ -17663,7 +17804,7 @@ type CreateConnectorOrchestrationRequest struct {
 
 func (x *CreateConnectorOrchestrationRequest) Reset() {
 	*x = CreateConnectorOrchestrationRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[272]
+	mi := &file_airlock_v1_api_proto_msgTypes[273]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17675,7 +17816,7 @@ func (x *CreateConnectorOrchestrationRequest) String() string {
 func (*CreateConnectorOrchestrationRequest) ProtoMessage() {}
 
 func (x *CreateConnectorOrchestrationRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[272]
+	mi := &file_airlock_v1_api_proto_msgTypes[273]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17688,7 +17829,7 @@ func (x *CreateConnectorOrchestrationRequest) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use CreateConnectorOrchestrationRequest.ProtoReflect.Descriptor instead.
 func (*CreateConnectorOrchestrationRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{272}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{273}
 }
 
 func (x *CreateConnectorOrchestrationRequest) GetAgentId() string {
@@ -17820,7 +17961,7 @@ type ConnectorOrchestrationResponse struct {
 
 func (x *ConnectorOrchestrationResponse) Reset() {
 	*x = ConnectorOrchestrationResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[273]
+	mi := &file_airlock_v1_api_proto_msgTypes[274]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17832,7 +17973,7 @@ func (x *ConnectorOrchestrationResponse) String() string {
 func (*ConnectorOrchestrationResponse) ProtoMessage() {}
 
 func (x *ConnectorOrchestrationResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[273]
+	mi := &file_airlock_v1_api_proto_msgTypes[274]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17845,7 +17986,7 @@ func (x *ConnectorOrchestrationResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorOrchestrationResponse.ProtoReflect.Descriptor instead.
 func (*ConnectorOrchestrationResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{273}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{274}
 }
 
 func (x *ConnectorOrchestrationResponse) GetOrchestration() *ConnectorOrchestrationInfo {
@@ -17872,7 +18013,7 @@ type FileSidebarResponse struct {
 
 func (x *FileSidebarResponse) Reset() {
 	*x = FileSidebarResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[274]
+	mi := &file_airlock_v1_api_proto_msgTypes[275]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17884,7 +18025,7 @@ func (x *FileSidebarResponse) String() string {
 func (*FileSidebarResponse) ProtoMessage() {}
 
 func (x *FileSidebarResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[274]
+	mi := &file_airlock_v1_api_proto_msgTypes[275]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17897,7 +18038,7 @@ func (x *FileSidebarResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileSidebarResponse.ProtoReflect.Descriptor instead.
 func (*FileSidebarResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{274}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{275}
 }
 
 func (x *FileSidebarResponse) GetEntries() []*FileEntryInfo {
@@ -17925,7 +18066,7 @@ type TranscribeVoiceRequest struct {
 
 func (x *TranscribeVoiceRequest) Reset() {
 	*x = TranscribeVoiceRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[275]
+	mi := &file_airlock_v1_api_proto_msgTypes[276]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17937,7 +18078,7 @@ func (x *TranscribeVoiceRequest) String() string {
 func (*TranscribeVoiceRequest) ProtoMessage() {}
 
 func (x *TranscribeVoiceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[275]
+	mi := &file_airlock_v1_api_proto_msgTypes[276]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -17950,7 +18091,7 @@ func (x *TranscribeVoiceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscribeVoiceRequest.ProtoReflect.Descriptor instead.
 func (*TranscribeVoiceRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{275}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{276}
 }
 
 func (x *TranscribeVoiceRequest) GetAudio() []byte {
@@ -17976,7 +18117,7 @@ type TranscribeVoiceResponse struct {
 
 func (x *TranscribeVoiceResponse) Reset() {
 	*x = TranscribeVoiceResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[276]
+	mi := &file_airlock_v1_api_proto_msgTypes[277]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -17988,7 +18129,7 @@ func (x *TranscribeVoiceResponse) String() string {
 func (*TranscribeVoiceResponse) ProtoMessage() {}
 
 func (x *TranscribeVoiceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[276]
+	mi := &file_airlock_v1_api_proto_msgTypes[277]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -18001,12 +18142,342 @@ func (x *TranscribeVoiceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscribeVoiceResponse.ProtoReflect.Descriptor instead.
 func (*TranscribeVoiceResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{276}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{277}
 }
 
 func (x *TranscribeVoiceResponse) GetText() string {
 	if x != nil {
 		return x.Text
+	}
+	return ""
+}
+
+// Retained operational run history, not a security-event ledger.
+type RunHistoryEntry struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Run              *RunInfo               `protobuf:"bytes,1,opt,name=run,proto3" json:"run,omitempty"`
+	ExecutionKind    string                 `protobuf:"bytes,2,opt,name=execution_kind,json=executionKind,proto3" json:"execution_kind,omitempty"`
+	AppName          string                 `protobuf:"bytes,3,opt,name=app_name,json=appName,proto3" json:"app_name,omitempty"`
+	UserName         string                 `protobuf:"bytes,4,opt,name=user_name,json=userName,proto3" json:"user_name,omitempty"`
+	UserId           string                 `protobuf:"bytes,5,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	Compacted        bool                   `protobuf:"varint,6,opt,name=compacted,proto3" json:"compacted,omitempty"`
+	Category         string                 `protobuf:"bytes,7,opt,name=category,proto3" json:"category,omitempty"`
+	Origin           string                 `protobuf:"bytes,8,opt,name=origin,proto3" json:"origin,omitempty"`
+	OriginActor      string                 `protobuf:"bytes,9,opt,name=origin_actor,json=originActor,proto3" json:"origin_actor,omitempty"`
+	DurationRecorded bool                   `protobuf:"varint,10,opt,name=duration_recorded,json=durationRecorded,proto3" json:"duration_recorded,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *RunHistoryEntry) Reset() {
+	*x = RunHistoryEntry{}
+	mi := &file_airlock_v1_api_proto_msgTypes[278]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunHistoryEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunHistoryEntry) ProtoMessage() {}
+
+func (x *RunHistoryEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_api_proto_msgTypes[278]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunHistoryEntry.ProtoReflect.Descriptor instead.
+func (*RunHistoryEntry) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{278}
+}
+
+func (x *RunHistoryEntry) GetRun() *RunInfo {
+	if x != nil {
+		return x.Run
+	}
+	return nil
+}
+
+func (x *RunHistoryEntry) GetExecutionKind() string {
+	if x != nil {
+		return x.ExecutionKind
+	}
+	return ""
+}
+
+func (x *RunHistoryEntry) GetAppName() string {
+	if x != nil {
+		return x.AppName
+	}
+	return ""
+}
+
+func (x *RunHistoryEntry) GetUserName() string {
+	if x != nil {
+		return x.UserName
+	}
+	return ""
+}
+
+func (x *RunHistoryEntry) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *RunHistoryEntry) GetCompacted() bool {
+	if x != nil {
+		return x.Compacted
+	}
+	return false
+}
+
+func (x *RunHistoryEntry) GetCategory() string {
+	if x != nil {
+		return x.Category
+	}
+	return ""
+}
+
+func (x *RunHistoryEntry) GetOrigin() string {
+	if x != nil {
+		return x.Origin
+	}
+	return ""
+}
+
+func (x *RunHistoryEntry) GetOriginActor() string {
+	if x != nil {
+		return x.OriginActor
+	}
+	return ""
+}
+
+func (x *RunHistoryEntry) GetDurationRecorded() bool {
+	if x != nil {
+		return x.DurationRecorded
+	}
+	return false
+}
+
+type ListRunHistoryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Entries       []*RunHistoryEntry     `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	NextCursor    string                 `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListRunHistoryResponse) Reset() {
+	*x = ListRunHistoryResponse{}
+	mi := &file_airlock_v1_api_proto_msgTypes[279]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListRunHistoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListRunHistoryResponse) ProtoMessage() {}
+
+func (x *ListRunHistoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_api_proto_msgTypes[279]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListRunHistoryResponse.ProtoReflect.Descriptor instead.
+func (*ListRunHistoryResponse) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{279}
+}
+
+func (x *ListRunHistoryResponse) GetEntries() []*RunHistoryEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *ListRunHistoryResponse) GetNextCursor() string {
+	if x != nil {
+		return x.NextCursor
+	}
+	return ""
+}
+
+type RunHistoryModel struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Provider      string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model         string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	Calls         int64                  `protobuf:"varint,3,opt,name=calls,proto3" json:"calls,omitempty"`
+	TokensIn      int64                  `protobuf:"varint,4,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
+	TokensOut     int64                  `protobuf:"varint,5,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
+	Cost          float64                `protobuf:"fixed64,6,opt,name=cost,proto3" json:"cost,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunHistoryModel) Reset() {
+	*x = RunHistoryModel{}
+	mi := &file_airlock_v1_api_proto_msgTypes[280]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunHistoryModel) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunHistoryModel) ProtoMessage() {}
+
+func (x *RunHistoryModel) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_api_proto_msgTypes[280]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunHistoryModel.ProtoReflect.Descriptor instead.
+func (*RunHistoryModel) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{280}
+}
+
+func (x *RunHistoryModel) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *RunHistoryModel) GetModel() string {
+	if x != nil {
+		return x.Model
+	}
+	return ""
+}
+
+func (x *RunHistoryModel) GetCalls() int64 {
+	if x != nil {
+		return x.Calls
+	}
+	return 0
+}
+
+func (x *RunHistoryModel) GetTokensIn() int64 {
+	if x != nil {
+		return x.TokensIn
+	}
+	return 0
+}
+
+func (x *RunHistoryModel) GetTokensOut() int64 {
+	if x != nil {
+		return x.TokensOut
+	}
+	return 0
+}
+
+func (x *RunHistoryModel) GetCost() float64 {
+	if x != nil {
+		return x.Cost
+	}
+	return 0
+}
+
+type GetRunHistoryResponse struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Entry             *RunHistoryEntry       `protobuf:"bytes,1,opt,name=entry,proto3" json:"entry,omitempty"`
+	Models            []*RunHistoryModel     `protobuf:"bytes,2,rep,name=models,proto3" json:"models,omitempty"`
+	Messages          []*AgentMessageInfo    `protobuf:"bytes,3,rep,name=messages,proto3" json:"messages,omitempty"`
+	MessagesTruncated bool                   `protobuf:"varint,4,opt,name=messages_truncated,json=messagesTruncated,proto3" json:"messages_truncated,omitempty"`
+	// Only set after ordinary system-run ownership authorization succeeds.
+	ConversationId string `protobuf:"bytes,5,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *GetRunHistoryResponse) Reset() {
+	*x = GetRunHistoryResponse{}
+	mi := &file_airlock_v1_api_proto_msgTypes[281]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRunHistoryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRunHistoryResponse) ProtoMessage() {}
+
+func (x *GetRunHistoryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_api_proto_msgTypes[281]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRunHistoryResponse.ProtoReflect.Descriptor instead.
+func (*GetRunHistoryResponse) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{281}
+}
+
+func (x *GetRunHistoryResponse) GetEntry() *RunHistoryEntry {
+	if x != nil {
+		return x.Entry
+	}
+	return nil
+}
+
+func (x *GetRunHistoryResponse) GetModels() []*RunHistoryModel {
+	if x != nil {
+		return x.Models
+	}
+	return nil
+}
+
+func (x *GetRunHistoryResponse) GetMessages() []*AgentMessageInfo {
+	if x != nil {
+		return x.Messages
+	}
+	return nil
+}
+
+func (x *GetRunHistoryResponse) GetMessagesTruncated() bool {
+	if x != nil {
+		return x.MessagesTruncated
+	}
+	return false
+}
+
+func (x *GetRunHistoryResponse) GetConversationId() string {
+	if x != nil {
+		return x.ConversationId
 	}
 	return ""
 }
@@ -18427,10 +18898,11 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\fnew_owner_id\x18\x01 \x01(\tR\n" +
 	"newOwnerId\"M\n" +
 	"\x1eTransferAgentOwnershipResponse\x12+\n" +
-	"\x05agent\x18\x01 \x01(\v2\x15.airlock.v1.AgentInfoR\x05agent\"N\n" +
+	"\x05agent\x18\x01 \x01(\v2\x15.airlock.v1.AgentInfoR\x05agent\"x\n" +
 	"\x13UpgradeAgentRequest\x12\x15\n" +
 	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12 \n" +
-	"\vdescription\x18\x02 \x01(\tR\vdescription\"Z\n" +
+	"\vdescription\x18\x02 \x01(\tR\vdescription\x12(\n" +
+	"\x10recovery_lock_id\x18\x03 \x01(\tR\x0erecoveryLockId\"Z\n" +
 	"\x14RollbackBuildRequest\x12\x19\n" +
 	"\bbuild_id\x18\x01 \x01(\tR\abuildId\x12'\n" +
 	"\x0fconversation_id\x18\x02 \x01(\tR\x0econversationId\"\x97\x02\n" +
@@ -18570,7 +19042,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\aanswers\x18\x04 \x03(\v2\x1a.airlock.v1.QuestionAnswerR\aanswers\"x\n" +
 	"\x1bDeveloperPermissionDecision\x12C\n" +
 	"\fconfirmation\x18\x01 \x01(\v2\x1f.airlock.v1.PendingConfirmationR\fconfirmation\x12\x14\n" +
-	"\x05state\x18\x02 \x01(\tR\x05state\"\x9b\v\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\"\xc0\v\n" +
 	"\x14DeveloperSessionInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06app_id\x18\x02 \x01(\tR\x05appId\x12'\n" +
@@ -18600,7 +19072,8 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x14permission_decisions\x18\x17 \x03(\v2'.airlock.v1.DeveloperPermissionDecisionR\x13permissionDecisions\x12O\n" +
 	"\x12production_release\x18\x18 \x01(\v2 .airlock.v1.DeveloperPreviewInfoR\x11productionRelease\x12e\n" +
 	"\x18production_release_state\x18\x19 \x01(\v2+.airlock.v1.DeveloperProductionReleaseStateR\x16productionReleaseState\x12$\n" +
-	"\x0eactive_task_id\x18\x1a \x01(\tR\factiveTaskId\"\xe4\x02\n" +
+	"\x0eactive_task_id\x18\x1a \x01(\tR\factiveTaskId\x12#\n" +
+	"\radvisory_only\x18\x1b \x01(\bR\fadvisoryOnly\"\xe4\x02\n" +
 	"\x1fDeveloperProductionReleaseState\x12.\n" +
 	"\x13preview_revision_id\x18\x01 \x01(\tR\x11previewRevisionId\x12<\n" +
 	"\x1apreview_runtime_generation\x18\x02 \x01(\x03R\x18previewRuntimeGeneration\x120\n" +
@@ -18612,13 +19085,14 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x04busy\x18\a \x01(\bR\x04busy\x12\x1e\n" +
 	"\n" +
 	"diagnostic\x18\b \x01(\tR\n" +
-	"diagnostic\"\xec\x01\n" +
+	"diagnostic\"\x96\x02\n" +
 	"'LaunchDeveloperProductionReleaseRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12.\n" +
 	"\x13preview_revision_id\x18\x02 \x01(\tR\x11previewRevisionId\x12<\n" +
 	"\x1apreview_runtime_generation\x18\x03 \x01(\x03R\x18previewRuntimeGeneration\x124\n" +
-	"\x16production_source_etag\x18\x04 \x01(\tR\x14productionSourceEtag\"H\n" +
+	"\x16production_source_etag\x18\x04 \x01(\tR\x14productionSourceEtag\x12(\n" +
+	"\x10recovery_lock_id\x18\x05 \x01(\tR\x0erecoveryLockId\"H\n" +
 	"\x0eQuestionOption\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\"\xac\x01\n" +
@@ -18888,10 +19362,13 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x1bUpdateSystemSettingsRequest\x12:\n" +
 	"\bsettings\x18\x01 \x01(\v2\x1e.airlock.v1.SystemSettingsInfoR\bsettings\"Z\n" +
 	"\x1cUpdateSystemSettingsResponse\x12:\n" +
-	"\bsettings\x18\x01 \x01(\v2\x1e.airlock.v1.SystemSettingsInfoR\bsettings\"=\n" +
+	"\bsettings\x18\x01 \x01(\v2\x1e.airlock.v1.SystemSettingsInfoR\bsettings\"\xa4\x01\n" +
 	"\rErrorResponse\x12\x14\n" +
 	"\x05error\x18\x01 \x01(\tR\x05error\x12\x16\n" +
-	"\x06detail\x18\x02 \x01(\tR\x06detail\"Y\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x12\n" +
+	"\x04code\x18\x03 \x01(\tR\x04code\x12\x1c\n" +
+	"\tretryable\x18\x04 \x01(\bR\tretryable\x123\n" +
+	"\x05queue\x18\x05 \x01(\v2\x1d.airlock.v1.JobQueueOccupancyR\x05queue\"Y\n" +
 	"\x1aListGitCredentialsResponse\x12;\n" +
 	"\vcredentials\x18\x01 \x03(\v2\x19.airlock.v1.GitCredentialR\vcredentials\"G\n" +
 	"\x14ListPasskeysResponse\x12/\n" +
@@ -18978,11 +19455,18 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x02db\x18\x02 \x01(\bR\x02db\x12\x0e\n" +
 	"\x02s3\x18\x03 \x01(\bR\x02s3\"Q\n" +
 	"\x17ListJobHandlersResponse\x126\n" +
-	"\bhandlers\x18\x01 \x03(\v2\x1a.airlock.v1.JobHandlerInfoR\bhandlers\"\\\n" +
+	"\bhandlers\x18\x01 \x03(\v2\x1a.airlock.v1.JobHandlerInfoR\bhandlers\"\x91\x01\n" +
 	"\x10ListJobsResponse\x12'\n" +
 	"\x04jobs\x18\x01 \x03(\v2\x13.airlock.v1.JobInfoR\x04jobs\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"o\n" +
+	"nextCursor\x123\n" +
+	"\x05queue\x18\x03 \x01(\v2\x1d.airlock.v1.JobQueueOccupancyR\x05queue\"\x96\x01\n" +
+	"\x11JobQueueOccupancy\x12\x1d\n" +
+	"\n" +
+	"runtime_id\x18\x01 \x01(\tR\truntimeId\x12\x14\n" +
+	"\x05limit\x18\x02 \x01(\x03R\x05limit\x12%\n" +
+	"\x0eobserved_count\x18\x03 \x01(\x03R\robservedCount\x12%\n" +
+	"\x0ecount_relation\x18\x04 \x01(\tR\rcountRelation\"o\n" +
 	"\x0eGetJobResponse\x12%\n" +
 	"\x03job\x18\x01 \x01(\v2\x13.airlock.v1.JobInfoR\x03job\x126\n" +
 	"\battempts\x18\x02 \x03(\v2\x1a.airlock.v1.JobAttemptInfoR\battempts\"9\n" +
@@ -19307,7 +19791,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\acontent\x18\x01 \x03(\v2!.airlock.v1.IntegrationMCPContentR\acontent\x12\x19\n" +
 	"\bis_error\x18\x02 \x01(\bR\aisError\x126\n" +
 	"\x17structured_content_json\x18\x03 \x01(\fR\x15structuredContentJson\x12\x1b\n" +
-	"\tmeta_json\x18\x04 \x01(\fR\bmetaJson\"\xb3\x04\n" +
+	"\tmeta_json\x18\x04 \x01(\fR\bmetaJson\"\x95\x05\n" +
 	"\rCandidateInfo\x12\x1f\n" +
 	"\vresource_id\x18\x01 \x01(\tR\n" +
 	"resourceId\x12\x12\n" +
@@ -19330,7 +19814,9 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\rcompatibility\x18\f \x01(\v2+.airlock.v1.ResourceConfigurationComparisonR\rcompatibility\x12\x1a\n" +
 	"\beligible\x18\r \x01(\bR\beligible\x12!\n" +
 	"\fcan_override\x18\x0e \x01(\bR\vcanOverride\x121\n" +
-	"\x14ineligibility_reason\x18\x0f \x01(\tR\x13ineligibilityReason\"S\n" +
+	"\x14ineligibility_reason\x18\x0f \x01(\tR\x13ineligibilityReason\x127\n" +
+	"\fnative_tools\x18\x10 \x03(\v2\x14.airlock.v1.ToolInfoR\vnativeTools\x12'\n" +
+	"\x0fdeployment_kind\x18\x11 \x01(\tR\x0edeploymentKind\"S\n" +
 	"\x16ListCandidatesResponse\x129\n" +
 	"\n" +
 	"candidates\x18\x01 \x03(\v2\x19.airlock.v1.CandidateInfoR\n" +
@@ -19501,7 +19987,37 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x05audio\x18\x01 \x01(\fR\x05audio\x12\x1b\n" +
 	"\tmime_type\x18\x02 \x01(\tR\bmimeType\"-\n" +
 	"\x17TranscribeVoiceResponse\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text*m\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\xd2\x02\n" +
+	"\x0fRunHistoryEntry\x12%\n" +
+	"\x03run\x18\x01 \x01(\v2\x13.airlock.v1.RunInfoR\x03run\x12%\n" +
+	"\x0eexecution_kind\x18\x02 \x01(\tR\rexecutionKind\x12\x19\n" +
+	"\bapp_name\x18\x03 \x01(\tR\aappName\x12\x1b\n" +
+	"\tuser_name\x18\x04 \x01(\tR\buserName\x12\x17\n" +
+	"\auser_id\x18\x05 \x01(\tR\x06userId\x12\x1c\n" +
+	"\tcompacted\x18\x06 \x01(\bR\tcompacted\x12\x1a\n" +
+	"\bcategory\x18\a \x01(\tR\bcategory\x12\x16\n" +
+	"\x06origin\x18\b \x01(\tR\x06origin\x12!\n" +
+	"\forigin_actor\x18\t \x01(\tR\voriginActor\x12+\n" +
+	"\x11duration_recorded\x18\n" +
+	" \x01(\bR\x10durationRecorded\"p\n" +
+	"\x16ListRunHistoryResponse\x125\n" +
+	"\aentries\x18\x01 \x03(\v2\x1b.airlock.v1.RunHistoryEntryR\aentries\x12\x1f\n" +
+	"\vnext_cursor\x18\x02 \x01(\tR\n" +
+	"nextCursor\"\xa9\x01\n" +
+	"\x0fRunHistoryModel\x12\x1a\n" +
+	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
+	"\x05model\x18\x02 \x01(\tR\x05model\x12\x14\n" +
+	"\x05calls\x18\x03 \x01(\x03R\x05calls\x12\x1b\n" +
+	"\ttokens_in\x18\x04 \x01(\x03R\btokensIn\x12\x1d\n" +
+	"\n" +
+	"tokens_out\x18\x05 \x01(\x03R\ttokensOut\x12\x12\n" +
+	"\x04cost\x18\x06 \x01(\x01R\x04cost\"\x91\x02\n" +
+	"\x15GetRunHistoryResponse\x121\n" +
+	"\x05entry\x18\x01 \x01(\v2\x1b.airlock.v1.RunHistoryEntryR\x05entry\x123\n" +
+	"\x06models\x18\x02 \x03(\v2\x1b.airlock.v1.RunHistoryModelR\x06models\x128\n" +
+	"\bmessages\x18\x03 \x03(\v2\x1c.airlock.v1.AgentMessageInfoR\bmessages\x12-\n" +
+	"\x12messages_truncated\x18\x04 \x01(\bR\x11messagesTruncated\x12'\n" +
+	"\x0fconversation_id\x18\x05 \x01(\tR\x0econversationId*m\n" +
 	"\rAppSlugIntent\x12\x1f\n" +
 	"\x1bAPP_SLUG_INTENT_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19APP_SLUG_INTENT_GENERATED\x10\x01\x12\x1c\n" +
@@ -19520,7 +20036,7 @@ func file_airlock_v1_api_proto_rawDescGZIP() []byte {
 }
 
 var file_airlock_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_airlock_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 286)
+var file_airlock_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 291)
 var file_airlock_v1_api_proto_goTypes = []any{
 	(AppSlugIntent)(0),                                  // 0: airlock.v1.AppSlugIntent
 	(*FileLocationInfo)(nil),                            // 1: airlock.v1.FileLocationInfo
@@ -19719,154 +20235,159 @@ var file_airlock_v1_api_proto_goTypes = []any{
 	(*HealthResponse)(nil),                              // 194: airlock.v1.HealthResponse
 	(*ListJobHandlersResponse)(nil),                     // 195: airlock.v1.ListJobHandlersResponse
 	(*ListJobsResponse)(nil),                            // 196: airlock.v1.ListJobsResponse
-	(*GetJobResponse)(nil),                              // 197: airlock.v1.GetJobResponse
-	(*RetryJobResponse)(nil),                            // 198: airlock.v1.RetryJobResponse
-	(*GrantModelRequest)(nil),                           // 199: airlock.v1.GrantModelRequest
-	(*ModelGrantInfo)(nil),                              // 200: airlock.v1.ModelGrantInfo
-	(*ListModelGrantsResponse)(nil),                     // 201: airlock.v1.ListModelGrantsResponse
-	(*ModelUsageResponse)(nil),                          // 202: airlock.v1.ModelUsageResponse
-	(*AllowedModel)(nil),                                // 203: airlock.v1.AllowedModel
-	(*ListAllowedModelsResponse)(nil),                   // 204: airlock.v1.ListAllowedModelsResponse
-	(*OwnedResourceInfo)(nil),                           // 205: airlock.v1.OwnedResourceInfo
-	(*ConnectorResourceStatusInfo)(nil),                 // 206: airlock.v1.ConnectorResourceStatusInfo
-	(*ListOwnedResourcesResponse)(nil),                  // 207: airlock.v1.ListOwnedResourcesResponse
-	(*CreateConnectionResourceRequest)(nil),             // 208: airlock.v1.CreateConnectionResourceRequest
-	(*ConnectionResourceConfiguration)(nil),             // 209: airlock.v1.ConnectionResourceConfiguration
-	(*ConnectionOAuthMetadataResponse)(nil),             // 210: airlock.v1.ConnectionOAuthMetadataResponse
-	(*ConfigureConnectionOAuthRequest)(nil),             // 211: airlock.v1.ConfigureConnectionOAuthRequest
-	(*ResourceOAuthStartRequest)(nil),                   // 212: airlock.v1.ResourceOAuthStartRequest
-	(*SetResourceDirectRuntimeRequest)(nil),             // 213: airlock.v1.SetResourceDirectRuntimeRequest
-	(*CreateConnectionResourceResponse)(nil),            // 214: airlock.v1.CreateConnectionResourceResponse
-	(*RenameResourceRequest)(nil),                       // 215: airlock.v1.RenameResourceRequest
-	(*ResourceConsumerInfo)(nil),                        // 216: airlock.v1.ResourceConsumerInfo
-	(*ListResourceConsumersResponse)(nil),               // 217: airlock.v1.ListResourceConsumersResponse
-	(*ResourceGrantInfo)(nil),                           // 218: airlock.v1.ResourceGrantInfo
-	(*ListResourceGrantsResponse)(nil),                  // 219: airlock.v1.ListResourceGrantsResponse
-	(*UpsertResourceGrantRequest)(nil),                  // 220: airlock.v1.UpsertResourceGrantRequest
-	(*TransferResourceOwnershipRequest)(nil),            // 221: airlock.v1.TransferResourceOwnershipRequest
-	(*UsageSummary)(nil),                                // 222: airlock.v1.UsageSummary
-	(*UsageByAgent)(nil),                                // 223: airlock.v1.UsageByAgent
-	(*UsageByUser)(nil),                                 // 224: airlock.v1.UsageByUser
-	(*UsageByModel)(nil),                                // 225: airlock.v1.UsageByModel
-	(*GetUsageResponse)(nil),                            // 226: airlock.v1.GetUsageResponse
-	(*ConnectorNeedCommandInfo)(nil),                    // 227: airlock.v1.ConnectorNeedCommandInfo
-	(*ConnectorNeedDirectoryInfo)(nil),                  // 228: airlock.v1.ConnectorNeedDirectoryInfo
-	(*NeedInfo)(nil),                                    // 229: airlock.v1.NeedInfo
-	(*ListNeedsResponse)(nil),                           // 230: airlock.v1.ListNeedsResponse
-	(*IntegrationInfo)(nil),                             // 231: airlock.v1.IntegrationInfo
-	(*ListIntegrationsResponse)(nil),                    // 232: airlock.v1.ListIntegrationsResponse
-	(*IntegrationHTTPHeader)(nil),                       // 233: airlock.v1.IntegrationHTTPHeader
-	(*InvokeConnectionRequest)(nil),                     // 234: airlock.v1.InvokeConnectionRequest
-	(*InvokeConnectionResponse)(nil),                    // 235: airlock.v1.InvokeConnectionResponse
-	(*IntegrationMCPTool)(nil),                          // 236: airlock.v1.IntegrationMCPTool
-	(*ListIntegrationMCPToolsResponse)(nil),             // 237: airlock.v1.ListIntegrationMCPToolsResponse
-	(*InvokeMCPToolRequest)(nil),                        // 238: airlock.v1.InvokeMCPToolRequest
-	(*IntegrationMCPContent)(nil),                       // 239: airlock.v1.IntegrationMCPContent
-	(*InvokeMCPToolResponse)(nil),                       // 240: airlock.v1.InvokeMCPToolResponse
-	(*CandidateInfo)(nil),                               // 241: airlock.v1.CandidateInfo
-	(*ListCandidatesResponse)(nil),                      // 242: airlock.v1.ListCandidatesResponse
-	(*BindNeedRequest)(nil),                             // 243: airlock.v1.BindNeedRequest
-	(*BindConnectorGroupRequest)(nil),                   // 244: airlock.v1.BindConnectorGroupRequest
-	(*CreateForNeedRequest)(nil),                        // 245: airlock.v1.CreateForNeedRequest
-	(*CreateForNeedResponse)(nil),                       // 246: airlock.v1.CreateForNeedResponse
-	(*UpdateMeRequest)(nil),                             // 247: airlock.v1.UpdateMeRequest
-	(*ListConnectorsResponse)(nil),                      // 248: airlock.v1.ListConnectorsResponse
-	(*GetConnectorResponse)(nil),                        // 249: airlock.v1.GetConnectorResponse
-	(*ConnectorResourceGrantInfo)(nil),                  // 250: airlock.v1.ConnectorResourceGrantInfo
-	(*SetConnectorLabelsRequest)(nil),                   // 251: airlock.v1.SetConnectorLabelsRequest
-	(*ListHostsResponse)(nil),                           // 252: airlock.v1.ListHostsResponse
-	(*GetHostResponse)(nil),                             // 253: airlock.v1.GetHostResponse
-	(*InspectHostEnrollmentRequest)(nil),                // 254: airlock.v1.InspectHostEnrollmentRequest
-	(*HostEnrollmentInfo)(nil),                          // 255: airlock.v1.HostEnrollmentInfo
-	(*ApproveHostEnrollmentRequest)(nil),                // 256: airlock.v1.ApproveHostEnrollmentRequest
-	(*DenyHostEnrollmentRequest)(nil),                   // 257: airlock.v1.DenyHostEnrollmentRequest
-	(*RequestHostShellRequest)(nil),                     // 258: airlock.v1.RequestHostShellRequest
-	(*RequestConnectorInstallRequest)(nil),              // 259: airlock.v1.RequestConnectorInstallRequest
-	(*RequestConnectorUpdateRequest)(nil),               // 260: airlock.v1.RequestConnectorUpdateRequest
-	(*RequestConnectorRemoveRequest)(nil),               // 261: airlock.v1.RequestConnectorRemoveRequest
-	(*RequestConnectorRollbackRequest)(nil),             // 262: airlock.v1.RequestConnectorRollbackRequest
-	(*HostManagementJobResponse)(nil),                   // 263: airlock.v1.HostManagementJobResponse
-	(*GetHostManagementJobResponse)(nil),                // 264: airlock.v1.GetHostManagementJobResponse
-	(*ListConnectorArtifactsResponse)(nil),              // 265: airlock.v1.ListConnectorArtifactsResponse
-	(*DownloadConnectorArtifactRequest)(nil),            // 266: airlock.v1.DownloadConnectorArtifactRequest
-	(*DownloadConnectorArtifactResponse)(nil),           // 267: airlock.v1.DownloadConnectorArtifactResponse
-	(*CreateConnectorTargetGroupRequest)(nil),           // 268: airlock.v1.CreateConnectorTargetGroupRequest
-	(*ListConnectorTargetGroupsResponse)(nil),           // 269: airlock.v1.ListConnectorTargetGroupsResponse
-	(*ConnectorTargetGroupCandidateInfo)(nil),           // 270: airlock.v1.ConnectorTargetGroupCandidateInfo
-	(*ListConnectorTargetGroupCandidatesResponse)(nil),  // 271: airlock.v1.ListConnectorTargetGroupCandidatesResponse
-	(*AddConnectorTargetGroupMemberRequest)(nil),        // 272: airlock.v1.AddConnectorTargetGroupMemberRequest
-	(*CreateConnectorOrchestrationRequest)(nil),         // 273: airlock.v1.CreateConnectorOrchestrationRequest
-	(*ConnectorOrchestrationResponse)(nil),              // 274: airlock.v1.ConnectorOrchestrationResponse
-	(*FileSidebarResponse)(nil),                         // 275: airlock.v1.FileSidebarResponse
-	(*TranscribeVoiceRequest)(nil),                      // 276: airlock.v1.TranscribeVoiceRequest
-	(*TranscribeVoiceResponse)(nil),                     // 277: airlock.v1.TranscribeVoiceResponse
-	nil,                                                 // 278: airlock.v1.AgentModelConfig.SystemDefaultsEntry
-	nil,                                                 // 279: airlock.v1.CallDeveloperResourceRequest.HeadersEntry
-	nil,                                                 // 280: airlock.v1.CallDeveloperResourceResponse.HeadersEntry
-	nil,                                                 // 281: airlock.v1.CreateConnectionResourceRequest.AuthParamsEntry
-	nil,                                                 // 282: airlock.v1.ConnectionResourceConfiguration.AuthParamsEntry
-	nil,                                                 // 283: airlock.v1.ConfigureConnectionOAuthRequest.AuthParamsEntry
-	nil,                                                 // 284: airlock.v1.InvokeConnectionRequest.HeadersEntry
-	nil,                                                 // 285: airlock.v1.SetConnectorLabelsRequest.LabelsEntry
-	nil,                                                 // 286: airlock.v1.RequestHostShellRequest.EnvironmentEntry
-	(*timestamppb.Timestamp)(nil),                       // 287: google.protobuf.Timestamp
-	(*FileRef)(nil),                                     // 288: airlock.v1.FileRef
-	(*User)(nil),                                        // 289: airlock.v1.User
-	(*Tenant)(nil),                                      // 290: airlock.v1.Tenant
-	(*UserSession)(nil),                                 // 291: airlock.v1.UserSession
-	(*UserSummary)(nil),                                 // 292: airlock.v1.UserSummary
-	(*Provider)(nil),                                    // 293: airlock.v1.Provider
-	(*ProviderModel)(nil),                               // 294: airlock.v1.ProviderModel
-	(*ProviderModelCandidate)(nil),                      // 295: airlock.v1.ProviderModelCandidate
-	(*ProviderInfo)(nil),                                // 296: airlock.v1.ProviderInfo
-	(*ModelInfo)(nil),                                   // 297: airlock.v1.ModelInfo
-	(*AgentInfo)(nil),                                   // 298: airlock.v1.AgentInfo
-	(*ConnectionInfo)(nil),                              // 299: airlock.v1.ConnectionInfo
-	(*WebhookInfo)(nil),                                 // 300: airlock.v1.WebhookInfo
-	(*ScheduleInfo)(nil),                                // 301: airlock.v1.ScheduleInfo
-	(*RouteInfo)(nil),                                   // 302: airlock.v1.RouteInfo
-	(*AgentBuildInfo)(nil),                              // 303: airlock.v1.AgentBuildInfo
-	(*RunInfo)(nil),                                     // 304: airlock.v1.RunInfo
-	(*AgentMessageInfo)(nil),                            // 305: airlock.v1.AgentMessageInfo
-	(*ConversationInfo)(nil),                            // 306: airlock.v1.ConversationInfo
-	(*ToolInfo)(nil),                                    // 307: airlock.v1.ToolInfo
-	(*BrowserCapabilities)(nil),                         // 308: airlock.v1.BrowserCapabilities
-	(*BridgeInfo)(nil),                                  // 309: airlock.v1.BridgeInfo
-	(*ProviderCapabilityInfo)(nil),                      // 310: airlock.v1.ProviderCapabilityInfo
-	(*PlatformIdentityInfo)(nil),                        // 311: airlock.v1.PlatformIdentityInfo
-	(*FileInfo)(nil),                                    // 312: airlock.v1.FileInfo
-	(*TopicInfo)(nil),                                   // 313: airlock.v1.TopicInfo
-	(*SystemSettingsInfo)(nil),                          // 314: airlock.v1.SystemSettingsInfo
-	(*GitCredential)(nil),                               // 315: airlock.v1.GitCredential
-	(*Passkey)(nil),                                     // 316: airlock.v1.Passkey
-	(*AgentGitConfig)(nil),                              // 317: airlock.v1.AgentGitConfig
-	(*MCPServerInfo)(nil),                               // 318: airlock.v1.MCPServerInfo
-	(*MCPStatusInfo)(nil),                               // 319: airlock.v1.MCPStatusInfo
-	(*EnvVarInfo)(nil),                                  // 320: airlock.v1.EnvVarInfo
-	(*SetupCountsInfo)(nil),                             // 321: airlock.v1.SetupCountsInfo
-	(*JobHandlerInfo)(nil),                              // 322: airlock.v1.JobHandlerInfo
-	(*JobInfo)(nil),                                     // 323: airlock.v1.JobInfo
-	(*JobAttemptInfo)(nil),                              // 324: airlock.v1.JobAttemptInfo
-	(*ResourceConfigurationComparison)(nil),             // 325: airlock.v1.ResourceConfigurationComparison
-	(*ConnectorInfo)(nil),                               // 326: airlock.v1.ConnectorInfo
-	(*HostInfo)(nil),                                    // 327: airlock.v1.HostInfo
-	(*HostManagementJobInfo)(nil),                       // 328: airlock.v1.HostManagementJobInfo
-	(*HostManagementEventInfo)(nil),                     // 329: airlock.v1.HostManagementEventInfo
-	(*ConnectorArtifactSetInfo)(nil),                    // 330: airlock.v1.ConnectorArtifactSetInfo
-	(*ConnectorArtifactVersionInfo)(nil),                // 331: airlock.v1.ConnectorArtifactVersionInfo
-	(*ConnectorTargetGroupInfo)(nil),                    // 332: airlock.v1.ConnectorTargetGroupInfo
-	(*ConnectorOrchestrationInfo)(nil),                  // 333: airlock.v1.ConnectorOrchestrationInfo
-	(*ConnectorJobInfo)(nil),                            // 334: airlock.v1.ConnectorJobInfo
+	(*JobQueueOccupancy)(nil),                           // 197: airlock.v1.JobQueueOccupancy
+	(*GetJobResponse)(nil),                              // 198: airlock.v1.GetJobResponse
+	(*RetryJobResponse)(nil),                            // 199: airlock.v1.RetryJobResponse
+	(*GrantModelRequest)(nil),                           // 200: airlock.v1.GrantModelRequest
+	(*ModelGrantInfo)(nil),                              // 201: airlock.v1.ModelGrantInfo
+	(*ListModelGrantsResponse)(nil),                     // 202: airlock.v1.ListModelGrantsResponse
+	(*ModelUsageResponse)(nil),                          // 203: airlock.v1.ModelUsageResponse
+	(*AllowedModel)(nil),                                // 204: airlock.v1.AllowedModel
+	(*ListAllowedModelsResponse)(nil),                   // 205: airlock.v1.ListAllowedModelsResponse
+	(*OwnedResourceInfo)(nil),                           // 206: airlock.v1.OwnedResourceInfo
+	(*ConnectorResourceStatusInfo)(nil),                 // 207: airlock.v1.ConnectorResourceStatusInfo
+	(*ListOwnedResourcesResponse)(nil),                  // 208: airlock.v1.ListOwnedResourcesResponse
+	(*CreateConnectionResourceRequest)(nil),             // 209: airlock.v1.CreateConnectionResourceRequest
+	(*ConnectionResourceConfiguration)(nil),             // 210: airlock.v1.ConnectionResourceConfiguration
+	(*ConnectionOAuthMetadataResponse)(nil),             // 211: airlock.v1.ConnectionOAuthMetadataResponse
+	(*ConfigureConnectionOAuthRequest)(nil),             // 212: airlock.v1.ConfigureConnectionOAuthRequest
+	(*ResourceOAuthStartRequest)(nil),                   // 213: airlock.v1.ResourceOAuthStartRequest
+	(*SetResourceDirectRuntimeRequest)(nil),             // 214: airlock.v1.SetResourceDirectRuntimeRequest
+	(*CreateConnectionResourceResponse)(nil),            // 215: airlock.v1.CreateConnectionResourceResponse
+	(*RenameResourceRequest)(nil),                       // 216: airlock.v1.RenameResourceRequest
+	(*ResourceConsumerInfo)(nil),                        // 217: airlock.v1.ResourceConsumerInfo
+	(*ListResourceConsumersResponse)(nil),               // 218: airlock.v1.ListResourceConsumersResponse
+	(*ResourceGrantInfo)(nil),                           // 219: airlock.v1.ResourceGrantInfo
+	(*ListResourceGrantsResponse)(nil),                  // 220: airlock.v1.ListResourceGrantsResponse
+	(*UpsertResourceGrantRequest)(nil),                  // 221: airlock.v1.UpsertResourceGrantRequest
+	(*TransferResourceOwnershipRequest)(nil),            // 222: airlock.v1.TransferResourceOwnershipRequest
+	(*UsageSummary)(nil),                                // 223: airlock.v1.UsageSummary
+	(*UsageByAgent)(nil),                                // 224: airlock.v1.UsageByAgent
+	(*UsageByUser)(nil),                                 // 225: airlock.v1.UsageByUser
+	(*UsageByModel)(nil),                                // 226: airlock.v1.UsageByModel
+	(*GetUsageResponse)(nil),                            // 227: airlock.v1.GetUsageResponse
+	(*ConnectorNeedCommandInfo)(nil),                    // 228: airlock.v1.ConnectorNeedCommandInfo
+	(*ConnectorNeedDirectoryInfo)(nil),                  // 229: airlock.v1.ConnectorNeedDirectoryInfo
+	(*NeedInfo)(nil),                                    // 230: airlock.v1.NeedInfo
+	(*ListNeedsResponse)(nil),                           // 231: airlock.v1.ListNeedsResponse
+	(*IntegrationInfo)(nil),                             // 232: airlock.v1.IntegrationInfo
+	(*ListIntegrationsResponse)(nil),                    // 233: airlock.v1.ListIntegrationsResponse
+	(*IntegrationHTTPHeader)(nil),                       // 234: airlock.v1.IntegrationHTTPHeader
+	(*InvokeConnectionRequest)(nil),                     // 235: airlock.v1.InvokeConnectionRequest
+	(*InvokeConnectionResponse)(nil),                    // 236: airlock.v1.InvokeConnectionResponse
+	(*IntegrationMCPTool)(nil),                          // 237: airlock.v1.IntegrationMCPTool
+	(*ListIntegrationMCPToolsResponse)(nil),             // 238: airlock.v1.ListIntegrationMCPToolsResponse
+	(*InvokeMCPToolRequest)(nil),                        // 239: airlock.v1.InvokeMCPToolRequest
+	(*IntegrationMCPContent)(nil),                       // 240: airlock.v1.IntegrationMCPContent
+	(*InvokeMCPToolResponse)(nil),                       // 241: airlock.v1.InvokeMCPToolResponse
+	(*CandidateInfo)(nil),                               // 242: airlock.v1.CandidateInfo
+	(*ListCandidatesResponse)(nil),                      // 243: airlock.v1.ListCandidatesResponse
+	(*BindNeedRequest)(nil),                             // 244: airlock.v1.BindNeedRequest
+	(*BindConnectorGroupRequest)(nil),                   // 245: airlock.v1.BindConnectorGroupRequest
+	(*CreateForNeedRequest)(nil),                        // 246: airlock.v1.CreateForNeedRequest
+	(*CreateForNeedResponse)(nil),                       // 247: airlock.v1.CreateForNeedResponse
+	(*UpdateMeRequest)(nil),                             // 248: airlock.v1.UpdateMeRequest
+	(*ListConnectorsResponse)(nil),                      // 249: airlock.v1.ListConnectorsResponse
+	(*GetConnectorResponse)(nil),                        // 250: airlock.v1.GetConnectorResponse
+	(*ConnectorResourceGrantInfo)(nil),                  // 251: airlock.v1.ConnectorResourceGrantInfo
+	(*SetConnectorLabelsRequest)(nil),                   // 252: airlock.v1.SetConnectorLabelsRequest
+	(*ListHostsResponse)(nil),                           // 253: airlock.v1.ListHostsResponse
+	(*GetHostResponse)(nil),                             // 254: airlock.v1.GetHostResponse
+	(*InspectHostEnrollmentRequest)(nil),                // 255: airlock.v1.InspectHostEnrollmentRequest
+	(*HostEnrollmentInfo)(nil),                          // 256: airlock.v1.HostEnrollmentInfo
+	(*ApproveHostEnrollmentRequest)(nil),                // 257: airlock.v1.ApproveHostEnrollmentRequest
+	(*DenyHostEnrollmentRequest)(nil),                   // 258: airlock.v1.DenyHostEnrollmentRequest
+	(*RequestHostShellRequest)(nil),                     // 259: airlock.v1.RequestHostShellRequest
+	(*RequestConnectorInstallRequest)(nil),              // 260: airlock.v1.RequestConnectorInstallRequest
+	(*RequestConnectorUpdateRequest)(nil),               // 261: airlock.v1.RequestConnectorUpdateRequest
+	(*RequestConnectorRemoveRequest)(nil),               // 262: airlock.v1.RequestConnectorRemoveRequest
+	(*RequestConnectorRollbackRequest)(nil),             // 263: airlock.v1.RequestConnectorRollbackRequest
+	(*HostManagementJobResponse)(nil),                   // 264: airlock.v1.HostManagementJobResponse
+	(*GetHostManagementJobResponse)(nil),                // 265: airlock.v1.GetHostManagementJobResponse
+	(*ListConnectorArtifactsResponse)(nil),              // 266: airlock.v1.ListConnectorArtifactsResponse
+	(*DownloadConnectorArtifactRequest)(nil),            // 267: airlock.v1.DownloadConnectorArtifactRequest
+	(*DownloadConnectorArtifactResponse)(nil),           // 268: airlock.v1.DownloadConnectorArtifactResponse
+	(*CreateConnectorTargetGroupRequest)(nil),           // 269: airlock.v1.CreateConnectorTargetGroupRequest
+	(*ListConnectorTargetGroupsResponse)(nil),           // 270: airlock.v1.ListConnectorTargetGroupsResponse
+	(*ConnectorTargetGroupCandidateInfo)(nil),           // 271: airlock.v1.ConnectorTargetGroupCandidateInfo
+	(*ListConnectorTargetGroupCandidatesResponse)(nil),  // 272: airlock.v1.ListConnectorTargetGroupCandidatesResponse
+	(*AddConnectorTargetGroupMemberRequest)(nil),        // 273: airlock.v1.AddConnectorTargetGroupMemberRequest
+	(*CreateConnectorOrchestrationRequest)(nil),         // 274: airlock.v1.CreateConnectorOrchestrationRequest
+	(*ConnectorOrchestrationResponse)(nil),              // 275: airlock.v1.ConnectorOrchestrationResponse
+	(*FileSidebarResponse)(nil),                         // 276: airlock.v1.FileSidebarResponse
+	(*TranscribeVoiceRequest)(nil),                      // 277: airlock.v1.TranscribeVoiceRequest
+	(*TranscribeVoiceResponse)(nil),                     // 278: airlock.v1.TranscribeVoiceResponse
+	(*RunHistoryEntry)(nil),                             // 279: airlock.v1.RunHistoryEntry
+	(*ListRunHistoryResponse)(nil),                      // 280: airlock.v1.ListRunHistoryResponse
+	(*RunHistoryModel)(nil),                             // 281: airlock.v1.RunHistoryModel
+	(*GetRunHistoryResponse)(nil),                       // 282: airlock.v1.GetRunHistoryResponse
+	nil,                                                 // 283: airlock.v1.AgentModelConfig.SystemDefaultsEntry
+	nil,                                                 // 284: airlock.v1.CallDeveloperResourceRequest.HeadersEntry
+	nil,                                                 // 285: airlock.v1.CallDeveloperResourceResponse.HeadersEntry
+	nil,                                                 // 286: airlock.v1.CreateConnectionResourceRequest.AuthParamsEntry
+	nil,                                                 // 287: airlock.v1.ConnectionResourceConfiguration.AuthParamsEntry
+	nil,                                                 // 288: airlock.v1.ConfigureConnectionOAuthRequest.AuthParamsEntry
+	nil,                                                 // 289: airlock.v1.InvokeConnectionRequest.HeadersEntry
+	nil,                                                 // 290: airlock.v1.SetConnectorLabelsRequest.LabelsEntry
+	nil,                                                 // 291: airlock.v1.RequestHostShellRequest.EnvironmentEntry
+	(*timestamppb.Timestamp)(nil),                       // 292: google.protobuf.Timestamp
+	(*FileRef)(nil),                                     // 293: airlock.v1.FileRef
+	(*User)(nil),                                        // 294: airlock.v1.User
+	(*Tenant)(nil),                                      // 295: airlock.v1.Tenant
+	(*UserSession)(nil),                                 // 296: airlock.v1.UserSession
+	(*UserSummary)(nil),                                 // 297: airlock.v1.UserSummary
+	(*Provider)(nil),                                    // 298: airlock.v1.Provider
+	(*ProviderModel)(nil),                               // 299: airlock.v1.ProviderModel
+	(*ProviderModelCandidate)(nil),                      // 300: airlock.v1.ProviderModelCandidate
+	(*ProviderInfo)(nil),                                // 301: airlock.v1.ProviderInfo
+	(*ModelInfo)(nil),                                   // 302: airlock.v1.ModelInfo
+	(*AgentInfo)(nil),                                   // 303: airlock.v1.AgentInfo
+	(*ConnectionInfo)(nil),                              // 304: airlock.v1.ConnectionInfo
+	(*WebhookInfo)(nil),                                 // 305: airlock.v1.WebhookInfo
+	(*ScheduleInfo)(nil),                                // 306: airlock.v1.ScheduleInfo
+	(*RouteInfo)(nil),                                   // 307: airlock.v1.RouteInfo
+	(*AgentBuildInfo)(nil),                              // 308: airlock.v1.AgentBuildInfo
+	(*RunInfo)(nil),                                     // 309: airlock.v1.RunInfo
+	(*AgentMessageInfo)(nil),                            // 310: airlock.v1.AgentMessageInfo
+	(*ConversationInfo)(nil),                            // 311: airlock.v1.ConversationInfo
+	(*ToolInfo)(nil),                                    // 312: airlock.v1.ToolInfo
+	(*BrowserCapabilities)(nil),                         // 313: airlock.v1.BrowserCapabilities
+	(*BridgeInfo)(nil),                                  // 314: airlock.v1.BridgeInfo
+	(*ProviderCapabilityInfo)(nil),                      // 315: airlock.v1.ProviderCapabilityInfo
+	(*PlatformIdentityInfo)(nil),                        // 316: airlock.v1.PlatformIdentityInfo
+	(*FileInfo)(nil),                                    // 317: airlock.v1.FileInfo
+	(*TopicInfo)(nil),                                   // 318: airlock.v1.TopicInfo
+	(*SystemSettingsInfo)(nil),                          // 319: airlock.v1.SystemSettingsInfo
+	(*GitCredential)(nil),                               // 320: airlock.v1.GitCredential
+	(*Passkey)(nil),                                     // 321: airlock.v1.Passkey
+	(*AgentGitConfig)(nil),                              // 322: airlock.v1.AgentGitConfig
+	(*MCPServerInfo)(nil),                               // 323: airlock.v1.MCPServerInfo
+	(*MCPStatusInfo)(nil),                               // 324: airlock.v1.MCPStatusInfo
+	(*EnvVarInfo)(nil),                                  // 325: airlock.v1.EnvVarInfo
+	(*SetupCountsInfo)(nil),                             // 326: airlock.v1.SetupCountsInfo
+	(*JobHandlerInfo)(nil),                              // 327: airlock.v1.JobHandlerInfo
+	(*JobInfo)(nil),                                     // 328: airlock.v1.JobInfo
+	(*JobAttemptInfo)(nil),                              // 329: airlock.v1.JobAttemptInfo
+	(*ResourceConfigurationComparison)(nil),             // 330: airlock.v1.ResourceConfigurationComparison
+	(*ConnectorInfo)(nil),                               // 331: airlock.v1.ConnectorInfo
+	(*HostInfo)(nil),                                    // 332: airlock.v1.HostInfo
+	(*HostManagementJobInfo)(nil),                       // 333: airlock.v1.HostManagementJobInfo
+	(*HostManagementEventInfo)(nil),                     // 334: airlock.v1.HostManagementEventInfo
+	(*ConnectorArtifactSetInfo)(nil),                    // 335: airlock.v1.ConnectorArtifactSetInfo
+	(*ConnectorArtifactVersionInfo)(nil),                // 336: airlock.v1.ConnectorArtifactVersionInfo
+	(*ConnectorTargetGroupInfo)(nil),                    // 337: airlock.v1.ConnectorTargetGroupInfo
+	(*ConnectorOrchestrationInfo)(nil),                  // 338: airlock.v1.ConnectorOrchestrationInfo
+	(*ConnectorJobInfo)(nil),                            // 339: airlock.v1.ConnectorJobInfo
 }
 var file_airlock_v1_api_proto_depIdxs = []int32{
 	1,   // 0: airlock.v1.BrowserFileInfo.location:type_name -> airlock.v1.FileLocationInfo
-	287, // 1: airlock.v1.BrowserFileInfo.last_modified:type_name -> google.protobuf.Timestamp
+	292, // 1: airlock.v1.BrowserFileInfo.last_modified:type_name -> google.protobuf.Timestamp
 	2,   // 2: airlock.v1.FileEntryInfo.file:type_name -> airlock.v1.BrowserFileInfo
 	1,   // 3: airlock.v1.FileDirectoryInfo.location:type_name -> airlock.v1.FileLocationInfo
 	5,   // 4: airlock.v1.BrowseFilesResponse.directory:type_name -> airlock.v1.FileDirectoryInfo
 	3,   // 5: airlock.v1.BrowseFilesResponse.entries:type_name -> airlock.v1.FileEntryInfo
 	4,   // 6: airlock.v1.BrowseFilesResponse.breadcrumbs:type_name -> airlock.v1.FileBreadcrumbInfo
-	288, // 7: airlock.v1.CatalogEntryInfo.file:type_name -> airlock.v1.FileRef
+	293, // 7: airlock.v1.CatalogEntryInfo.file:type_name -> airlock.v1.FileRef
 	10,  // 8: airlock.v1.CatalogAppRootInfo.entry:type_name -> airlock.v1.CatalogEntryInfo
 	11,  // 9: airlock.v1.CatalogAppRootInfo.namespace:type_name -> airlock.v1.CatalogNamespaceInfo
 	12,  // 10: airlock.v1.CatalogAppRootsResponse.roots:type_name -> airlock.v1.CatalogAppRootInfo
@@ -19876,76 +20397,76 @@ var file_airlock_v1_api_proto_depIdxs = []int32{
 	10,  // 14: airlock.v1.CatalogListResponse.entries:type_name -> airlock.v1.CatalogEntryInfo
 	10,  // 15: airlock.v1.CatalogStatResponse.entry:type_name -> airlock.v1.CatalogEntryInfo
 	18,  // 16: airlock.v1.CatalogSearchResponse.hits:type_name -> airlock.v1.CatalogSearchHit
-	288, // 17: airlock.v1.CatalogSearchHit.file:type_name -> airlock.v1.FileRef
+	293, // 17: airlock.v1.CatalogSearchHit.file:type_name -> airlock.v1.FileRef
 	20,  // 18: airlock.v1.CatalogSharesResponse.shares:type_name -> airlock.v1.CatalogShareInfo
 	10,  // 19: airlock.v1.CatalogShareInfo.entry:type_name -> airlock.v1.CatalogEntryInfo
 	11,  // 20: airlock.v1.CatalogShareInfo.namespace:type_name -> airlock.v1.CatalogNamespaceInfo
-	288, // 21: airlock.v1.CatalogReplaceFileRequest.file:type_name -> airlock.v1.FileRef
-	288, // 22: airlock.v1.CatalogSetIndexRequest.file:type_name -> airlock.v1.FileRef
+	293, // 21: airlock.v1.CatalogReplaceFileRequest.file:type_name -> airlock.v1.FileRef
+	293, // 22: airlock.v1.CatalogSetIndexRequest.file:type_name -> airlock.v1.FileRef
 	28,  // 23: airlock.v1.CatalogGrantsResponse.grants:type_name -> airlock.v1.CatalogGrantInfo
-	288, // 24: airlock.v1.CatalogConversationAttachmentInfo.file:type_name -> airlock.v1.FileRef
+	293, // 24: airlock.v1.CatalogConversationAttachmentInfo.file:type_name -> airlock.v1.FileRef
 	30,  // 25: airlock.v1.CatalogConversationAttachmentsResponse.attachments:type_name -> airlock.v1.CatalogConversationAttachmentInfo
-	289, // 26: airlock.v1.RegisterResponse.user:type_name -> airlock.v1.User
-	290, // 27: airlock.v1.RegisterResponse.tenant:type_name -> airlock.v1.Tenant
-	289, // 28: airlock.v1.LoginResponse.user:type_name -> airlock.v1.User
-	289, // 29: airlock.v1.DeviceLoginPollResponse.user:type_name -> airlock.v1.User
-	287, // 30: airlock.v1.DeviceLoginInspectResponse.expires_at:type_name -> google.protobuf.Timestamp
-	289, // 31: airlock.v1.CreateUserResponse.user:type_name -> airlock.v1.User
-	291, // 32: airlock.v1.ListUserSessionsResponse.sessions:type_name -> airlock.v1.UserSession
-	289, // 33: airlock.v1.ListUsersResponse.users:type_name -> airlock.v1.User
-	289, // 34: airlock.v1.MeResponse.user:type_name -> airlock.v1.User
-	292, // 35: airlock.v1.ListSelectableUsersResponse.users:type_name -> airlock.v1.UserSummary
-	293, // 36: airlock.v1.CreateProviderResponse.provider:type_name -> airlock.v1.Provider
-	293, // 37: airlock.v1.ListProvidersResponse.providers:type_name -> airlock.v1.Provider
-	293, // 38: airlock.v1.UpdateProviderResponse.provider:type_name -> airlock.v1.Provider
-	294, // 39: airlock.v1.ListProviderModelsResponse.models:type_name -> airlock.v1.ProviderModel
-	294, // 40: airlock.v1.ReplaceProviderModelsRequest.models:type_name -> airlock.v1.ProviderModel
-	294, // 41: airlock.v1.ReplaceProviderModelsResponse.models:type_name -> airlock.v1.ProviderModel
-	295, // 42: airlock.v1.DiscoverProviderModelsResponse.candidates:type_name -> airlock.v1.ProviderModelCandidate
-	296, // 43: airlock.v1.ListCatalogProvidersResponse.providers:type_name -> airlock.v1.ProviderInfo
-	297, // 44: airlock.v1.ListCatalogModelsResponse.models:type_name -> airlock.v1.ModelInfo
+	294, // 26: airlock.v1.RegisterResponse.user:type_name -> airlock.v1.User
+	295, // 27: airlock.v1.RegisterResponse.tenant:type_name -> airlock.v1.Tenant
+	294, // 28: airlock.v1.LoginResponse.user:type_name -> airlock.v1.User
+	294, // 29: airlock.v1.DeviceLoginPollResponse.user:type_name -> airlock.v1.User
+	292, // 30: airlock.v1.DeviceLoginInspectResponse.expires_at:type_name -> google.protobuf.Timestamp
+	294, // 31: airlock.v1.CreateUserResponse.user:type_name -> airlock.v1.User
+	296, // 32: airlock.v1.ListUserSessionsResponse.sessions:type_name -> airlock.v1.UserSession
+	294, // 33: airlock.v1.ListUsersResponse.users:type_name -> airlock.v1.User
+	294, // 34: airlock.v1.MeResponse.user:type_name -> airlock.v1.User
+	297, // 35: airlock.v1.ListSelectableUsersResponse.users:type_name -> airlock.v1.UserSummary
+	298, // 36: airlock.v1.CreateProviderResponse.provider:type_name -> airlock.v1.Provider
+	298, // 37: airlock.v1.ListProvidersResponse.providers:type_name -> airlock.v1.Provider
+	298, // 38: airlock.v1.UpdateProviderResponse.provider:type_name -> airlock.v1.Provider
+	299, // 39: airlock.v1.ListProviderModelsResponse.models:type_name -> airlock.v1.ProviderModel
+	299, // 40: airlock.v1.ReplaceProviderModelsRequest.models:type_name -> airlock.v1.ProviderModel
+	299, // 41: airlock.v1.ReplaceProviderModelsResponse.models:type_name -> airlock.v1.ProviderModel
+	300, // 42: airlock.v1.DiscoverProviderModelsResponse.candidates:type_name -> airlock.v1.ProviderModelCandidate
+	301, // 43: airlock.v1.ListCatalogProvidersResponse.providers:type_name -> airlock.v1.ProviderInfo
+	302, // 44: airlock.v1.ListCatalogModelsResponse.models:type_name -> airlock.v1.ModelInfo
 	0,   // 45: airlock.v1.CreateAgentRequest.slug_intent:type_name -> airlock.v1.AppSlugIntent
-	298, // 46: airlock.v1.CreateAgentResponse.agent:type_name -> airlock.v1.AgentInfo
-	298, // 47: airlock.v1.ListAgentsResponse.agents:type_name -> airlock.v1.AgentInfo
+	303, // 46: airlock.v1.CreateAgentResponse.agent:type_name -> airlock.v1.AgentInfo
+	303, // 47: airlock.v1.ListAgentsResponse.agents:type_name -> airlock.v1.AgentInfo
 	73,  // 48: airlock.v1.ListAgentsResponse.preview_links:type_name -> airlock.v1.WorkspacePreviewLink
-	298, // 49: airlock.v1.GetAgentDetailResponse.agent:type_name -> airlock.v1.AgentInfo
-	299, // 50: airlock.v1.GetAgentDetailResponse.connections:type_name -> airlock.v1.ConnectionInfo
-	300, // 51: airlock.v1.GetAgentDetailResponse.webhooks:type_name -> airlock.v1.WebhookInfo
-	301, // 52: airlock.v1.GetAgentDetailResponse.schedules:type_name -> airlock.v1.ScheduleInfo
-	302, // 53: airlock.v1.GetAgentDetailResponse.routes:type_name -> airlock.v1.RouteInfo
-	298, // 54: airlock.v1.UpdateAgentResponse.agent:type_name -> airlock.v1.AgentInfo
-	298, // 55: airlock.v1.CloneAgentResponse.agent:type_name -> airlock.v1.AgentInfo
-	298, // 56: airlock.v1.TransferAgentOwnershipResponse.agent:type_name -> airlock.v1.AgentInfo
+	303, // 49: airlock.v1.GetAgentDetailResponse.agent:type_name -> airlock.v1.AgentInfo
+	304, // 50: airlock.v1.GetAgentDetailResponse.connections:type_name -> airlock.v1.ConnectionInfo
+	305, // 51: airlock.v1.GetAgentDetailResponse.webhooks:type_name -> airlock.v1.WebhookInfo
+	306, // 52: airlock.v1.GetAgentDetailResponse.schedules:type_name -> airlock.v1.ScheduleInfo
+	307, // 53: airlock.v1.GetAgentDetailResponse.routes:type_name -> airlock.v1.RouteInfo
+	303, // 54: airlock.v1.UpdateAgentResponse.agent:type_name -> airlock.v1.AgentInfo
+	303, // 55: airlock.v1.CloneAgentResponse.agent:type_name -> airlock.v1.AgentInfo
+	303, // 56: airlock.v1.TransferAgentOwnershipResponse.agent:type_name -> airlock.v1.AgentInfo
 	83,  // 57: airlock.v1.AgentModelConfig.slots:type_name -> airlock.v1.ModelSlotInfo
-	278, // 58: airlock.v1.AgentModelConfig.system_defaults:type_name -> airlock.v1.AgentModelConfig.SystemDefaultsEntry
+	283, // 58: airlock.v1.AgentModelConfig.system_defaults:type_name -> airlock.v1.AgentModelConfig.SystemDefaultsEntry
 	84,  // 59: airlock.v1.GetAgentModelConfigResponse.config:type_name -> airlock.v1.AgentModelConfig
 	84,  // 60: airlock.v1.UpdateAgentModelConfigRequest.config:type_name -> airlock.v1.AgentModelConfig
 	84,  // 61: airlock.v1.UpdateAgentModelConfigResponse.config:type_name -> airlock.v1.AgentModelConfig
-	303, // 62: airlock.v1.ListAgentBuildsResponse.builds:type_name -> airlock.v1.AgentBuildInfo
-	303, // 63: airlock.v1.GetAgentBuildResponse.build:type_name -> airlock.v1.AgentBuildInfo
-	304, // 64: airlock.v1.ListRunsResponse.runs:type_name -> airlock.v1.RunInfo
-	304, // 65: airlock.v1.GetRunResponse.run:type_name -> airlock.v1.RunInfo
-	305, // 66: airlock.v1.GetRunResponse.messages:type_name -> airlock.v1.AgentMessageInfo
-	306, // 67: airlock.v1.CreateConversationResponse.conversation:type_name -> airlock.v1.ConversationInfo
-	306, // 68: airlock.v1.ListConversationsResponse.conversations:type_name -> airlock.v1.ConversationInfo
-	287, // 69: airlock.v1.ConversationFeedItem.updated_at:type_name -> google.protobuf.Timestamp
+	308, // 62: airlock.v1.ListAgentBuildsResponse.builds:type_name -> airlock.v1.AgentBuildInfo
+	308, // 63: airlock.v1.GetAgentBuildResponse.build:type_name -> airlock.v1.AgentBuildInfo
+	309, // 64: airlock.v1.ListRunsResponse.runs:type_name -> airlock.v1.RunInfo
+	309, // 65: airlock.v1.GetRunResponse.run:type_name -> airlock.v1.RunInfo
+	310, // 66: airlock.v1.GetRunResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	311, // 67: airlock.v1.CreateConversationResponse.conversation:type_name -> airlock.v1.ConversationInfo
+	311, // 68: airlock.v1.ListConversationsResponse.conversations:type_name -> airlock.v1.ConversationInfo
+	292, // 69: airlock.v1.ConversationFeedItem.updated_at:type_name -> google.protobuf.Timestamp
 	96,  // 70: airlock.v1.ListConversationFeedResponse.items:type_name -> airlock.v1.ConversationFeedItem
-	306, // 71: airlock.v1.GetConversationResponse.conversation:type_name -> airlock.v1.ConversationInfo
-	305, // 72: airlock.v1.GetConversationResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	311, // 71: airlock.v1.GetConversationResponse.conversation:type_name -> airlock.v1.ConversationInfo
+	310, // 72: airlock.v1.GetConversationResponse.messages:type_name -> airlock.v1.AgentMessageInfo
 	100, // 73: airlock.v1.GetConversationResponse.pending_confirmation:type_name -> airlock.v1.PendingConfirmation
-	305, // 74: airlock.v1.PaginatedMessagesResponse.messages:type_name -> airlock.v1.AgentMessageInfo
-	287, // 75: airlock.v1.PendingConfirmation.created_at:type_name -> google.protobuf.Timestamp
+	310, // 74: airlock.v1.PaginatedMessagesResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	292, // 75: airlock.v1.PendingConfirmation.created_at:type_name -> google.protobuf.Timestamp
 	100, // 76: airlock.v1.LinkedDeveloperPermission.confirmation:type_name -> airlock.v1.PendingConfirmation
-	287, // 77: airlock.v1.LinkedDeveloperPermission.valid_until:type_name -> google.protobuf.Timestamp
+	292, // 77: airlock.v1.LinkedDeveloperPermission.valid_until:type_name -> google.protobuf.Timestamp
 	112, // 78: airlock.v1.LinkedDeveloperPermission.question:type_name -> airlock.v1.PendingQuestion
 	103, // 79: airlock.v1.ListDeveloperPermissionsResponse.permissions:type_name -> airlock.v1.LinkedDeveloperPermission
-	287, // 80: airlock.v1.ListDeveloperPermissionsResponse.observed_at:type_name -> google.protobuf.Timestamp
+	292, // 80: airlock.v1.ListDeveloperPermissionsResponse.observed_at:type_name -> google.protobuf.Timestamp
 	113, // 81: airlock.v1.ResolveLinkedDeveloperPermissionRequest.answers:type_name -> airlock.v1.QuestionAnswer
 	100, // 82: airlock.v1.DeveloperPermissionDecision.confirmation:type_name -> airlock.v1.PendingConfirmation
 	100, // 83: airlock.v1.DeveloperSessionInfo.pending_confirmation:type_name -> airlock.v1.PendingConfirmation
-	287, // 84: airlock.v1.DeveloperSessionInfo.created_at:type_name -> google.protobuf.Timestamp
-	287, // 85: airlock.v1.DeveloperSessionInfo.updated_at:type_name -> google.protobuf.Timestamp
-	287, // 86: airlock.v1.DeveloperSessionInfo.closed_at:type_name -> google.protobuf.Timestamp
+	292, // 84: airlock.v1.DeveloperSessionInfo.created_at:type_name -> google.protobuf.Timestamp
+	292, // 85: airlock.v1.DeveloperSessionInfo.updated_at:type_name -> google.protobuf.Timestamp
+	292, // 86: airlock.v1.DeveloperSessionInfo.closed_at:type_name -> google.protobuf.Timestamp
 	114, // 87: airlock.v1.DeveloperSessionInfo.preview:type_name -> airlock.v1.DeveloperPreviewInfo
 	112, // 88: airlock.v1.DeveloperSessionInfo.pending_question:type_name -> airlock.v1.PendingQuestion
 	112, // 89: airlock.v1.DeveloperSessionInfo.answered_questions:type_name -> airlock.v1.PendingQuestion
@@ -19956,122 +20477,130 @@ var file_airlock_v1_api_proto_depIdxs = []int32{
 	111, // 94: airlock.v1.PendingQuestion.questions:type_name -> airlock.v1.QuestionInfo
 	113, // 95: airlock.v1.PendingQuestion.answers:type_name -> airlock.v1.QuestionAnswer
 	107, // 96: airlock.v1.LaunchDeveloperPreviewResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
-	288, // 97: airlock.v1.CreateDeveloperSessionRequest.files:type_name -> airlock.v1.FileRef
+	293, // 97: airlock.v1.CreateDeveloperSessionRequest.files:type_name -> airlock.v1.FileRef
 	107, // 98: airlock.v1.CreateDeveloperSessionResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
 	107, // 99: airlock.v1.GetDeveloperSessionResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
-	305, // 100: airlock.v1.GetDeveloperSessionResponse.messages:type_name -> airlock.v1.AgentMessageInfo
-	288, // 101: airlock.v1.SendDeveloperSessionMessageRequest.files:type_name -> airlock.v1.FileRef
+	310, // 100: airlock.v1.GetDeveloperSessionResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	293, // 101: airlock.v1.SendDeveloperSessionMessageRequest.files:type_name -> airlock.v1.FileRef
 	107, // 102: airlock.v1.SendDeveloperSessionMessageResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
-	305, // 103: airlock.v1.SendDeveloperSessionMessageResponse.message:type_name -> airlock.v1.AgentMessageInfo
-	288, // 104: airlock.v1.DeveloperAttachmentInfo.file:type_name -> airlock.v1.FileRef
+	310, // 103: airlock.v1.SendDeveloperSessionMessageResponse.message:type_name -> airlock.v1.AgentMessageInfo
+	293, // 104: airlock.v1.DeveloperAttachmentInfo.file:type_name -> airlock.v1.FileRef
 	123, // 105: airlock.v1.ListDeveloperAttachmentsResponse.attachments:type_name -> airlock.v1.DeveloperAttachmentInfo
 	113, // 106: airlock.v1.AnswerDeveloperSessionQuestionRequest.answers:type_name -> airlock.v1.QuestionAnswer
 	107, // 107: airlock.v1.AnswerDeveloperSessionQuestionResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
 	107, // 108: airlock.v1.ResolveDeveloperSessionConfirmationResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
 	107, // 109: airlock.v1.CloseDeveloperSessionResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
-	287, // 110: airlock.v1.DeveloperResourceRequestInfo.created_at:type_name -> google.protobuf.Timestamp
-	287, // 111: airlock.v1.DeveloperResourceRequestInfo.updated_at:type_name -> google.protobuf.Timestamp
+	292, // 110: airlock.v1.DeveloperResourceRequestInfo.created_at:type_name -> google.protobuf.Timestamp
+	292, // 111: airlock.v1.DeveloperResourceRequestInfo.updated_at:type_name -> google.protobuf.Timestamp
 	130, // 112: airlock.v1.CreateDeveloperResourceRequestResponse.request:type_name -> airlock.v1.DeveloperResourceRequestInfo
 	130, // 113: airlock.v1.ListDeveloperResourceRequestsResponse.requests:type_name -> airlock.v1.DeveloperResourceRequestInfo
 	130, // 114: airlock.v1.BindDeveloperResourceRequestResponse.request:type_name -> airlock.v1.DeveloperResourceRequestInfo
-	279, // 115: airlock.v1.CallDeveloperResourceRequest.headers:type_name -> airlock.v1.CallDeveloperResourceRequest.HeadersEntry
-	280, // 116: airlock.v1.CallDeveloperResourceResponse.headers:type_name -> airlock.v1.CallDeveloperResourceResponse.HeadersEntry
-	300, // 117: airlock.v1.ListWebhooksResponse.webhooks:type_name -> airlock.v1.WebhookInfo
-	301, // 118: airlock.v1.ListSchedulesResponse.schedules:type_name -> airlock.v1.ScheduleInfo
-	307, // 119: airlock.v1.ListToolsResponse.tools:type_name -> airlock.v1.ToolInfo
-	287, // 120: airlock.v1.AgentMemberInfo.created_at:type_name -> google.protobuf.Timestamp
+	284, // 115: airlock.v1.CallDeveloperResourceRequest.headers:type_name -> airlock.v1.CallDeveloperResourceRequest.HeadersEntry
+	285, // 116: airlock.v1.CallDeveloperResourceResponse.headers:type_name -> airlock.v1.CallDeveloperResourceResponse.HeadersEntry
+	305, // 117: airlock.v1.ListWebhooksResponse.webhooks:type_name -> airlock.v1.WebhookInfo
+	306, // 118: airlock.v1.ListSchedulesResponse.schedules:type_name -> airlock.v1.ScheduleInfo
+	312, // 119: airlock.v1.ListToolsResponse.tools:type_name -> airlock.v1.ToolInfo
+	292, // 120: airlock.v1.AgentMemberInfo.created_at:type_name -> google.protobuf.Timestamp
 	142, // 121: airlock.v1.ListAgentMembersResponse.members:type_name -> airlock.v1.AgentMemberInfo
-	299, // 122: airlock.v1.ListConnectionsResponse.connections:type_name -> airlock.v1.ConnectionInfo
-	287, // 123: airlock.v1.CredentialStatusResponse.token_expires_at:type_name -> google.protobuf.Timestamp
-	308, // 124: airlock.v1.BridgeMiniApp.browser_capabilities:type_name -> airlock.v1.BrowserCapabilities
+	304, // 122: airlock.v1.ListConnectionsResponse.connections:type_name -> airlock.v1.ConnectionInfo
+	292, // 123: airlock.v1.CredentialStatusResponse.token_expires_at:type_name -> google.protobuf.Timestamp
+	313, // 124: airlock.v1.BridgeMiniApp.browser_capabilities:type_name -> airlock.v1.BrowserCapabilities
 	158, // 125: airlock.v1.BridgeMiniAppsResponse.apps:type_name -> airlock.v1.BridgeMiniApp
-	309, // 126: airlock.v1.ListBridgesResponse.bridges:type_name -> airlock.v1.BridgeInfo
+	314, // 126: airlock.v1.ListBridgesResponse.bridges:type_name -> airlock.v1.BridgeInfo
 	156, // 127: airlock.v1.ListBridgesResponse.platforms:type_name -> airlock.v1.BridgePlatform
-	310, // 128: airlock.v1.ListCapabilitiesResponse.providers:type_name -> airlock.v1.ProviderCapabilityInfo
-	311, // 129: airlock.v1.ListPlatformIdentitiesResponse.identities:type_name -> airlock.v1.PlatformIdentityInfo
-	312, // 130: airlock.v1.ListFilesResponse.files:type_name -> airlock.v1.FileInfo
-	313, // 131: airlock.v1.ListTopicsResponse.topics:type_name -> airlock.v1.TopicInfo
-	314, // 132: airlock.v1.GetSystemSettingsResponse.settings:type_name -> airlock.v1.SystemSettingsInfo
-	314, // 133: airlock.v1.UpdateSystemSettingsRequest.settings:type_name -> airlock.v1.SystemSettingsInfo
-	314, // 134: airlock.v1.UpdateSystemSettingsResponse.settings:type_name -> airlock.v1.SystemSettingsInfo
-	315, // 135: airlock.v1.ListGitCredentialsResponse.credentials:type_name -> airlock.v1.GitCredential
-	316, // 136: airlock.v1.ListPasskeysResponse.passkeys:type_name -> airlock.v1.Passkey
-	316, // 137: airlock.v1.RegisterPasskeyResponse.passkey:type_name -> airlock.v1.Passkey
-	317, // 138: airlock.v1.ConnectAgentGitResponse.config:type_name -> airlock.v1.AgentGitConfig
-	317, // 139: airlock.v1.GetAgentGitConfigResponse.config:type_name -> airlock.v1.AgentGitConfig
-	318, // 140: airlock.v1.ListMCPServersResponse.mcp_servers:type_name -> airlock.v1.MCPServerInfo
-	319, // 141: airlock.v1.MCPCredentialStatusResponse.status:type_name -> airlock.v1.MCPStatusInfo
-	287, // 142: airlock.v1.MCPMemberCredentialInfo.created_at:type_name -> google.protobuf.Timestamp
-	287, // 143: airlock.v1.MCPMemberCredentialInfo.last_used_at:type_name -> google.protobuf.Timestamp
-	287, // 144: airlock.v1.MCPMemberCredentialInfo.revoked_at:type_name -> google.protobuf.Timestamp
-	181, // 145: airlock.v1.ListMCPMemberCredentialsResponse.credentials:type_name -> airlock.v1.MCPMemberCredentialInfo
-	181, // 146: airlock.v1.MCPMemberCredentialResponse.credential:type_name -> airlock.v1.MCPMemberCredentialInfo
-	287, // 147: airlock.v1.MCPCredentialModeAuditEntry.occurred_at:type_name -> google.protobuf.Timestamp
-	187, // 148: airlock.v1.ListMCPCredentialModeAuditResponse.entries:type_name -> airlock.v1.MCPCredentialModeAuditEntry
-	320, // 149: airlock.v1.ListEnvVarsResponse.env_vars:type_name -> airlock.v1.EnvVarInfo
-	321, // 150: airlock.v1.ConnectionSetupStatusResponse.counts:type_name -> airlock.v1.SetupCountsInfo
-	322, // 151: airlock.v1.ListJobHandlersResponse.handlers:type_name -> airlock.v1.JobHandlerInfo
-	323, // 152: airlock.v1.ListJobsResponse.jobs:type_name -> airlock.v1.JobInfo
-	323, // 153: airlock.v1.GetJobResponse.job:type_name -> airlock.v1.JobInfo
-	324, // 154: airlock.v1.GetJobResponse.attempts:type_name -> airlock.v1.JobAttemptInfo
-	323, // 155: airlock.v1.RetryJobResponse.job:type_name -> airlock.v1.JobInfo
-	200, // 156: airlock.v1.ListModelGrantsResponse.grants:type_name -> airlock.v1.ModelGrantInfo
-	203, // 157: airlock.v1.ListAllowedModelsResponse.models:type_name -> airlock.v1.AllowedModel
-	287, // 158: airlock.v1.OwnedResourceInfo.created_at:type_name -> google.protobuf.Timestamp
-	287, // 159: airlock.v1.OwnedResourceInfo.last_used_at:type_name -> google.protobuf.Timestamp
-	206, // 160: airlock.v1.OwnedResourceInfo.connector_status:type_name -> airlock.v1.ConnectorResourceStatusInfo
-	287, // 161: airlock.v1.ConnectorResourceStatusInfo.last_heartbeat_at:type_name -> google.protobuf.Timestamp
-	205, // 162: airlock.v1.ListOwnedResourcesResponse.resources:type_name -> airlock.v1.OwnedResourceInfo
-	281, // 163: airlock.v1.CreateConnectionResourceRequest.auth_params:type_name -> airlock.v1.CreateConnectionResourceRequest.AuthParamsEntry
-	282, // 164: airlock.v1.ConnectionResourceConfiguration.auth_params:type_name -> airlock.v1.ConnectionResourceConfiguration.AuthParamsEntry
-	283, // 165: airlock.v1.ConfigureConnectionOAuthRequest.auth_params:type_name -> airlock.v1.ConfigureConnectionOAuthRequest.AuthParamsEntry
-	216, // 166: airlock.v1.ListResourceConsumersResponse.consumers:type_name -> airlock.v1.ResourceConsumerInfo
-	287, // 167: airlock.v1.ResourceGrantInfo.created_at:type_name -> google.protobuf.Timestamp
-	218, // 168: airlock.v1.ListResourceGrantsResponse.grants:type_name -> airlock.v1.ResourceGrantInfo
-	222, // 169: airlock.v1.GetUsageResponse.summary:type_name -> airlock.v1.UsageSummary
-	223, // 170: airlock.v1.GetUsageResponse.by_agent:type_name -> airlock.v1.UsageByAgent
-	225, // 171: airlock.v1.GetUsageResponse.by_model:type_name -> airlock.v1.UsageByModel
-	224, // 172: airlock.v1.GetUsageResponse.by_user:type_name -> airlock.v1.UsageByUser
-	227, // 173: airlock.v1.NeedInfo.connector_required_commands:type_name -> airlock.v1.ConnectorNeedCommandInfo
-	228, // 174: airlock.v1.NeedInfo.connector_required_directories:type_name -> airlock.v1.ConnectorNeedDirectoryInfo
-	229, // 175: airlock.v1.ListNeedsResponse.needs:type_name -> airlock.v1.NeedInfo
-	231, // 176: airlock.v1.ListIntegrationsResponse.integrations:type_name -> airlock.v1.IntegrationInfo
-	284, // 177: airlock.v1.InvokeConnectionRequest.headers:type_name -> airlock.v1.InvokeConnectionRequest.HeadersEntry
-	233, // 178: airlock.v1.InvokeConnectionResponse.headers:type_name -> airlock.v1.IntegrationHTTPHeader
-	236, // 179: airlock.v1.ListIntegrationMCPToolsResponse.tools:type_name -> airlock.v1.IntegrationMCPTool
-	239, // 180: airlock.v1.InvokeMCPToolResponse.content:type_name -> airlock.v1.IntegrationMCPContent
-	325, // 181: airlock.v1.CandidateInfo.compatibility:type_name -> airlock.v1.ResourceConfigurationComparison
-	241, // 182: airlock.v1.ListCandidatesResponse.candidates:type_name -> airlock.v1.CandidateInfo
-	326, // 183: airlock.v1.ListConnectorsResponse.connectors:type_name -> airlock.v1.ConnectorInfo
-	326, // 184: airlock.v1.GetConnectorResponse.connector:type_name -> airlock.v1.ConnectorInfo
-	250, // 185: airlock.v1.GetConnectorResponse.grants:type_name -> airlock.v1.ConnectorResourceGrantInfo
-	216, // 186: airlock.v1.GetConnectorResponse.consumers:type_name -> airlock.v1.ResourceConsumerInfo
-	285, // 187: airlock.v1.SetConnectorLabelsRequest.labels:type_name -> airlock.v1.SetConnectorLabelsRequest.LabelsEntry
-	327, // 188: airlock.v1.ListHostsResponse.hosts:type_name -> airlock.v1.HostInfo
-	327, // 189: airlock.v1.GetHostResponse.host:type_name -> airlock.v1.HostInfo
-	326, // 190: airlock.v1.GetHostResponse.connectors:type_name -> airlock.v1.ConnectorInfo
-	328, // 191: airlock.v1.GetHostResponse.management_jobs:type_name -> airlock.v1.HostManagementJobInfo
-	287, // 192: airlock.v1.HostEnrollmentInfo.expires_at:type_name -> google.protobuf.Timestamp
-	286, // 193: airlock.v1.RequestHostShellRequest.environment:type_name -> airlock.v1.RequestHostShellRequest.EnvironmentEntry
-	328, // 194: airlock.v1.HostManagementJobResponse.job:type_name -> airlock.v1.HostManagementJobInfo
-	328, // 195: airlock.v1.GetHostManagementJobResponse.job:type_name -> airlock.v1.HostManagementJobInfo
-	329, // 196: airlock.v1.GetHostManagementJobResponse.events:type_name -> airlock.v1.HostManagementEventInfo
-	330, // 197: airlock.v1.ListConnectorArtifactsResponse.artifact_sets:type_name -> airlock.v1.ConnectorArtifactSetInfo
-	331, // 198: airlock.v1.ListConnectorArtifactsResponse.versions:type_name -> airlock.v1.ConnectorArtifactVersionInfo
-	287, // 199: airlock.v1.DownloadConnectorArtifactResponse.expires_at:type_name -> google.protobuf.Timestamp
-	332, // 200: airlock.v1.ListConnectorTargetGroupsResponse.groups:type_name -> airlock.v1.ConnectorTargetGroupInfo
-	332, // 201: airlock.v1.ConnectorTargetGroupCandidateInfo.group:type_name -> airlock.v1.ConnectorTargetGroupInfo
-	270, // 202: airlock.v1.ListConnectorTargetGroupCandidatesResponse.candidates:type_name -> airlock.v1.ConnectorTargetGroupCandidateInfo
-	287, // 203: airlock.v1.CreateConnectorOrchestrationRequest.deadline_at:type_name -> google.protobuf.Timestamp
-	333, // 204: airlock.v1.ConnectorOrchestrationResponse.orchestration:type_name -> airlock.v1.ConnectorOrchestrationInfo
-	334, // 205: airlock.v1.ConnectorOrchestrationResponse.jobs:type_name -> airlock.v1.ConnectorJobInfo
-	3,   // 206: airlock.v1.FileSidebarResponse.entries:type_name -> airlock.v1.FileEntryInfo
-	85,  // 207: airlock.v1.AgentModelConfig.SystemDefaultsEntry.value:type_name -> airlock.v1.ModelRef
-	208, // [208:208] is the sub-list for method output_type
-	208, // [208:208] is the sub-list for method input_type
-	208, // [208:208] is the sub-list for extension type_name
-	208, // [208:208] is the sub-list for extension extendee
-	0,   // [0:208] is the sub-list for field type_name
+	315, // 128: airlock.v1.ListCapabilitiesResponse.providers:type_name -> airlock.v1.ProviderCapabilityInfo
+	316, // 129: airlock.v1.ListPlatformIdentitiesResponse.identities:type_name -> airlock.v1.PlatformIdentityInfo
+	317, // 130: airlock.v1.ListFilesResponse.files:type_name -> airlock.v1.FileInfo
+	318, // 131: airlock.v1.ListTopicsResponse.topics:type_name -> airlock.v1.TopicInfo
+	319, // 132: airlock.v1.GetSystemSettingsResponse.settings:type_name -> airlock.v1.SystemSettingsInfo
+	319, // 133: airlock.v1.UpdateSystemSettingsRequest.settings:type_name -> airlock.v1.SystemSettingsInfo
+	319, // 134: airlock.v1.UpdateSystemSettingsResponse.settings:type_name -> airlock.v1.SystemSettingsInfo
+	197, // 135: airlock.v1.ErrorResponse.queue:type_name -> airlock.v1.JobQueueOccupancy
+	320, // 136: airlock.v1.ListGitCredentialsResponse.credentials:type_name -> airlock.v1.GitCredential
+	321, // 137: airlock.v1.ListPasskeysResponse.passkeys:type_name -> airlock.v1.Passkey
+	321, // 138: airlock.v1.RegisterPasskeyResponse.passkey:type_name -> airlock.v1.Passkey
+	322, // 139: airlock.v1.ConnectAgentGitResponse.config:type_name -> airlock.v1.AgentGitConfig
+	322, // 140: airlock.v1.GetAgentGitConfigResponse.config:type_name -> airlock.v1.AgentGitConfig
+	323, // 141: airlock.v1.ListMCPServersResponse.mcp_servers:type_name -> airlock.v1.MCPServerInfo
+	324, // 142: airlock.v1.MCPCredentialStatusResponse.status:type_name -> airlock.v1.MCPStatusInfo
+	292, // 143: airlock.v1.MCPMemberCredentialInfo.created_at:type_name -> google.protobuf.Timestamp
+	292, // 144: airlock.v1.MCPMemberCredentialInfo.last_used_at:type_name -> google.protobuf.Timestamp
+	292, // 145: airlock.v1.MCPMemberCredentialInfo.revoked_at:type_name -> google.protobuf.Timestamp
+	181, // 146: airlock.v1.ListMCPMemberCredentialsResponse.credentials:type_name -> airlock.v1.MCPMemberCredentialInfo
+	181, // 147: airlock.v1.MCPMemberCredentialResponse.credential:type_name -> airlock.v1.MCPMemberCredentialInfo
+	292, // 148: airlock.v1.MCPCredentialModeAuditEntry.occurred_at:type_name -> google.protobuf.Timestamp
+	187, // 149: airlock.v1.ListMCPCredentialModeAuditResponse.entries:type_name -> airlock.v1.MCPCredentialModeAuditEntry
+	325, // 150: airlock.v1.ListEnvVarsResponse.env_vars:type_name -> airlock.v1.EnvVarInfo
+	326, // 151: airlock.v1.ConnectionSetupStatusResponse.counts:type_name -> airlock.v1.SetupCountsInfo
+	327, // 152: airlock.v1.ListJobHandlersResponse.handlers:type_name -> airlock.v1.JobHandlerInfo
+	328, // 153: airlock.v1.ListJobsResponse.jobs:type_name -> airlock.v1.JobInfo
+	197, // 154: airlock.v1.ListJobsResponse.queue:type_name -> airlock.v1.JobQueueOccupancy
+	328, // 155: airlock.v1.GetJobResponse.job:type_name -> airlock.v1.JobInfo
+	329, // 156: airlock.v1.GetJobResponse.attempts:type_name -> airlock.v1.JobAttemptInfo
+	328, // 157: airlock.v1.RetryJobResponse.job:type_name -> airlock.v1.JobInfo
+	201, // 158: airlock.v1.ListModelGrantsResponse.grants:type_name -> airlock.v1.ModelGrantInfo
+	204, // 159: airlock.v1.ListAllowedModelsResponse.models:type_name -> airlock.v1.AllowedModel
+	292, // 160: airlock.v1.OwnedResourceInfo.created_at:type_name -> google.protobuf.Timestamp
+	292, // 161: airlock.v1.OwnedResourceInfo.last_used_at:type_name -> google.protobuf.Timestamp
+	207, // 162: airlock.v1.OwnedResourceInfo.connector_status:type_name -> airlock.v1.ConnectorResourceStatusInfo
+	292, // 163: airlock.v1.ConnectorResourceStatusInfo.last_heartbeat_at:type_name -> google.protobuf.Timestamp
+	206, // 164: airlock.v1.ListOwnedResourcesResponse.resources:type_name -> airlock.v1.OwnedResourceInfo
+	286, // 165: airlock.v1.CreateConnectionResourceRequest.auth_params:type_name -> airlock.v1.CreateConnectionResourceRequest.AuthParamsEntry
+	287, // 166: airlock.v1.ConnectionResourceConfiguration.auth_params:type_name -> airlock.v1.ConnectionResourceConfiguration.AuthParamsEntry
+	288, // 167: airlock.v1.ConfigureConnectionOAuthRequest.auth_params:type_name -> airlock.v1.ConfigureConnectionOAuthRequest.AuthParamsEntry
+	217, // 168: airlock.v1.ListResourceConsumersResponse.consumers:type_name -> airlock.v1.ResourceConsumerInfo
+	292, // 169: airlock.v1.ResourceGrantInfo.created_at:type_name -> google.protobuf.Timestamp
+	219, // 170: airlock.v1.ListResourceGrantsResponse.grants:type_name -> airlock.v1.ResourceGrantInfo
+	223, // 171: airlock.v1.GetUsageResponse.summary:type_name -> airlock.v1.UsageSummary
+	224, // 172: airlock.v1.GetUsageResponse.by_agent:type_name -> airlock.v1.UsageByAgent
+	226, // 173: airlock.v1.GetUsageResponse.by_model:type_name -> airlock.v1.UsageByModel
+	225, // 174: airlock.v1.GetUsageResponse.by_user:type_name -> airlock.v1.UsageByUser
+	228, // 175: airlock.v1.NeedInfo.connector_required_commands:type_name -> airlock.v1.ConnectorNeedCommandInfo
+	229, // 176: airlock.v1.NeedInfo.connector_required_directories:type_name -> airlock.v1.ConnectorNeedDirectoryInfo
+	230, // 177: airlock.v1.ListNeedsResponse.needs:type_name -> airlock.v1.NeedInfo
+	232, // 178: airlock.v1.ListIntegrationsResponse.integrations:type_name -> airlock.v1.IntegrationInfo
+	289, // 179: airlock.v1.InvokeConnectionRequest.headers:type_name -> airlock.v1.InvokeConnectionRequest.HeadersEntry
+	234, // 180: airlock.v1.InvokeConnectionResponse.headers:type_name -> airlock.v1.IntegrationHTTPHeader
+	237, // 181: airlock.v1.ListIntegrationMCPToolsResponse.tools:type_name -> airlock.v1.IntegrationMCPTool
+	240, // 182: airlock.v1.InvokeMCPToolResponse.content:type_name -> airlock.v1.IntegrationMCPContent
+	330, // 183: airlock.v1.CandidateInfo.compatibility:type_name -> airlock.v1.ResourceConfigurationComparison
+	312, // 184: airlock.v1.CandidateInfo.native_tools:type_name -> airlock.v1.ToolInfo
+	242, // 185: airlock.v1.ListCandidatesResponse.candidates:type_name -> airlock.v1.CandidateInfo
+	331, // 186: airlock.v1.ListConnectorsResponse.connectors:type_name -> airlock.v1.ConnectorInfo
+	331, // 187: airlock.v1.GetConnectorResponse.connector:type_name -> airlock.v1.ConnectorInfo
+	251, // 188: airlock.v1.GetConnectorResponse.grants:type_name -> airlock.v1.ConnectorResourceGrantInfo
+	217, // 189: airlock.v1.GetConnectorResponse.consumers:type_name -> airlock.v1.ResourceConsumerInfo
+	290, // 190: airlock.v1.SetConnectorLabelsRequest.labels:type_name -> airlock.v1.SetConnectorLabelsRequest.LabelsEntry
+	332, // 191: airlock.v1.ListHostsResponse.hosts:type_name -> airlock.v1.HostInfo
+	332, // 192: airlock.v1.GetHostResponse.host:type_name -> airlock.v1.HostInfo
+	331, // 193: airlock.v1.GetHostResponse.connectors:type_name -> airlock.v1.ConnectorInfo
+	333, // 194: airlock.v1.GetHostResponse.management_jobs:type_name -> airlock.v1.HostManagementJobInfo
+	292, // 195: airlock.v1.HostEnrollmentInfo.expires_at:type_name -> google.protobuf.Timestamp
+	291, // 196: airlock.v1.RequestHostShellRequest.environment:type_name -> airlock.v1.RequestHostShellRequest.EnvironmentEntry
+	333, // 197: airlock.v1.HostManagementJobResponse.job:type_name -> airlock.v1.HostManagementJobInfo
+	333, // 198: airlock.v1.GetHostManagementJobResponse.job:type_name -> airlock.v1.HostManagementJobInfo
+	334, // 199: airlock.v1.GetHostManagementJobResponse.events:type_name -> airlock.v1.HostManagementEventInfo
+	335, // 200: airlock.v1.ListConnectorArtifactsResponse.artifact_sets:type_name -> airlock.v1.ConnectorArtifactSetInfo
+	336, // 201: airlock.v1.ListConnectorArtifactsResponse.versions:type_name -> airlock.v1.ConnectorArtifactVersionInfo
+	292, // 202: airlock.v1.DownloadConnectorArtifactResponse.expires_at:type_name -> google.protobuf.Timestamp
+	337, // 203: airlock.v1.ListConnectorTargetGroupsResponse.groups:type_name -> airlock.v1.ConnectorTargetGroupInfo
+	337, // 204: airlock.v1.ConnectorTargetGroupCandidateInfo.group:type_name -> airlock.v1.ConnectorTargetGroupInfo
+	271, // 205: airlock.v1.ListConnectorTargetGroupCandidatesResponse.candidates:type_name -> airlock.v1.ConnectorTargetGroupCandidateInfo
+	292, // 206: airlock.v1.CreateConnectorOrchestrationRequest.deadline_at:type_name -> google.protobuf.Timestamp
+	338, // 207: airlock.v1.ConnectorOrchestrationResponse.orchestration:type_name -> airlock.v1.ConnectorOrchestrationInfo
+	339, // 208: airlock.v1.ConnectorOrchestrationResponse.jobs:type_name -> airlock.v1.ConnectorJobInfo
+	3,   // 209: airlock.v1.FileSidebarResponse.entries:type_name -> airlock.v1.FileEntryInfo
+	309, // 210: airlock.v1.RunHistoryEntry.run:type_name -> airlock.v1.RunInfo
+	279, // 211: airlock.v1.ListRunHistoryResponse.entries:type_name -> airlock.v1.RunHistoryEntry
+	279, // 212: airlock.v1.GetRunHistoryResponse.entry:type_name -> airlock.v1.RunHistoryEntry
+	281, // 213: airlock.v1.GetRunHistoryResponse.models:type_name -> airlock.v1.RunHistoryModel
+	310, // 214: airlock.v1.GetRunHistoryResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	85,  // 215: airlock.v1.AgentModelConfig.SystemDefaultsEntry.value:type_name -> airlock.v1.ModelRef
+	216, // [216:216] is the sub-list for method output_type
+	216, // [216:216] is the sub-list for method input_type
+	216, // [216:216] is the sub-list for extension type_name
+	216, // [216:216] is the sub-list for extension extendee
+	0,   // [0:216] is the sub-list for field type_name
 }
 
 func init() { file_airlock_v1_api_proto_init() }
@@ -20087,14 +20616,14 @@ func file_airlock_v1_api_proto_init() {
 	file_airlock_v1_api_proto_msgTypes[100].OneofWrappers = []any{}
 	file_airlock_v1_api_proto_msgTypes[153].OneofWrappers = []any{}
 	file_airlock_v1_api_proto_msgTypes[188].OneofWrappers = []any{}
-	file_airlock_v1_api_proto_msgTypes[210].OneofWrappers = []any{}
+	file_airlock_v1_api_proto_msgTypes[211].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_airlock_v1_api_proto_rawDesc), len(file_airlock_v1_api_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   286,
+			NumMessages:   291,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

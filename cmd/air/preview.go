@@ -14,6 +14,7 @@ import (
 	"time"
 
 	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
+	"github.com/airlockrun/agentsdk/sourcebundle"
 	"github.com/airlockrun/agentsdk/wire"
 )
 
@@ -199,15 +200,26 @@ func deployToTarget(f deployFlags) error {
 		}
 		state.SourceETag = metadata.ETag
 	}
+	binding, _, err := loadAgentBinding(f.dir)
+	if err != nil {
+		return err
+	}
+	sourceBase := binding.SourceBase
+	if sourceBase.Origin != "" && normalizeBaseURL(sourceBase.Origin) != s.baseURL {
+		return errors.New("workspace source base belongs to a different Airlock origin; clone the selected target and reconcile source before deploying")
+	}
 	if invocationOutput != nil {
 		invocationOutput.Operation = &cliOperation{Kind: "source_upload", Admission: "preparing", RuntimeID: s.info.Id, Target: s.info.Name, ExpectedSourceETag: state.SourceETag}
 	}
-	accepted, err := uploadSource(ctx, s.baseURL, s.token, s.path("/source"), f.dir, state.SourceETag, f.message, configHeader)
+	accepted, err := uploadSource(ctx, s.baseURL, s.token, s.path("/source"), f.dir, state.SourceETag, f.message, configHeader, sourceBase)
 	if err != nil {
 		err = admissionFailure(err)
+		if operationNotApproved(err) {
+			return fmt.Errorf("Deployment not approved. The target was not changed by this blocked deployment: %w", err)
+		}
 		var stale *staleSourceError
 		if errors.As(err, &stale) {
-			return fmt.Errorf("source conflict for remote %s target %s: pull this target before deploying, or explicitly use --force: %w", s.remoteName, f.target, err)
+			return fmt.Errorf("source conflict for remote %s target %s: reconcile with this target and retest before deploying; --force only refreshes metadata, not source: %w", s.remoteName, f.target, err)
 		}
 		return fmt.Errorf("source submission was not confirmed; inspect before resubmitting: %s: %w", shellCommand(selectedAction(s, "inspect", "")), err)
 	}
@@ -239,6 +251,9 @@ func deployToTarget(f deployFlags) error {
 			invocationOutput.Guidance = []cliAction{selectedAction(s, "inspect", "Source is admitted; resolve the local state-file error, then inspect without resubmitting")}
 		}
 		return fmt.Errorf("source admitted (%s), but local state could not be saved; deployment may continue. Resolve the local state-file error and inspect without resubmitting: %s: %w", handle, shellCommand(selectedAction(s, "inspect", "")), err)
+	}
+	if err := s.saveSourceBase(accepted.Revision); err != nil {
+		return fmt.Errorf("source admitted (revision %s), but workspace source base could not be saved; inspect without resubmitting: %w", accepted.Revision, err)
 	}
 	setResult(map[string]any{"taskId": accepted.TaskID, "revisionId": accepted.Revision, "generation": accepted.Generation, "runtimeId": s.info.Id, "target": s.info.Name, "routeBaseUrl": s.info.RouteBaseUrl, "serving": map[string]any{"status": s.info.Status, "running": s.info.Running, "imageRef": s.info.ImageRef, "revisionId": s.info.SourceRevisionId}}, "accepted")
 	if invocationOutput != nil {
@@ -335,6 +350,15 @@ func (s *selectedDeployment) saveSource(state targetSourceBinding) error {
 	return s.persistRemote(false)
 }
 
+func (s selectedDeployment) saveSourceBase(revision string) error {
+	binding, _, err := loadAgentBinding(s.flags.dir)
+	if err != nil {
+		return err
+	}
+	binding.SourceBase = workspaceSourceBase{Origin: s.baseURL, RuntimeID: s.info.Id, RevisionID: revision}
+	return writeAgentBinding(s.flags.dir, binding)
+}
+
 func (s selectedDeployment) sourceMetadata(ctx context.Context) (sourceMetadata, error) {
 	response, err := doAuthenticatedHTTP(ctx, s.baseURL, s.token, func(token string) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodHead, s.baseURL+s.path("/source"), nil)
@@ -406,6 +430,15 @@ func (s *selectedDeployment) reconcileTask(ctx context.Context, state *targetSou
 			// the actual target canonical state, not a guessed uploaded digest.
 			state.SourceState, state.SourceETag = metadata.State, metadata.ETag
 			state.PendingTask, state.PendingSourceState = "", ""
+			localState, err := sourcebundle.Digest(s.flags.dir)
+			if err != nil {
+				return err
+			}
+			if localState == metadata.State {
+				if err := s.saveSourceBase(metadata.Revision); err != nil {
+					return err
+				}
+			}
 			return s.saveSource(*state)
 		default:
 			return fmt.Errorf("unknown deployment task status %q", task.Info.Status)

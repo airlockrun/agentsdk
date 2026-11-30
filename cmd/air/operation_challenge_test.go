@@ -11,6 +11,26 @@ import (
 	"time"
 )
 
+func TestOperationNotApprovedRequiresStructuredCode(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"terminal approval", newHTTPStatusError(403, "403 Forbidden", []byte(`{"error":"operation_not_approved","detail":"safe guidance"}`)), true},
+		{"ordinary denial", newHTTPStatusError(403, "403 Forbidden", []byte(`{"error":"forbidden","detail":"operation_not_approved"}`)), false},
+		{"prose", errors.New("403 Forbidden: operation_not_approved"), false},
+		{"wrong status", newHTTPStatusError(500, "500 Internal Server Error", []byte(`{"error":"operation_not_approved"}`)), false},
+		{"pending", &approvalRequiredError{id: fixtureJobID}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := operationNotApproved(tc.err); got != tc.want {
+				t.Fatalf("classification=%v want=%v: %v", got, tc.want, tc.err)
+			}
+		})
+	}
+}
+
 func TestOperationChallengeUsesMachineChannel(t *testing.T) {
 	id := "11111111-1111-4111-8111-111111111111"
 	socket := filepath.Join(t.TempDir(), "control.sock")
