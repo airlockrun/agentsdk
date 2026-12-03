@@ -259,7 +259,9 @@ func TestDirectoryOutcomeBoundAtJournalCapacity(t *testing.T) {
 			t.Cleanup(func() { _ = provider.Close() })
 			job.Kind, job.Operation, job.Revision = kind, "files", 1
 			if kind == protocol.JobKindDirectoryList {
-				relative := strings.TrimSuffix(strings.Repeat(strings.Repeat("p", 240)+"/", 5), "/")
+				// JSON escaping repeats a large parent in every entry while the
+				// actual filesystem path stays within macOS's total path limit.
+				relative := strings.Repeat("&", 200)
 				dir := filepath.Join(root, relative)
 				if err := os.MkdirAll(dir, 0o700); err != nil {
 					t.Fatal(err)
