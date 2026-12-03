@@ -17,7 +17,6 @@ import (
 	"github.com/airlockrun/agentsdk/connector"
 	"github.com/airlockrun/agentsdk/connector/protocol"
 	"github.com/airlockrun/agentsdk/wire"
-	"github.com/google/uuid"
 )
 
 // Connector declares the complete subset of a connector contract required by
@@ -76,8 +75,13 @@ func (a *Agent) RegisterConnector(value *Connector) *ConnectorHandle {
 
 // CallConnector invokes a unary typed command through a registered need. Go
 // does not support generic methods, so the typed call is a package function.
-func CallConnector[In, Out any](ctx context.Context, handle *ConnectorHandle, command connector.Command[In, Out], input In) (Out, error) {
+func CallConnector[In, Out any](ctx context.Context, handle *ConnectorHandle, request connector.Request, command connector.Command[In, Out], input In) (Out, error) {
 	var output Out
+	if err := request.Validate(time.Now()); err != nil {
+		return output, err
+	}
+	ctx, cancel := context.WithDeadline(ctx, request.Deadline)
+	defer cancel()
 	if handle == nil || handle.agent == nil {
 		return output, errors.New("agentsdk: connector handle is required")
 	}
@@ -96,13 +100,10 @@ func CallConnector[In, Out any](ctx context.Context, handle *ConnectorHandle, co
 	if len(raw) > protocol.MaxJobPayloadBytes {
 		return output, fmt.Errorf("agentsdk: connector command input exceeds %d bytes", protocol.MaxJobPayloadBytes)
 	}
-	request := protocol.CommandCallRequest{Revision: wanted.Revision, Mode: wanted.Mode, InputSchemaHash: wanted.InputSchemaHash, OutputSchemaHash: wanted.OutputSchemaHash, Input: raw}
-	if deadline, ok := ctx.Deadline(); ok {
-		request.Deadline = &deadline
-	}
+	call := protocol.CommandCallRequest{RequestContractVersion: protocol.RequestContractVersion, RequestID: request.ID.String(), RequestDeadline: request.Deadline, Revision: wanted.Revision, Mode: wanted.Mode, InputSchemaHash: wanted.InputSchemaHash, OutputSchemaHash: wanted.OutputSchemaHash, Input: raw}
 	var response protocol.CommandCallResponse
 	endpoint := "/api/agent/connectors/" + url.PathEscape(handle.slug) + "/commands/" + url.PathEscape(command.Name())
-	if err := handle.agent.client.doJSON(ctx, http.MethodPost, endpoint, request, &response); err != nil {
+	if err := handle.agent.client.doJSON(ctx, http.MethodPost, endpoint, call, &response); err != nil {
 		return output, err
 	}
 	if response.Status != "success" {
@@ -115,10 +116,11 @@ func CallConnector[In, Out any](ctx context.Context, handle *ConnectorHandle, co
 }
 
 type ConnectorJobHandle[Out any] struct {
-	agent   *Agent
-	need    string
-	id      string
-	command protocol.CommandDescriptor
+	agent     *Agent
+	need      string
+	id        string
+	command   protocol.CommandDescriptor
+	directory string
 }
 
 type ConnectorJobResult[Out any] struct {
@@ -126,10 +128,21 @@ type ConnectorJobResult[Out any] struct {
 	Info   wire.ConnectorJobInfo
 }
 
-func StartConnectorJob[In, Out any](ctx context.Context, handle *ConnectorHandle, requestID uuid.UUID, command connector.Command[In, Out], input In) (*ConnectorJobHandle[Out], error) {
-	if requestID == uuid.Nil {
-		return nil, errors.New("agentsdk: StartConnectorJob requires a caller-generated request UUID")
+type ConnectorJobOptions struct {
+	Request connector.Request
+	// Deadline is the absolute execution deadline, independent of admission.
+	Deadline time.Time
+}
+
+func StartConnectorJob[In, Out any](ctx context.Context, handle *ConnectorHandle, options ConnectorJobOptions, command connector.Command[In, Out], input In) (*ConnectorJobHandle[Out], error) {
+	if err := options.Request.Validate(time.Now()); err != nil {
+		return nil, err
 	}
+	if options.Deadline.IsZero() || !options.Deadline.After(time.Now()) {
+		return nil, errors.New("agentsdk: connector job execution deadline is required and must be in the future")
+	}
+	ctx, cancel := context.WithDeadline(ctx, options.Request.Deadline)
+	defer cancel()
 	if command.Mode() != protocol.CommandModeJob {
 		return nil, errors.New("agentsdk: StartConnectorJob requires a job-mode command")
 	}
@@ -147,10 +160,7 @@ func StartConnectorJob[In, Out any](ctx context.Context, handle *ConnectorHandle
 	if len(raw) > protocol.MaxJobPayloadBytes {
 		return nil, fmt.Errorf("agentsdk: connector job input exceeds %d bytes", protocol.MaxJobPayloadBytes)
 	}
-	request := protocol.CommandCallRequest{RequestID: requestID.String(), Revision: descriptor.Revision, Mode: descriptor.Mode, InputSchemaHash: descriptor.InputSchemaHash, OutputSchemaHash: descriptor.OutputSchemaHash, Input: raw}
-	if deadline, ok := ctx.Deadline(); ok {
-		request.Deadline = &deadline
-	}
+	request := protocol.CommandCallRequest{RequestContractVersion: protocol.RequestContractVersion, RequestID: options.Request.ID.String(), RequestDeadline: options.Request.Deadline, Revision: descriptor.Revision, Mode: descriptor.Mode, InputSchemaHash: descriptor.InputSchemaHash, OutputSchemaHash: descriptor.OutputSchemaHash, Input: raw, Deadline: &options.Deadline}
 	var response protocol.CommandCallResponse
 	endpoint := "/api/agent/connectors/" + url.PathEscape(handle.slug) + "/jobs/" + url.PathEscape(command.Name())
 	if err := handle.agent.client.doJSON(ctx, http.MethodPost, endpoint, request, &response); err != nil {
@@ -174,7 +184,7 @@ func (h *ConnectorJobHandle[Out]) Get(ctx context.Context) (wire.ConnectorJobInf
 	if h == nil || h.agent == nil {
 		return result, errors.New("agentsdk: connector job handle is required")
 	}
-	err := h.agent.client.doJSON(ctx, http.MethodGet, "/api/agent/connectors/"+url.PathEscape(h.need)+"/jobs/"+url.PathEscape(h.id), nil, &result)
+	err := h.agent.client.doJSON(ctx, http.MethodGet, h.endpoint(), nil, &result)
 	return result, err
 }
 
@@ -199,9 +209,6 @@ func (h *ConnectorJobHandle[Out]) Wait(ctx context.Context) (ConnectorJobResult[
 		}
 		select {
 		case <-ctx.Done():
-			cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-			_ = h.Cancel(cancelCtx)
-			cancel()
 			return result, ctx.Err()
 		case <-ticker.C:
 		}
@@ -212,10 +219,18 @@ func (h *ConnectorJobHandle[Out]) Cancel(ctx context.Context) error {
 	if h == nil || h.agent == nil {
 		return errors.New("agentsdk: connector job handle is required")
 	}
-	return h.agent.client.doJSON(ctx, http.MethodDelete, "/api/agent/connectors/"+url.PathEscape(h.need)+"/jobs/"+url.PathEscape(h.id), nil, nil)
+	return h.agent.client.doJSON(ctx, http.MethodDelete, h.endpoint(), nil, nil)
 }
 
-func (h *ConnectorHandle) List(ctx context.Context, directory connector.Directory, request protocol.DirectoryListRequest) (protocol.DirectoryListResponse, error) {
+func (h *ConnectorJobHandle[Out]) endpoint() string {
+	base := "/api/agent/connectors/" + url.PathEscape(h.need)
+	if h.directory != "" {
+		return base + "/directories/" + url.PathEscape(h.directory) + "/transfers/" + url.PathEscape(h.id)
+	}
+	return base + "/jobs/" + url.PathEscape(h.id)
+}
+
+func (h *ConnectorHandle) List(ctx context.Context, identity connector.Request, directory connector.Directory, request protocol.DirectoryListRequest) (protocol.DirectoryListResponse, error) {
 	var result protocol.DirectoryListResponse
 	query := url.Values{"path": []string{request.Path}}
 	if request.Cursor != "" {
@@ -224,17 +239,17 @@ func (h *ConnectorHandle) List(ctx context.Context, directory connector.Director
 	if request.Limit != 0 {
 		query.Set("limit", strconv.Itoa(request.Limit))
 	}
-	err := h.directoryGET(ctx, directory, "list", query, &result)
+	err := h.directoryGET(ctx, identity, directory, "list", query, &result)
 	return result, err
 }
 
-func (h *ConnectorHandle) Stat(ctx context.Context, directory connector.Directory, filePath string) (protocol.DirectoryEntry, error) {
+func (h *ConnectorHandle) Stat(ctx context.Context, identity connector.Request, directory connector.Directory, filePath string) (protocol.DirectoryEntry, error) {
 	var result protocol.DirectoryEntry
-	err := h.directoryGET(ctx, directory, "stat", url.Values{"path": []string{filePath}}, &result)
+	err := h.directoryGET(ctx, identity, directory, "stat", url.Values{"path": []string{filePath}}, &result)
 	return result, err
 }
 
-func (h *ConnectorHandle) Read(ctx context.Context, directory connector.Directory, request protocol.DirectoryReadRequest) (protocol.DirectoryReadResponse, error) {
+func (h *ConnectorHandle) Read(ctx context.Context, identity connector.Request, directory connector.Directory, request protocol.DirectoryReadRequest) (protocol.DirectoryReadResponse, error) {
 	var result protocol.DirectoryReadResponse
 	query := url.Values{"path": []string{request.Path}}
 	if request.Offset != 0 {
@@ -243,67 +258,58 @@ func (h *ConnectorHandle) Read(ctx context.Context, directory connector.Director
 	if request.Length != 0 {
 		query.Set("length", strconv.FormatInt(request.Length, 10))
 	}
-	err := h.directoryGET(ctx, directory, "read", query, &result)
+	err := h.directoryGET(ctx, identity, directory, "read", query, &result)
 	return result, err
 }
 
-func (h *ConnectorHandle) Write(ctx context.Context, directory connector.Directory, request protocol.DirectoryWriteRequest) (protocol.DirectoryEntry, error) {
+func (h *ConnectorHandle) Write(ctx context.Context, identity connector.Request, directory connector.Directory, request protocol.DirectoryWriteRequest) (protocol.DirectoryEntry, error) {
 	var result protocol.DirectoryEntry
-	err := h.directoryCall(ctx, directory, "write", request, &result)
+	err := h.directoryCall(ctx, identity, directory, "write", request, &result)
 	return result, err
 }
 
-func (h *ConnectorHandle) Delete(ctx context.Context, directory connector.Directory, filePath string) error {
-	return h.directoryCallMethod(ctx, directory, "delete", http.MethodDelete, struct {
+func (h *ConnectorHandle) Delete(ctx context.Context, identity connector.Request, directory connector.Directory, filePath string) error {
+	return h.directoryCallMethod(ctx, identity, directory, "delete", http.MethodDelete, struct {
 		Path string `json:"path"`
 	}{filePath}, nil)
 }
 
-func (h *ConnectorHandle) Move(ctx context.Context, directory connector.Directory, request protocol.DirectoryMoveRequest) error {
-	return h.directoryCall(ctx, directory, "move", request, nil)
+func (h *ConnectorHandle) Move(ctx context.Context, identity connector.Request, directory connector.Directory, request protocol.DirectoryMoveRequest) error {
+	return h.directoryCall(ctx, identity, directory, "move", request, nil)
 }
 
-type ConnectorImportRequest struct {
-	Source    FilePath `json:"source"`
-	Path      string   `json:"path"`
-	Overwrite bool     `json:"overwrite"`
+func (h *ConnectorHandle) directoryCall(ctx context.Context, identity connector.Request, directory connector.Directory, operation string, request, result any) error {
+	return h.directoryCallMethod(ctx, identity, directory, operation, http.MethodPost, request, result)
 }
 
-func (h *ConnectorHandle) Import(ctx context.Context, directory connector.Directory, request ConnectorImportRequest) (protocol.DirectoryEntry, error) {
-	var result protocol.DirectoryEntry
-	err := h.directoryCall(ctx, directory, "import", request, &result)
-	return result, err
-}
-
-type ConnectorExportRequest struct {
-	Path        string   `json:"path"`
-	Destination FilePath `json:"destination"`
-}
-
-func (h *ConnectorHandle) Export(ctx context.Context, directory connector.Directory, request ConnectorExportRequest) (FileInfo, error) {
-	var result FileInfo
-	err := h.directoryCall(ctx, directory, "export", request, &result)
-	return result, err
-}
-
-func (h *ConnectorHandle) directoryCall(ctx context.Context, directory connector.Directory, operation string, request, result any) error {
-	return h.directoryCallMethod(ctx, directory, operation, http.MethodPost, request, result)
-}
-
-func (h *ConnectorHandle) directoryCallMethod(ctx context.Context, directory connector.Directory, operation, method string, request, result any) error {
+func (h *ConnectorHandle) directoryCallMethod(ctx context.Context, identity connector.Request, directory connector.Directory, operation, method string, request, result any) error {
+	if err := identity.Validate(time.Now()); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithDeadline(ctx, identity.Deadline)
+	defer cancel()
 	if err := h.validateDirectoryOperation(directory, operation); err != nil {
 		return err
 	}
 	endpoint := "/api/agent/connectors/" + url.PathEscape(h.slug) + "/directories/" + url.PathEscape(directory.Name()) + "/" + operation
-	return h.agent.client.doJSON(ctx, method, endpoint, request, result)
+	return h.agent.client.doJSONWithHeaders(ctx, method, endpoint, request, result, connectorRequestHeaders(identity))
 }
 
-func (h *ConnectorHandle) directoryGET(ctx context.Context, directory connector.Directory, operation string, query url.Values, result any) error {
+func (h *ConnectorHandle) directoryGET(ctx context.Context, identity connector.Request, directory connector.Directory, operation string, query url.Values, result any) error {
+	if err := identity.Validate(time.Now()); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithDeadline(ctx, identity.Deadline)
+	defer cancel()
 	if err := h.validateDirectoryOperation(directory, operation); err != nil {
 		return err
 	}
 	endpoint := "/api/agent/connectors/" + url.PathEscape(h.slug) + "/directories/" + url.PathEscape(directory.Name()) + "/" + operation + "?" + query.Encode()
-	return h.agent.client.doJSON(ctx, http.MethodGet, endpoint, nil, result)
+	return h.agent.client.doJSONWithHeaders(ctx, http.MethodGet, endpoint, nil, result, connectorRequestHeaders(identity))
+}
+
+func connectorRequestHeaders(request connector.Request) http.Header {
+	return http.Header{protocol.RequestIDHeader: []string{request.ID.String()}, protocol.RequestDeadlineHeader: []string{request.Deadline.UTC().Format(time.RFC3339Nano)}, protocol.RequestContractVersionHeader: []string{strconv.Itoa(protocol.RequestContractVersion)}}
 }
 
 func (h *ConnectorHandle) validateDirectoryOperation(directory connector.Directory, operation string) error {
@@ -344,10 +350,15 @@ func StartConnectorOrchestration[In, Out any](ctx context.Context, handle *Conne
 	if !handle.agent.connectors[handle.slug].Multiple {
 		return nil, errors.New("agentsdk: connector need is not multi-target")
 	}
-	requestID, err := uuid.Parse(request.RequestID)
-	if err != nil || requestID == uuid.Nil {
-		return nil, errors.New("agentsdk: orchestration requires a caller-generated request UUID")
+	if err := protocol.ValidateRequestIdentity(request.RequestID, request.RequestDeadline, time.Now()); err != nil {
+		return nil, err
 	}
+	request.RequestContractVersion = protocol.RequestContractVersion
+	if request.Deadline == nil || !request.Deadline.After(time.Now()) {
+		return nil, errors.New("agentsdk: orchestration execution deadline is required and must be in the future")
+	}
+	ctx, cancel := context.WithDeadline(ctx, request.RequestDeadline)
+	defer cancel()
 	if command.Mode() != protocol.CommandModeJob {
 		return nil, errors.New("agentsdk: orchestration requires a job-mode command")
 	}
@@ -362,7 +373,7 @@ func StartConnectorOrchestration[In, Out any](ctx context.Context, handle *Conne
 	if len(raw) > protocol.MaxJobPayloadBytes {
 		return nil, fmt.Errorf("agentsdk: connector orchestration input exceeds %d bytes", protocol.MaxJobPayloadBytes)
 	}
-	request.Command = protocol.CommandCallRequest{Revision: descriptor.Revision, Mode: descriptor.Mode, InputSchemaHash: descriptor.InputSchemaHash, OutputSchemaHash: descriptor.OutputSchemaHash, Input: raw, Deadline: request.Deadline}
+	request.Command = protocol.CommandCallRequest{RequestContractVersion: protocol.RequestContractVersion, RequestID: request.RequestID, RequestDeadline: request.RequestDeadline, Revision: descriptor.Revision, Mode: descriptor.Mode, InputSchemaHash: descriptor.InputSchemaHash, OutputSchemaHash: descriptor.OutputSchemaHash, Input: raw, Deadline: request.Deadline}
 	var result wire.ConnectorOrchestrationInfo
 	err = handle.agent.client.doJSON(ctx, http.MethodPost, "/api/agent/connectors/"+url.PathEscape(handle.slug)+"/orchestrations", wire.ConnectorOrchestrationRequest{CommandName: command.Name(), Request: request}, &result)
 	if err != nil {

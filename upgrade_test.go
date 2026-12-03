@@ -70,7 +70,7 @@ func TestConsolidatedStableUpgradeInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 6 || entries[0].version != "v0.8.1" || entries[1].version != "v0.8.3" || entries[2].version != "v0.9.0" || entries[3].version != "v0.10.0" || entries[4].version != "v0.11.0" || entries[5].version != "v0.12.0" {
+	if len(entries) != 7 || entries[0].version != "v0.8.1" || entries[1].version != "v0.8.3" || entries[2].version != "v0.9.0" || entries[3].version != "v0.10.0" || entries[4].version != "v0.11.0" || entries[5].version != "v0.12.0" || entries[6].version != "v0.13.0" {
 		t.Fatalf("unexpected migration entries: %#v", entries)
 	}
 	for _, from := range []string{"0.7.0", "0.8.1-alpha.7", "0.8.1-alpha.8", "0.8.1-alpha.9", "0.8.1-alpha.12", "0.8.1-alpha.13"} {

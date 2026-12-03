@@ -23,13 +23,14 @@ import (
 )
 
 const (
-	defaultCommandInputLimit  = protocol.MaxJobPayloadBytes
-	defaultCommandOutputLimit = protocol.MaxJobPayloadBytes
-	maxIdempotencyRecords     = 4096
-	maxIdempotencyBytes       = 256 << 20
-	idempotencyRetention      = 30 * 24 * time.Hour
-	idempotencyRecordReserve  = protocol.MaxJobPayloadBytes + (64 << 10)
-	maxIdempotencyErrorBytes  = 64 << 10
+	defaultCommandInputLimit    = protocol.MaxJobPayloadBytes
+	defaultCommandOutputLimit   = protocol.MaxJobPayloadBytes
+	maxIdempotencyRecords       = 4096
+	maxIdempotencyBytes         = 256 << 20
+	idempotencyDeliveryMargin   = time.Minute
+	idempotencyRecordReserve    = protocol.MaxJobPayloadBytes + (64 << 10)
+	maxIdempotencyMetadataBytes = 64 << 10
+	maxIdempotencyErrorBytes    = 64 << 10
 )
 
 // Config declares a hosted connector child. Runtime transport and persistent
@@ -54,7 +55,6 @@ type commandRegistration struct {
 	descriptor                    protocol.CommandDescriptor
 	timeout                       time.Duration
 	maxInputBytes, maxOutputBytes int64
-	idempotent                    bool
 	handle                        func(Context, json.RawMessage) (json.RawMessage, error)
 }
 
@@ -216,7 +216,7 @@ func (r *Runtime) Manifest() protocol.Manifest {
 	}
 	manifest := protocol.Manifest{
 		ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor,
-		Features: []string{"cancellation", "commands", "directories", protocol.FeatureHostedChildV1, "long-jobs"},
+		Features: []string{"cancellation", "commands", "directories", protocol.FeatureHostedChildV2, "long-jobs"},
 		Targets:  targets, Interface: iface, InterfaceHash: interfaceHash, ArtifactDigest: artifactDigest, Settings: settings,
 	}
 	if err := protocol.ValidateManifest(manifest); err != nil {
@@ -501,6 +501,9 @@ func validateStorageOrigins(values []string) ([]string, error) {
 }
 
 func (r *Runtime) prepareDispatch(parent context.Context, job protocol.JobRequest) (context.Context, context.CancelFunc, activeAttemptKey, error) {
+	if job.RequestContractVersion != protocol.RequestContractVersion {
+		return nil, nil, activeAttemptKey{}, errors.New("connector: incompatible request lifetime contract")
+	}
 	if job.JobID == "" || job.AttemptToken == "" || job.Deadline.IsZero() || !job.Deadline.After(time.Now()) {
 		return nil, nil, activeAttemptKey{}, errors.New("invalid or expired job delivery")
 	}
@@ -510,6 +513,11 @@ func (r *Runtime) prepareDispatch(parent context.Context, job protocol.JobReques
 	ctx, cancel := context.WithDeadline(parent, job.Deadline)
 	key := activeAttemptKey{jobID: job.JobID, attemptToken: job.AttemptToken}
 	r.activeMu.Lock()
+	if len(r.active) >= protocol.MaxActiveAttempts {
+		r.activeMu.Unlock()
+		cancel()
+		return nil, nil, activeAttemptKey{}, errors.New("connector: active request capacity is full")
+	}
 	if _, exists := r.active[key]; exists {
 		r.activeMu.Unlock()
 		cancel()
@@ -596,9 +604,6 @@ func (r *Runtime) dispatchCommand(ctx *executionContext, job protocol.JobRequest
 		}
 		return output, nil
 	}
-	if command.idempotent {
-		return execute()
-	}
 	return r.executeOnce(ctx, job, execute)
 }
 
@@ -610,11 +615,10 @@ func (r *Runtime) dispatchDirectory(ctx *executionContext, job protocol.JobReque
 	if job.Revision != directory.descriptor.Revision {
 		return nil, errors.New("connector: directory revision mismatch")
 	}
-	mutating := job.Kind == protocol.JobKindDirectoryWrite || job.Kind == protocol.JobKindDirectoryDelete || job.Kind == protocol.JobKindDirectoryMove || job.Kind == protocol.JobKindDirectoryImport || job.Kind == protocol.JobKindDirectoryExport
-	if mutating {
-		return r.executeOnce(ctx, job, func() (json.RawMessage, error) { return r.dispatchDirectoryOperation(ctx, directory, job) })
+	if (job.Kind == protocol.JobKindDirectoryImport || job.Kind == protocol.JobKindDirectoryExport) && job.Mode != protocol.CommandModeJob {
+		return nil, errors.New("connector: directory transfers require durable job-mode delivery")
 	}
-	return r.dispatchDirectoryOperation(ctx, directory, job)
+	return r.executeOnce(ctx, job, func() (json.RawMessage, error) { return r.dispatchDirectoryOperation(ctx, directory, job) })
 }
 
 func (r *Runtime) dispatchDirectoryOperation(ctx *executionContext, directory directoryRegistration, job protocol.JobRequest) (json.RawMessage, error) {
@@ -789,11 +793,20 @@ type idempotencyRecord struct {
 	CreatedAt     time.Time       `json:"createdAt"`
 	UpdatedAt     time.Time       `json:"updatedAt"`
 	ReservedBytes int64           `json:"reservedBytes,omitempty"`
+	Deadline      time.Time       `json:"deadline,omitempty"`
+	RequestHash   string          `json:"requestHash,omitempty"`
 }
 
-func (r *Runtime) idempotencyPath(id string) string {
-	sum := sha256.Sum256([]byte(id))
-	return filepath.Join(r.stateDir, "jobs", hex.EncodeToString(sum[:])+".json")
+func (r *Runtime) idempotencyDirectory(job protocol.JobRequest) string {
+	if job.Mode == protocol.CommandModeJob {
+		return filepath.Join(r.stateDir, "tasks-v2")
+	}
+	return filepath.Join(r.stateDir, "requests-v2")
+}
+
+func (r *Runtime) idempotencyPath(job protocol.JobRequest) string {
+	sum := sha256.Sum256([]byte(job.IdempotencyID))
+	return filepath.Join(r.idempotencyDirectory(job), hex.EncodeToString(sum[:])+".json")
 }
 func (r *Runtime) loadIdempotency(path string) (idempotencyRecord, bool, error) {
 	body, err := os.ReadFile(path)
@@ -807,19 +820,42 @@ func (r *Runtime) loadIdempotency(path string) (idempotencyRecord, bool, error) 
 	if err := strictUnmarshal(body, &value); err != nil {
 		return value, false, err
 	}
+	if value.Version != 2 || value.Deadline.IsZero() || len(value.RequestHash) != sha256.Size*2 {
+		return value, false, errors.New("connector: invalid request replay record version, deadline or hash")
+	}
 	return value, true, nil
 }
 func (r *Runtime) saveIdempotency(path string, value idempotencyRecord) error {
-	value.UpdatedAt = time.Now().UTC()
-	body, err := json.Marshal(value)
+	body, err := marshalIdempotency(value)
 	if err != nil {
 		return err
 	}
 	return atomicWrite(path, body, 0o600)
 }
 
-func (r *Runtime) compactIdempotency(ctx context.Context, now time.Time) (int, int64, error) {
-	dir := filepath.Join(r.stateDir, "jobs")
+func marshalIdempotency(value idempotencyRecord) ([]byte, error) {
+	value.UpdatedAt = time.Now().UTC()
+	body, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	if len(body) > idempotencyRecordReserve {
+		return nil, errors.New("connector: serialized request outcome exceeds durable record limit")
+	}
+	// Admission must leave room for a bounded failure even if execution produces
+	// an oversized result. JSON escaping is included in both serialized bounds.
+	if value.Status == "indeterminate" && len(body) > maxIdempotencyMetadataBytes {
+		return nil, errors.New("connector: request metadata exceeds durable record limit")
+	}
+	return body, nil
+}
+
+// compactIdempotency runs under the journal admission lock. An unlocked unknown
+// outcome can expire: the host preserves the original execution deadline on every
+// delivery, and executeOnce rejects that expired deadline even without a record.
+// Expiry is a replay fence, not a claim that the operation had no side effects.
+// A handler that still holds its record lock is never reclaimed.
+func (r *Runtime) compactIdempotency(ctx context.Context, dir string, now time.Time) (int, int64, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, 0, nil
@@ -841,27 +877,114 @@ func (r *Runtime) compactIdempotency(ctx context.Context, now time.Time) (int, i
 		if err != nil || !found {
 			return 0, 0, errors.Join(fmt.Errorf("connector: inspect idempotency record %s", entry.Name()), err)
 		}
-		size, updated := max(info.Size(), record.ReservedBytes), record.UpdatedAt
-		if updated.IsZero() {
-			updated = record.CreatedAt
+		body, err := json.Marshal(record)
+		if err != nil {
+			return 0, 0, err
 		}
-		if record.Status != "indeterminate" && !updated.IsZero() && now.Sub(updated) >= idempotencyRetention {
-			if err := removeIdempotencyRecord(ctx, path); err != nil {
+		size := max(info.Size(), int64(len(body)), record.ReservedBytes)
+		if record.Version == 2 && !record.Deadline.IsZero() && !now.Before(record.Deadline.Add(idempotencyDeliveryMargin)) {
+			removed, err := removeIdempotencyRecord(ctx, path)
+			if err != nil {
 				return 0, 0, err
 			}
-			continue
+			if removed {
+				continue
+			}
 		}
 		count++
 		total += size
 	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || filepath.Ext(name) == ".json" || name == ".admission.lock" {
+			continue
+		}
+		info, err := entry.Info()
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, 0, err
+		}
+		owner, temporary := "", false
+		if strings.HasSuffix(name, ".lock") && validJournalRecordName(strings.TrimSuffix(name, ".lock")) {
+			owner = strings.TrimSuffix(name, ".lock")
+			if _, err := os.Stat(filepath.Join(dir, owner)); err == nil {
+				// The record's count/reservation includes its zero-byte lock.
+				continue
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return 0, 0, err
+			}
+		} else if strings.HasPrefix(name, ".write-") {
+			candidate := strings.TrimPrefix(name, ".write-")
+			if len(candidate) > 70 && candidate[69] == '-' && validJournalRecordName(candidate[:69]) {
+				owner, temporary = candidate[:69], true
+			}
+		}
+		if owner != "" {
+			removed, err := removeJournalOrphan(ctx, dir, name, owner, temporary)
+			if err != nil {
+				return 0, 0, err
+			}
+			if removed {
+				continue
+			}
+		}
+		// Live and unidentified files consume real admission capacity too.
+		count++
+		total += info.Size()
+	}
 	return count, total, nil
 }
 
-func removeIdempotencyRecord(ctx context.Context, path string) error {
-	lockPath := path + ".lock"
-	lock, err := acquireFileLock(ctx, lockPath)
+func validJournalRecordName(name string) bool {
+	if len(name) != 69 || !strings.HasSuffix(name, ".json") {
+		return false
+	}
+	_, err := hex.DecodeString(name[:64])
+	return err == nil
+}
+
+// Every record-lock open is serialized by admission, including retry waiters.
+// A successful try-lock therefore excludes both writers and open waiters while
+// these files are removed. Unknown-owner temporary files are never unlinked.
+func removeJournalOrphan(ctx context.Context, dir, name, owner string, temporary bool) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	lockPath := filepath.Join(dir, owner+".lock")
+	lock, acquired, err := tryAcquireFileLock(lockPath)
+	if err != nil || !acquired {
+		return false, err
+	}
+	if temporary {
+		err = os.Remove(filepath.Join(dir, name))
+		if errors.Is(err, os.ErrNotExist) {
+			err = nil
+		}
+	}
+	err = errors.Join(err, lock.Close())
 	if err != nil {
-		return err
+		return false, err
+	}
+	if _, err := os.Stat(filepath.Join(dir, owner)); errors.Is(err, os.ErrNotExist) {
+		if err := os.Remove(lockPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return false, err
+		}
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func removeIdempotencyRecord(ctx context.Context, path string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	lockPath := path + ".lock"
+	lock, acquired, err := tryAcquireFileLock(lockPath)
+	if err != nil || !acquired {
+		return false, err
 	}
 	removeErr := os.Remove(path)
 	if errors.Is(removeErr, os.ErrNotExist) {
@@ -872,24 +995,77 @@ func removeIdempotencyRecord(ctx context.Context, path string) error {
 	if errors.Is(lockErr, os.ErrNotExist) {
 		lockErr = nil
 	}
-	return errors.Join(removeErr, closeErr, lockErr)
+	return removeErr == nil, errors.Join(removeErr, closeErr, lockErr)
 }
 
 func (r *Runtime) executeOnce(ctx context.Context, job protocol.JobRequest, execute func() (json.RawMessage, error)) (json.RawMessage, error) {
-	if job.IdempotencyID == "" || job.AttemptToken == "" {
-		return nil, errors.New("connector: mutating job requires idempotency and attempt tokens")
+	if job.RequestContractVersion != protocol.RequestContractVersion {
+		return nil, errors.New("connector: incompatible request lifetime contract")
 	}
-	recordPath := r.idempotencyPath(job.IdempotencyID)
-	admission, err := acquireFileLock(ctx, filepath.Join(r.stateDir, "jobs", ".admission.lock"))
+	if job.IdempotencyID == "" || job.AttemptToken == "" {
+		return nil, errors.New("connector: request requires idempotency and attempt tokens")
+	}
+	if err := checkExecutionDeadline(ctx, job.Deadline); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithDeadline(ctx, job.Deadline)
+	defer cancel()
+	requestHash, err := idempotencyRequestHash(job)
 	if err != nil {
 		return nil, err
 	}
+	recordPath := r.idempotencyPath(job)
+	var admission, lock *fileLock
+	var record idempotencyRecord
+	var found bool
+	for {
+		admission, err = acquireFileLock(ctx, filepath.Join(r.idempotencyDirectory(job), ".admission.lock"))
+		if err != nil {
+			return nil, err
+		}
+		record, found, err = r.loadIdempotency(recordPath)
+		if err != nil {
+			_ = admission.Close()
+			return nil, err
+		}
+		if !found {
+			count, used, compactErr := r.compactIdempotency(ctx, r.idempotencyDirectory(job), time.Now().UTC())
+			if compactErr != nil {
+				_ = admission.Close()
+				return nil, compactErr
+			}
+			if count >= maxIdempotencyRecords || used+idempotencyRecordReserve > maxIdempotencyBytes {
+				_ = admission.Close()
+				return nil, errors.New("connector: durable request storage is full; wait for request expiry or reconcile retained files")
+			}
+		}
+		var acquired bool
+		lock, acquired, err = tryAcquireFileLock(recordPath + ".lock")
+		if err != nil {
+			_ = admission.Close()
+			return nil, err
+		}
+		if acquired {
+			break
+		}
+		if err := admission.Close(); err != nil {
+			return nil, err
+		}
+		// No open record descriptor survives outside admission while waiting.
+		// Compaction can therefore unlink an unlocked orphan without an inode race.
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	defer lock.Close()
 	defer func() {
 		if admission != nil {
 			_ = admission.Close()
 		}
 	}()
-	record, found, err := r.loadIdempotency(recordPath)
+	record, found, err = r.loadIdempotency(recordPath)
 	if err != nil {
 		return nil, err
 	}
@@ -898,33 +1074,18 @@ func (r *Runtime) executeOnce(ctx context.Context, job protocol.JobRequest, exec
 			return nil, err
 		}
 		admission = nil
-		lock, err := acquireFileLock(ctx, recordPath+".lock")
-		if err != nil {
+		if err := checkExecutionDeadline(ctx, job.Deadline); err != nil {
 			return nil, err
 		}
-		defer lock.Close()
-		record, found, err = r.loadIdempotency(recordPath)
-		if err != nil || !found {
-			return nil, errors.Join(errors.New("connector: idempotency record disappeared while waiting for its lock"), err)
+		if record.RequestHash != requestHash || !record.Deadline.Equal(job.Deadline) {
+			return nil, errors.New("connector: request identity was reused with different content or deadline")
 		}
 		return replayIdempotency(job.IdempotencyID, record)
 	}
-	count, used, err := r.compactIdempotency(ctx, time.Now().UTC())
-	if err != nil {
+	if err := checkExecutionDeadline(ctx, job.Deadline); err != nil {
 		return nil, err
 	}
-	if count >= maxIdempotencyRecords || used+idempotencyRecordReserve > maxIdempotencyBytes {
-		return nil, errors.New("connector: durable idempotency storage is full; reconcile indeterminate records or wait for terminal-record retention")
-	}
-	lock, err := acquireFileLock(ctx, recordPath+".lock")
-	if err != nil {
-		return nil, err
-	}
-	defer lock.Close()
-	if _, found, err := r.loadIdempotency(recordPath); err != nil || found {
-		return nil, errors.Join(errors.New("connector: idempotency record appeared during serialized admission"), err)
-	}
-	record = idempotencyRecord{Version: 1, Status: "indeterminate", JobID: job.JobID, AttemptToken: job.AttemptToken, CreatedAt: time.Now().UTC(), ReservedBytes: idempotencyRecordReserve}
+	record = idempotencyRecord{Version: 2, Status: "indeterminate", JobID: job.JobID, AttemptToken: job.AttemptToken, CreatedAt: time.Now().UTC(), ReservedBytes: idempotencyRecordReserve, Deadline: job.Deadline, RequestHash: requestHash}
 	if err := r.saveIdempotency(recordPath, record); err != nil {
 		return nil, err
 	}
@@ -932,11 +1093,25 @@ func (r *Runtime) executeOnce(ctx context.Context, job protocol.JobRequest, exec
 		return nil, err
 	}
 	admission = nil
+	if err := checkExecutionDeadline(ctx, job.Deadline); err != nil {
+		return nil, err
+	}
 	output, executeErr := execute()
+	if executeErr == nil {
+		if len(output) > protocol.MaxJobPayloadBytes {
+			executeErr = errors.New("connector: output exceeds request payload limit")
+		} else {
+			record.Status, record.Output, record.ReservedBytes = "completed", output, 0
+			_, executeErr = marshalIdempotency(record)
+		}
+	}
 	if executeErr != nil {
-		record.Status, record.Error, record.ReservedBytes = "failed", boundedError(executeErr), 0
+		record.Status, record.Output, record.Error, record.ReservedBytes = "failed", nil, boundedError(executeErr), 0
 		if err := r.saveIdempotency(recordPath, record); err != nil {
 			return nil, errors.Join(executeErr, err)
+		}
+		if record.Error != executeErr.Error() {
+			return nil, errors.New(record.Error)
 		}
 		return nil, executeErr
 	}
@@ -945,6 +1120,30 @@ func (r *Runtime) executeOnce(ctx context.Context, job protocol.JobRequest, exec
 		return nil, err
 	}
 	return output, nil
+}
+
+func checkExecutionDeadline(ctx context.Context, deadline time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if deadline.IsZero() {
+		return errors.New("connector: request execution deadline is required")
+	}
+	if !deadline.After(time.Now()) {
+		return context.DeadlineExceeded
+	}
+	return nil
+}
+
+func idempotencyRequestHash(job protocol.JobRequest) (string, error) {
+	// Attempts and delivery job IDs are transport metadata, not request identity.
+	job.JobID, job.AttemptToken, job.IdempotencyID = "", "", ""
+	job.Deadline = job.Deadline.UTC()
+	body, err := json.Marshal(job)
+	if err != nil {
+		return "", err
+	}
+	return protocol.HashJSON(body)
 }
 
 func replayIdempotency(id string, record idempotencyRecord) (json.RawMessage, error) {
@@ -963,7 +1162,7 @@ func replayIdempotency(id string, record idempotencyRecord) (json.RawMessage, er
 func boundedError(err error) string {
 	message := err.Error()
 	if len(message) > maxIdempotencyErrorBytes {
-		return message[:maxIdempotencyErrorBytes]
+		return "connector: operation failed with an error exceeding the durable error limit"
 	}
 	return message
 }

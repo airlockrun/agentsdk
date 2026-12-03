@@ -13,6 +13,7 @@ import (
 	"github.com/airlockrun/agentsdk/chatruntime"
 	"github.com/airlockrun/agentsdk/jsexec"
 	"github.com/airlockrun/agentsdk/wire"
+	"github.com/airlockrun/goai/message"
 	"github.com/airlockrun/goai/stream"
 	"github.com/airlockrun/goai/testutil"
 	"github.com/airlockrun/goai/tool"
@@ -269,6 +270,260 @@ func js(id string) stream.Event {
 func addChild(in *Input) {
 	in.Definition.Subagents = []string{"research"}
 	in.Subagents = []wire.AgentDefinition{{Slug: "research", InputSchema: json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}`)}}
+}
+
+func singleResult(t *testing.T, in Input, id string) session.Message {
+	t.Helper()
+	history, err := in.Store.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls, results := 0, 0
+	var result session.Message
+	for _, msg := range history {
+		for _, part := range msg.Parts {
+			if part.Tool == nil || part.Tool.CallID != id {
+				continue
+			}
+			if part.Tool.Result {
+				results++
+				result = msg
+			} else {
+				calls++
+			}
+		}
+	}
+	if calls != 1 || results != 1 {
+		t.Fatalf("call %s: calls=%d results=%d history=%+v", id, calls, results, history)
+	}
+	return result
+}
+
+func TestRunCapturedRejectionsPreserveOrderedSiblings(t *testing.T) {
+	for _, tc := range []struct{ name, tool, args string }{
+		{"unknown", "unknown", `{}`},
+		{"malformed", "run_js", `{"code":`},
+		{"nonobject", "run_js", `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in, model := input(batch(call("invalid", tc.tool, tc.args), js("effect"), complete("done"), call("invalid-tail", "unknown", `{}`), js("denied")))
+			e := &executor{}
+			in.ExecutorFactory = func(context.Context, []capability.Definition) (jsexec.Session, error) { return e, nil }
+			result, err := Run(t.Context(), in)
+			if err != nil || result == nil || !result.Submitted || e.calls != 1 || len(model.Requests()) != 1 || strings.Join(in.Controller.(*controller).log, ",") != "model,complete" {
+				t.Fatalf("result=%+v error=%v executor=%+v requests=%d", result, err, e, len(model.Requests()))
+			}
+			for _, id := range []string{"invalid", "invalid-tail"} {
+				m := singleResult(t, in, id)
+				if m.Parts[0].Tool.Outcome != "error" {
+					t.Fatalf("rejected call %s lost its error: %+v", id, m)
+				}
+			}
+			if m := singleResult(t, in, "denied"); m.Parts[0].Tool.Outcome != "denied" {
+				t.Fatal("valid tail executed after submit")
+			}
+			for _, id := range []string{"effect", "done"} {
+				singleResult(t, in, id)
+			}
+			cp, err := in.Store.LoadCheckpoint(t.Context())
+			if err != nil || cp.Next != 3 || validateCheckpoint(cp, in.Definition.ContractHash) != nil {
+				t.Fatalf("checkpoint=%+v error=%v", cp, err)
+			}
+			captured, err := capturedToolResults(cp.Response, cp.Calls)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, saved := range in.Store.(*memoryStore).saves {
+				if saved.Phase == PhaseDispatch {
+					if _, settled := captured[saved.Calls[saved.Next].ID]; settled {
+						t.Fatal("already-settled rejection entered native dispatch")
+					}
+				}
+			}
+			if _, err := Run(t.Context(), in); err != nil || e.calls != 1 || len(model.Requests()) != 1 || in.Controller.(*controller).completeCalls != 1 {
+				t.Fatalf("completed run replayed: %v", err)
+			}
+		})
+	}
+}
+
+func TestRunCapturedRejectionCorrectionAndBudget(t *testing.T) {
+	for _, limit := range []int{1, 2} {
+		t.Run(fmt.Sprint(limit), func(t *testing.T) {
+			in, model := input(batch(call("invalid", "unknown", `{}`)), batch(complete("done")))
+			control := in.Controller.(*controller)
+			control.limit = limit
+			in.Definition.Budget.Steps = int64(limit)
+			result, err := Run(t.Context(), in)
+			if limit == 1 {
+				if err == nil || !strings.Contains(err.Error(), "step budget exceeded") || result != nil || len(model.Requests()) != 1 || control.completeCalls != 0 {
+					t.Fatalf("budget bypass: result=%+v error=%v controller=%+v", result, err, control)
+				}
+			} else {
+				if err != nil || result == nil || !result.Submitted || len(model.Requests()) != 2 || control.completeCalls != 1 {
+					t.Fatalf("correction result=%+v error=%v controller=%+v", result, err, control)
+				}
+				pairs := 0
+				for _, msg := range model.Requests()[1].Messages {
+					for _, part := range msg.Content.Parts {
+						if p, ok := part.(message.ToolResultPart); ok && p.ToolCallID == "invalid" {
+							pairs++
+							if p.ToolName != "unknown" || message.ToolOutcome(p.Output) != "error" {
+								t.Fatalf("incorrect correction result: %+v", p)
+							}
+						}
+					}
+				}
+				if pairs != 1 {
+					t.Fatalf("next model request has %d results for one rejected call", pairs)
+				}
+			}
+			singleResult(t, in, "invalid")
+		})
+	}
+}
+
+func TestRunCapturedRejectionRecovery(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		phase   Phase
+		next    int
+		after   bool
+		effects int
+	}{
+		{"capture committed", PhaseTools, 0, true, 1},
+		{"rejection cursor uncommitted", PhaseTools, 1, false, 1},
+		{"rejection cursor committed", PhaseTools, 1, true, 1},
+		{"effect admission uncommitted", PhaseDispatch, 1, false, 1},
+		{"effect admission committed", PhaseDispatch, 1, true, 0},
+		{"effect outcome uncommitted", PhaseTools, 2, false, 1},
+		{"effect outcome committed", PhaseTools, 2, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in, model := input(batch(call("invalid", "unknown", `{}`), js("effect"), complete("done")))
+			e := &executor{}
+			in.ExecutorFactory = func(context.Context, []capability.Definition) (jsexec.Session, error) { return e, nil }
+			store := in.Store.(*memoryStore)
+			store.fail = func(cp *Checkpoint) bool { return cp.Phase == tc.phase && cp.Next == tc.next }
+			store.failAfter = tc.after
+			if _, err := Run(t.Context(), in); !errors.Is(err, errCrash) {
+				t.Fatalf("checkpoint fault not observed: %v", err)
+			}
+			cp, err := store.LoadCheckpoint(t.Context())
+			if err != nil || validateCheckpoint(cp, in.Definition.ContractHash) != nil {
+				t.Fatalf("persisted journal invalid: %+v %v", cp, err)
+			}
+			result, err := Run(t.Context(), in)
+			if err != nil || result == nil || !result.Submitted || e.calls != tc.effects || len(model.Requests()) != 1 || in.Controller.(*controller).completeCalls != 1 {
+				t.Fatalf("resume result=%+v error=%v effects=%d expected=%d requests=%d", result, err, e.calls, tc.effects, len(model.Requests()))
+			}
+			singleResult(t, in, "invalid")
+			singleResult(t, in, "effect")
+			singleResult(t, in, "done")
+			if _, err := Run(t.Context(), in); err != nil || e.calls != tc.effects || in.Controller.(*controller).completeCalls != 1 {
+				t.Fatalf("completed resume replayed an effect: %v", err)
+			}
+		})
+	}
+}
+
+func TestCapturedToolResultsPreserveOutput(t *testing.T) {
+	metadata := map[string]any{"fixture": map[string]any{"opaque": "retained"}}
+	for _, output := range []message.ToolResultOutput{
+		message.ErrorTextOutput{Value: "rejected exactly once", ProviderOptions: metadata},
+		message.ErrorJSONOutput{Value: json.RawMessage(`{"detail":"rejected","n":9007199254740993}`), ProviderOptions: metadata},
+	} {
+		t.Run(fmt.Sprintf("%T", output), func(t *testing.T) {
+			raw := message.NewToolMessage("second", "run_js", output)
+			raw.ProviderOptions = metadata
+			raw.Content.Parts[0] = message.ToolResultPart{ToolCallID: "second", ToolName: "run_js", Output: output, ProviderOptions: metadata}
+			persisted := session.FromGoAIMessage(raw)
+			persisted.ID = "captured-result"
+			results, err := capturedToolResults([]session.Message{persisted}, []Call{{ID: "first", Name: "run_js"}, {ID: "second", Name: "run_js"}})
+			if err != nil || len(results) != 1 || !reflect.DeepEqual(results["second"], persisted) {
+				t.Fatalf("result identity/content lost: %+v %v", results, err)
+			}
+			if _, exists := results["first"]; exists {
+				t.Fatal("result matched by tool name instead of exact call ID")
+			}
+			converted := session.MessagesToGoAI([]session.Message{results["second"]})[0].Content.Parts[0].(message.ToolResultPart)
+			if message.ToolOutputWire(converted.Output) != message.ToolOutputWire(output) || !reflect.DeepEqual(converted.ProviderOptions, metadata) {
+				t.Fatalf("structured error/metadata changed: %+v", converted)
+			}
+		})
+	}
+}
+
+func TestCapturedToolResultsRejectUnexpectedProvenance(t *testing.T) {
+	base := session.FromGoAIMessage(message.NewToolMessage("call", "run_js", message.ErrorTextOutput{Value: "invalid input"}))
+	for _, tc := range []struct {
+		name string
+		edit func(*[]session.Message, *[]Call)
+	}{
+		{"orphan ID", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts[0].Tool.CallID = "other" }},
+		{"mismatched name", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts[0].Tool.Name = "other" }},
+		{"duplicate result", func(r *[]session.Message, _ *[]Call) { *r = append(*r, clone((*r)[0])) }},
+		{"provider execution", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts[0].Tool.ProviderExecuted = true }},
+		{"success", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts[0].Tool.Outcome = "success" }},
+		{"denial", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts[0].Tool.Outcome = "denied" }},
+		{"untyped output", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts[0].Tool.OutputType = "" }},
+		{"malformed error JSON", func(r *[]session.Message, _ *[]Call) {
+			(*r)[0].Parts[0].Tool.OutputType, (*r)[0].Parts[0].Tool.Output = "error-json", "{"
+		}},
+		{"wrong role", func(r *[]session.Message, _ *[]Call) { (*r)[0].Role = "assistant" }},
+		{"extra part", func(r *[]session.Message, _ *[]Call) {
+			(*r)[0].Parts = append((*r)[0].Parts, session.Part{Type: "text", Text: "must not disappear"})
+		}},
+		{"extra text", func(r *[]session.Message, _ *[]Call) { (*r)[0].Content = "must not disappear" }},
+		{"missing result", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts = nil }},
+		{"result discriminator", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts[0].Tool.Result = false }},
+		{"part discriminator", func(r *[]session.Message, _ *[]Call) { (*r)[0].Parts[0].Type = "text" }},
+		{"empty call ID", func(_ *[]session.Message, c *[]Call) { (*c)[0].ID = "" }},
+		{"duplicate call ID", func(_ *[]session.Message, c *[]Call) { *c = append(*c, (*c)[0]) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			response, calls := []session.Message{clone(base)}, []Call{{ID: "call", Name: "run_js"}}
+			tc.edit(&response, &calls)
+			if _, err := capturedToolResults(response, calls); err == nil {
+				t.Fatal("unexpected captured result accepted")
+			}
+		})
+	}
+}
+
+func TestCheckpointCapturedResultProvenance(t *testing.T) {
+	in, _ := input(batch(call("invalid", "unknown", `{}`), complete("done")))
+	if _, err := Run(t.Context(), in); err != nil {
+		t.Fatal(err)
+	}
+	base, err := in.Store.LoadCheckpoint(t.Context())
+	if err != nil || validateCheckpoint(base, in.Definition.ContractHash) != nil {
+		t.Fatalf("invalid fixture checkpoint: %+v %v", base, err)
+	}
+	for _, tc := range []struct {
+		name string
+		edit func(*Checkpoint)
+	}{
+		{"changed result ID", func(cp *Checkpoint) { cp.Calls[0].Result.ID = "other" }},
+		{"changed call ID", func(cp *Checkpoint) { cp.Calls[0].Result.Parts[0].Tool.CallID = "other" }},
+		{"changed name", func(cp *Checkpoint) { cp.Calls[0].Result.Parts[0].Tool.Name = "other" }},
+		{"changed output", func(cp *Checkpoint) { cp.Calls[0].Result.Parts[0].Tool.Output = "changed" }},
+		{"missing durable ID", func(cp *Checkpoint) { cp.Response[1].ID = "" }},
+		{"settled call marked dispatching", func(cp *Checkpoint) {
+			cp.Phase, cp.Reply, cp.Next = PhaseDispatch, nil, 0
+			for i := range cp.Calls {
+				cp.Calls[i].Result = nil
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cp := clone(base)
+			tc.edit(cp)
+			if err := validateCheckpoint(cp, in.Definition.ContractHash); err == nil {
+				t.Fatal("corrupt captured-result provenance accepted")
+			}
+		})
+	}
 }
 
 func TestRunCompletionAndOrderedTail(t *testing.T) {

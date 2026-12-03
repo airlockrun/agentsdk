@@ -22,7 +22,7 @@ const HostProtocolVersion = 2
 
 // ChildProtocolVersion identifies connector-child initialization and readiness
 // over the framed stdin/stdout protocol.
-const ChildProtocolVersion = 1
+const ChildProtocolVersion = 2
 
 const (
 	MaxChildFrameBytes            = 8 << 20
@@ -83,7 +83,23 @@ func SummarizeManifest(manifest Manifest) HostedConnectorManifest {
 }
 
 func ValidateHostedConnectorManifest(manifest HostedConnectorManifest) error {
-	if manifest.ProtocolMajor != Major || manifest.ProtocolMinor < 0 || manifest.ProtocolMinor > math.MaxInt32 || strings.TrimSpace(manifest.ArtifactVersion) == "" || len(manifest.ArtifactVersion) > 256 || len(manifest.Features) > 64 {
+	if manifest.ProtocolMajor != Major {
+		return errors.New("connector protocol: unsupported hosted manifest protocol")
+	}
+	return validateHostedConnectorManifestStructure(manifest)
+}
+
+// ValidateStoredHostedConnectorManifest validates inventory observations and
+// persisted summaries, independently of execution compatibility.
+func ValidateStoredHostedConnectorManifest(manifest HostedConnectorManifest) error {
+	if manifest.ProtocolMajor != 1 && manifest.ProtocolMajor != Major {
+		return errors.New("connector protocol: unsupported stored hosted manifest protocol")
+	}
+	return validateHostedConnectorManifestStructure(manifest)
+}
+
+func validateHostedConnectorManifestStructure(manifest HostedConnectorManifest) error {
+	if manifest.ProtocolMinor < 0 || manifest.ProtocolMinor > math.MaxInt32 || strings.TrimSpace(manifest.ArtifactVersion) == "" || len(manifest.ArtifactVersion) > 256 || len(manifest.Features) > 64 {
 		return errors.New("connector protocol: invalid hosted manifest summary")
 	}
 	if err := ValidateArtifactDigest(manifest.ArtifactDigest); err != nil {
@@ -173,7 +189,7 @@ func ValidateHostSyncRequest(request HostSyncRequest) error {
 			return fmt.Errorf("connector protocol: duplicate installation ID %q", connector.InstallationID)
 		}
 		seen[connector.InstallationID] = true
-		if err := ValidateHostedConnectorManifest(connector.Manifest); err != nil {
+		if err := ValidateStoredHostedConnectorManifest(connector.Manifest); err != nil {
 			return err
 		}
 		if !validReadiness(connector.Readiness) {
@@ -261,7 +277,7 @@ func validateInventoryRevision(revision uint64) error {
 }
 
 func validateObservedConnectorArtifact(slot string, artifact ObservedConnectorArtifact) error {
-	if err := ValidateManifest(artifact.Manifest); err != nil {
+	if err := ValidateStoredManifest(artifact.Manifest); err != nil {
 		return fmt.Errorf("connector protocol: invalid %s manifest: %w", slot, err)
 	}
 	manifestJSON, err := json.Marshal(artifact.Manifest)

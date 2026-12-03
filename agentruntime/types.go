@@ -43,7 +43,8 @@ type Store interface {
 	// payload, not a buffer to replay on LoadCheckpoint. See package documentation.
 	// PhaseSubmitted commits the draft, immutable artifact resolution and bound
 	// review scheduling (or autoaccept) in the same transaction. cp.Calls[cp.Next-1]
-	// identifies the submit call; subsequent results deny the rest of its batch.
+	// identifies the submit call. Unexecuted native tails receive denied results;
+	// captured validation failures retain their committed error results.
 	SaveCheckpoint(context.Context, *Checkpoint) error
 }
 

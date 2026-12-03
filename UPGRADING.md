@@ -7,6 +7,30 @@ complete final migration from earlier stable and prerelease SDKs. Apply only the
 instructions relevant to the application's source. An application already on
 v0.8.1 receives no instructions when rebuilding against v0.8.1.
 
+## v0.13.0
+
+Rebuild affected apps, connector binaries and Airlock together for connector
+protocol major 2 / child protocol 2 and request lifetime contract 2. Keep retained
+contract-1 task records and child `jobs/` journals for observation/reconciliation;
+do not deliver those tasks as contract 2 or rewrite their request hashes.
+
+Remove `connector.CommandOptions.Idempotent`. Every operation has the same
+deadline-bound replay protection. Create `request, err := connector.NewRequest(ctx)`
+and pass it explicitly after the handle to `CallConnector`, or after `ctx` to
+directory methods. Reuse the same request for a retry, never regenerate its ID
+or deadline. `StartConnectorJob` takes `agentsdk.ConnectorJobOptions{Request:
+request, Deadline: executionDeadline}` instead of a UUID. Orchestration requests
+require `RequestID`, `RequestDeadline`, and a separate execution `Deadline`.
+Admission expires within 30 seconds; long execution does not extend admission.
+Directory `Import`/`Export` also take `ConnectorJobOptions` and return typed
+`ConnectorJobHandle` values; call `Wait`/`Get` separately. Export success contains
+the finalized application `FileInfo`. Persist task IDs and restore observation
+with `OpenImportTask`/`OpenExportTask` without re-admission. Large-transfer
+preparation and execution are durable host work, not part of the 30-second
+admission request.
+Waiting timeout does not cancel a task. Cancellation and timeout do not roll back
+side effects; an interrupted request can have an unknown outcome.
+
 ## v0.12.0
 
 Replace app `AddInstruction(&agentsdk.Instruction{...})` registrations with ordered

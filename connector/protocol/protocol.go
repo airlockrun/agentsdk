@@ -21,10 +21,21 @@ import (
 )
 
 const (
-	Major = 1
+	Major = 2
 	Minor = 0
 
-	FeatureHostedChildV1 = "hosted-child-v1"
+	FeatureHostedChildV2 = "hosted-child-v2"
+
+	// RequestTTL bounds admission identities independently of task execution.
+	RequestTTL = 30 * time.Second
+	// RequestClockSkew permits a caller clock ahead of the admission host. It
+	// never extends request deadlines or the TTL measured from the UUID timestamp.
+	RequestClockSkew             = 5 * time.Second
+	RequestContractVersion       = 2
+	RequestIDHeader              = "Airlock-Request-ID"
+	RequestDeadlineHeader        = "Airlock-Request-Deadline"
+	ExecutionDeadlineHeader      = "Airlock-Execution-Deadline"
+	RequestContractVersionHeader = "Airlock-Request-Contract-Version"
 
 	// MaxEnvelopeBytes matches Airlock's connector protocol request limit.
 	MaxEnvelopeBytes = 1 << 20
@@ -144,17 +155,18 @@ const (
 )
 
 type JobRequest struct {
-	JobID            string          `json:"jobId"`
-	AttemptToken     string          `json:"attemptToken"`
-	IdempotencyID    string          `json:"idempotencyId"`
-	Kind             JobKind         `json:"kind"`
-	Operation        string          `json:"operation"`
-	Revision         int             `json:"revision"`
-	Mode             CommandMode     `json:"mode,omitempty"`
-	InputSchemaHash  string          `json:"inputSchemaHash,omitempty"`
-	OutputSchemaHash string          `json:"outputSchemaHash,omitempty"`
-	Input            json.RawMessage `json:"input"`
-	Deadline         time.Time       `json:"deadline"`
+	RequestContractVersion int             `json:"requestContractVersion"`
+	JobID                  string          `json:"jobId"`
+	AttemptToken           string          `json:"attemptToken"`
+	IdempotencyID          string          `json:"idempotencyId"`
+	Kind                   JobKind         `json:"kind"`
+	Operation              string          `json:"operation"`
+	Revision               int             `json:"revision"`
+	Mode                   CommandMode     `json:"mode,omitempty"`
+	InputSchemaHash        string          `json:"inputSchemaHash,omitempty"`
+	OutputSchemaHash       string          `json:"outputSchemaHash,omitempty"`
+	Input                  json.RawMessage `json:"input"`
+	Deadline               time.Time       `json:"deadline"`
 }
 
 type JobEvent struct {
@@ -175,13 +187,15 @@ type JobCompletion struct {
 }
 
 type CommandCallRequest struct {
-	RequestID        string          `json:"requestId,omitempty"`
-	Revision         int             `json:"revision"`
-	Mode             CommandMode     `json:"mode"`
-	InputSchemaHash  string          `json:"inputSchemaHash"`
-	OutputSchemaHash string          `json:"outputSchemaHash"`
-	Input            json.RawMessage `json:"input"`
-	Deadline         *time.Time      `json:"deadline,omitempty"`
+	RequestContractVersion int             `json:"requestContractVersion"`
+	RequestID              string          `json:"requestId"`
+	RequestDeadline        time.Time       `json:"requestDeadline"`
+	Revision               int             `json:"revision"`
+	Mode                   CommandMode     `json:"mode"`
+	InputSchemaHash        string          `json:"inputSchemaHash"`
+	OutputSchemaHash       string          `json:"outputSchemaHash"`
+	Input                  json.RawMessage `json:"input"`
+	Deadline               *time.Time      `json:"deadline,omitempty"`
 }
 
 type CommandCallResponse struct {
@@ -299,16 +313,18 @@ const (
 )
 
 type OrchestrationRequest struct {
-	RequestID      string                `json:"requestId"`
-	Targets        TargetSelector        `json:"targets"`
-	Strategy       OrchestrationStrategy `json:"strategy"`
-	OfflinePolicy  OfflinePolicy         `json:"offlinePolicy"`
-	MaxConcurrency int                   `json:"maxConcurrency,omitempty"`
-	BatchSize      int                   `json:"batchSize,omitempty"`
-	CanaryCount    int                   `json:"canaryCount,omitempty"`
-	Quorum         int                   `json:"quorum,omitempty"`
-	Deadline       *time.Time            `json:"deadline,omitempty"`
-	Command        CommandCallRequest    `json:"command"`
+	RequestContractVersion int                   `json:"requestContractVersion"`
+	RequestID              string                `json:"requestId"`
+	RequestDeadline        time.Time             `json:"requestDeadline"`
+	Targets                TargetSelector        `json:"targets"`
+	Strategy               OrchestrationStrategy `json:"strategy"`
+	OfflinePolicy          OfflinePolicy         `json:"offlinePolicy"`
+	MaxConcurrency         int                   `json:"maxConcurrency,omitempty"`
+	BatchSize              int                   `json:"batchSize,omitempty"`
+	CanaryCount            int                   `json:"canaryCount,omitempty"`
+	Quorum                 int                   `json:"quorum,omitempty"`
+	Deadline               *time.Time            `json:"deadline,omitempty"`
+	Command                CommandCallRequest    `json:"command"`
 }
 
 func ValidateContractID(id string) error {
@@ -387,8 +403,24 @@ func ValidateRequirement(r Requirement) error {
 }
 
 func ValidateManifest(m Manifest) error {
-	if m.ProtocolMajor != Major || m.ProtocolMinor < 0 || m.ProtocolMinor > math.MaxInt32 {
+	if m.ProtocolMajor != Major {
 		return fmt.Errorf("connector protocol: unsupported protocol %d.%d", m.ProtocolMajor, m.ProtocolMinor)
+	}
+	return validateManifestStructure(m)
+}
+
+// ValidateStoredManifest validates supported persisted artifact metadata without
+// granting execution compatibility. Activation uses ValidateManifest.
+func ValidateStoredManifest(m Manifest) error {
+	if m.ProtocolMajor != 1 && m.ProtocolMajor != Major {
+		return fmt.Errorf("connector protocol: unsupported stored protocol %d.%d", m.ProtocolMajor, m.ProtocolMinor)
+	}
+	return validateManifestStructure(m)
+}
+
+func validateManifestStructure(m Manifest) error {
+	if m.ProtocolMinor < 0 || m.ProtocolMinor > math.MaxInt32 {
+		return fmt.Errorf("connector protocol: invalid protocol minor %d", m.ProtocolMinor)
 	}
 	if err := ValidateKind(m.Interface.Kind); err != nil {
 		return err

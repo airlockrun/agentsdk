@@ -13,7 +13,7 @@ func atomicWrite(path string, body []byte, mode os.FileMode) error {
 	if err := ensurePrivateDirectory(directory); err != nil {
 		return err
 	}
-	temporary, err := os.CreateTemp(directory, ".write-*")
+	temporary, err := os.CreateTemp(directory, ".write-"+filepath.Base(path)+"-*")
 	if err != nil {
 		return err
 	}

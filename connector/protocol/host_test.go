@@ -12,7 +12,7 @@ import (
 
 func TestChildFramesRoundTripAndRejectUnknownFields(t *testing.T) {
 	var stream bytes.Buffer
-	input := ChildInitialize{ProtocolVersion: 1, InstallationID: "one", StateDirectory: "/state", Settings: []byte(`{}`)}
+	input := ChildInitialize{ProtocolVersion: ChildProtocolVersion, InstallationID: "one", StateDirectory: "/state", Settings: []byte(`{}`)}
 	if err := NewChildEncoder(&stream).Encode(ChildEnvelope{Type: ChildMessageInitialize, Initialize: &input}); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestChildFramesRoundTripAndRejectUnknownFields(t *testing.T) {
 }
 
 func TestHostAndChildProtocolVersions(t *testing.T) {
-	if HostProtocolVersion != 2 || ChildProtocolVersion != 1 {
+	if HostProtocolVersion != 2 || ChildProtocolVersion != 2 {
 		t.Fatalf("host = %d, child = %d", HostProtocolVersion, ChildProtocolVersion)
 	}
 	for _, test := range []struct {
@@ -45,7 +45,7 @@ func TestHostAndChildProtocolVersions(t *testing.T) {
 		valid   bool
 	}{
 		{name: "management-v2", version: 2, valid: true},
-		{name: "child-v1-not-management", version: 1},
+		{name: "unsupported-v1", version: 1},
 		{name: "missing", version: 0},
 		{name: "unknown", version: 3},
 	} {
@@ -323,6 +323,39 @@ func TestInventoryMutationCarriesRollbackManifest(t *testing.T) {
 	}
 	if !bytes.Contains(body, []byte(`"rollback":{"manifest":`)) || bytes.Contains(body, []byte(`"settingsValues"`)) {
 		t.Fatalf("unexpected mutation JSON: %s", body)
+	}
+}
+
+func TestInventoryPreservesV1ArtifactsWithoutExecutionAdmission(t *testing.T) {
+	for _, slot := range []string{"active", "rollback"} {
+		t.Run(slot, func(t *testing.T) {
+			request := validInventoryMutation(t)
+			v1 := *request.Active
+			v1.Manifest.ProtocolMajor = 1
+			v1.Manifest.Features = []string{"hosted-child-v1"}
+			if slot == "active" {
+				request.Active = &v1
+			} else {
+				request.Rollback = &v1
+			}
+			if err := ValidateHostConnectorInventoryMutationRequest(request); err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateManifest(v1.Manifest); err == nil {
+				t.Fatal("inventory preservation admitted V1 execution")
+			}
+			summary := SummarizeManifest(v1.Manifest)
+			if err := ValidateStoredHostedConnectorManifest(summary); err != nil {
+				t.Fatal(err)
+			}
+			if err := ValidateHostedConnectorManifest(summary); err == nil {
+				t.Fatal("V1 summary was marked execution-compatible")
+			}
+			v1.Manifest.ArtifactDigest = "invalid"
+			if err := ValidateHostConnectorInventoryMutationRequest(request); err == nil {
+				t.Fatal("stored V1 artifact bypassed digest validation")
+			}
+		})
 	}
 }
 
