@@ -44,7 +44,6 @@ type CommandOptions struct {
 	Timeout        time.Duration
 	MaxInputBytes  int64
 	MaxOutputBytes int64
-	Idempotent     bool
 }
 
 type Command[In, Out any] struct {
@@ -53,7 +52,6 @@ type Command[In, Out any] struct {
 	timeout        time.Duration
 	maxInputBytes  int64
 	maxOutputBytes int64
-	idempotent     bool
 }
 
 func DefineCommand[In, Out any](contract Contract, name string, options CommandOptions) Command[In, Out] {
@@ -88,7 +86,7 @@ func DefineCommand[In, Out any](contract Contract, name string, options CommandO
 			InputSchemaHash: hash(inSchema), OutputSchemaHash: hash(outSchema),
 		},
 		timeout: options.Timeout, maxInputBytes: options.MaxInputBytes,
-		maxOutputBytes: options.MaxOutputBytes, idempotent: options.Idempotent,
+		maxOutputBytes: options.MaxOutputBytes,
 	}
 }
 
@@ -126,7 +124,7 @@ func (c Command[In, Out]) Handle(runtime *Runtime, handler Handler[In, Out]) {
 	}
 	runtime.registerCommand(commandRegistration{
 		descriptor: c.Descriptor(), timeout: c.timeout, maxInputBytes: c.maxInputBytes,
-		maxOutputBytes: c.maxOutputBytes, idempotent: c.idempotent,
+		maxOutputBytes: c.maxOutputBytes,
 		handle: func(ctx Context, raw json.RawMessage) (json.RawMessage, error) {
 			var input In
 			if err := strictUnmarshal(raw, &input); err != nil {

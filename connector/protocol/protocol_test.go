@@ -3,6 +3,7 @@ package protocol
 import (
 	"encoding/json"
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -66,6 +67,25 @@ func TestValidateManifest(t *testing.T) {
 	manifest.Interface.Commands[0].Revision = 0
 	if err := ValidateManifest(manifest); err == nil {
 		t.Fatal("ValidateManifest accepted revision zero")
+	}
+}
+
+func TestStoredManifestValidationDoesNotGrantExecutionCompatibility(t *testing.T) {
+	for _, major := range []int{1, Major, Major + 1} {
+		t.Run(strconv.Itoa(major), func(t *testing.T) {
+			manifest := validProtocolTestManifest(t)
+			manifest.ProtocolMajor = major
+			if err := ValidateStoredManifest(manifest); (err == nil) != (major == 1 || major == Major) {
+				t.Fatalf("stored protocol %d: %v", major, err)
+			}
+			if err := ValidateManifest(manifest); (err == nil) != (major == Major) {
+				t.Fatalf("executable protocol %d: %v", major, err)
+			}
+			manifest.InterfaceHash = strings.Repeat("0", 64)
+			if err := ValidateStoredManifest(manifest); err == nil {
+				t.Fatal("stored manifest bypassed its structural hash validation")
+			}
+		})
 	}
 }
 

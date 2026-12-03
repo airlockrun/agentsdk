@@ -14398,14 +14398,17 @@ func (x *TransferResourceOwnershipRequest) GetNewOwnerUserId() string {
 }
 
 type UsageSummary struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Calls         int64                  `protobuf:"varint,1,opt,name=calls,proto3" json:"calls,omitempty"`
-	TokensIn      int64                  `protobuf:"varint,2,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
-	TokensOut     int64                  `protobuf:"varint,3,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
-	TokensCached  int64                  `protobuf:"varint,4,opt,name=tokens_cached,json=tokensCached,proto3" json:"tokens_cached,omitempty"`
-	CostTotal     float64                `protobuf:"fixed64,5,opt,name=cost_total,json=costTotal,proto3" json:"cost_total,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	Calls                 int64                  `protobuf:"varint,1,opt,name=calls,proto3" json:"calls,omitempty"`
+	TokensIn              int64                  `protobuf:"varint,2,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
+	TokensOut             int64                  `protobuf:"varint,3,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
+	TokensCached          int64                  `protobuf:"varint,4,opt,name=tokens_cached,json=tokensCached,proto3" json:"tokens_cached,omitempty"`
+	CostTotal             *float64               `protobuf:"fixed64,5,opt,name=cost_total,json=costTotal,proto3,oneof" json:"cost_total,omitempty"` // Present only when all calls have base text estimates.
+	KnownCostSubtotal     float64                `protobuf:"fixed64,6,opt,name=known_cost_subtotal,json=knownCostSubtotal,proto3" json:"known_cost_subtotal,omitempty"`
+	UnknownCostCalls      int64                  `protobuf:"varint,7,opt,name=unknown_cost_calls,json=unknownCostCalls,proto3" json:"unknown_cost_calls,omitempty"`
+	UnclassifiedCostCalls int64                  `protobuf:"varint,8,opt,name=unclassified_cost_calls,json=unclassifiedCostCalls,proto3" json:"unclassified_cost_calls,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *UsageSummary) Reset() {
@@ -14467,8 +14470,29 @@ func (x *UsageSummary) GetTokensCached() int64 {
 }
 
 func (x *UsageSummary) GetCostTotal() float64 {
+	if x != nil && x.CostTotal != nil {
+		return *x.CostTotal
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetKnownCostSubtotal() float64 {
 	if x != nil {
-		return x.CostTotal
+		return x.KnownCostSubtotal
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetUnknownCostCalls() int64 {
+	if x != nil {
+		return x.UnknownCostCalls
+	}
+	return 0
+}
+
+func (x *UsageSummary) GetUnclassifiedCostCalls() int64 {
+	if x != nil {
+		return x.UnclassifiedCostCalls
 	}
 	return 0
 }
@@ -14482,13 +14506,16 @@ type UsageByAgent struct {
 	TokensIn     int64                  `protobuf:"varint,5,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
 	TokensOut    int64                  `protobuf:"varint,6,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
 	TokensCached int64                  `protobuf:"varint,7,opt,name=tokens_cached,json=tokensCached,proto3" json:"tokens_cached,omitempty"`
-	CostTotal    float64                `protobuf:"fixed64,8,opt,name=cost_total,json=costTotal,proto3" json:"cost_total,omitempty"`
+	CostTotal    *float64               `protobuf:"fixed64,8,opt,name=cost_total,json=costTotal,proto3,oneof" json:"cost_total,omitempty"`
 	// Current owner of the agent (agents.owner_principal_id), joined live. Empty
 	// when the agent — or its owner — has since been deleted.
-	OwnerEmail    string `protobuf:"bytes,9,opt,name=owner_email,json=ownerEmail,proto3" json:"owner_email,omitempty"`
-	OwnerName     string `protobuf:"bytes,10,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OwnerEmail            string  `protobuf:"bytes,9,opt,name=owner_email,json=ownerEmail,proto3" json:"owner_email,omitempty"`
+	OwnerName             string  `protobuf:"bytes,10,opt,name=owner_name,json=ownerName,proto3" json:"owner_name,omitempty"`
+	KnownCostSubtotal     float64 `protobuf:"fixed64,11,opt,name=known_cost_subtotal,json=knownCostSubtotal,proto3" json:"known_cost_subtotal,omitempty"`
+	UnknownCostCalls      int64   `protobuf:"varint,12,opt,name=unknown_cost_calls,json=unknownCostCalls,proto3" json:"unknown_cost_calls,omitempty"`
+	UnclassifiedCostCalls int64   `protobuf:"varint,13,opt,name=unclassified_cost_calls,json=unclassifiedCostCalls,proto3" json:"unclassified_cost_calls,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *UsageByAgent) Reset() {
@@ -14571,8 +14598,8 @@ func (x *UsageByAgent) GetTokensCached() int64 {
 }
 
 func (x *UsageByAgent) GetCostTotal() float64 {
-	if x != nil {
-		return x.CostTotal
+	if x != nil && x.CostTotal != nil {
+		return *x.CostTotal
 	}
 	return 0
 }
@@ -14591,19 +14618,43 @@ func (x *UsageByAgent) GetOwnerName() string {
 	return ""
 }
 
+func (x *UsageByAgent) GetKnownCostSubtotal() float64 {
+	if x != nil {
+		return x.KnownCostSubtotal
+	}
+	return 0
+}
+
+func (x *UsageByAgent) GetUnknownCostCalls() int64 {
+	if x != nil {
+		return x.UnknownCostCalls
+	}
+	return 0
+}
+
+func (x *UsageByAgent) GetUnclassifiedCostCalls() int64 {
+	if x != nil {
+		return x.UnclassifiedCostCalls
+	}
+	return 0
+}
+
 // Spend grouped by the user who triggered the calls (the run's caller,
 // snapshotted on the ledger row), not the agent owner.
 type UsageByUser struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	UserEmail     string                 `protobuf:"bytes,1,opt,name=user_email,json=userEmail,proto3" json:"user_email,omitempty"`
-	Deleted       bool                   `protobuf:"varint,2,opt,name=deleted,proto3" json:"deleted,omitempty"` // the user has since been deleted (snapshot identity)
-	Calls         int64                  `protobuf:"varint,3,opt,name=calls,proto3" json:"calls,omitempty"`
-	TokensIn      int64                  `protobuf:"varint,4,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
-	TokensOut     int64                  `protobuf:"varint,5,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
-	TokensCached  int64                  `protobuf:"varint,6,opt,name=tokens_cached,json=tokensCached,proto3" json:"tokens_cached,omitempty"`
-	CostTotal     float64                `protobuf:"fixed64,7,opt,name=cost_total,json=costTotal,proto3" json:"cost_total,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	UserEmail             string                 `protobuf:"bytes,1,opt,name=user_email,json=userEmail,proto3" json:"user_email,omitempty"`
+	Deleted               bool                   `protobuf:"varint,2,opt,name=deleted,proto3" json:"deleted,omitempty"` // the user has since been deleted (snapshot identity)
+	Calls                 int64                  `protobuf:"varint,3,opt,name=calls,proto3" json:"calls,omitempty"`
+	TokensIn              int64                  `protobuf:"varint,4,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
+	TokensOut             int64                  `protobuf:"varint,5,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
+	TokensCached          int64                  `protobuf:"varint,6,opt,name=tokens_cached,json=tokensCached,proto3" json:"tokens_cached,omitempty"`
+	CostTotal             *float64               `protobuf:"fixed64,7,opt,name=cost_total,json=costTotal,proto3,oneof" json:"cost_total,omitempty"`
+	KnownCostSubtotal     float64                `protobuf:"fixed64,8,opt,name=known_cost_subtotal,json=knownCostSubtotal,proto3" json:"known_cost_subtotal,omitempty"`
+	UnknownCostCalls      int64                  `protobuf:"varint,9,opt,name=unknown_cost_calls,json=unknownCostCalls,proto3" json:"unknown_cost_calls,omitempty"`
+	UnclassifiedCostCalls int64                  `protobuf:"varint,10,opt,name=unclassified_cost_calls,json=unclassifiedCostCalls,proto3" json:"unclassified_cost_calls,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *UsageByUser) Reset() {
@@ -14679,23 +14730,47 @@ func (x *UsageByUser) GetTokensCached() int64 {
 }
 
 func (x *UsageByUser) GetCostTotal() float64 {
+	if x != nil && x.CostTotal != nil {
+		return *x.CostTotal
+	}
+	return 0
+}
+
+func (x *UsageByUser) GetKnownCostSubtotal() float64 {
 	if x != nil {
-		return x.CostTotal
+		return x.KnownCostSubtotal
+	}
+	return 0
+}
+
+func (x *UsageByUser) GetUnknownCostCalls() int64 {
+	if x != nil {
+		return x.UnknownCostCalls
+	}
+	return 0
+}
+
+func (x *UsageByUser) GetUnclassifiedCostCalls() int64 {
+	if x != nil {
+		return x.UnclassifiedCostCalls
 	}
 	return 0
 }
 
 type UsageByModel struct {
-	state             protoimpl.MessageState `protogen:"open.v1"`
-	ProviderCatalogId string                 `protobuf:"bytes,1,opt,name=provider_catalog_id,json=providerCatalogId,proto3" json:"provider_catalog_id,omitempty"`
-	Model             string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
-	Calls             int64                  `protobuf:"varint,3,opt,name=calls,proto3" json:"calls,omitempty"`
-	TokensIn          int64                  `protobuf:"varint,4,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
-	TokensOut         int64                  `protobuf:"varint,5,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
-	CostTotal         float64                `protobuf:"fixed64,6,opt,name=cost_total,json=costTotal,proto3" json:"cost_total,omitempty"`
-	ProviderSlug      string                 `protobuf:"bytes,7,opt,name=provider_slug,json=providerSlug,proto3" json:"provider_slug,omitempty"` // the configured provider row; distinguishes co-catalog rows
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	ProviderCatalogId     string                 `protobuf:"bytes,1,opt,name=provider_catalog_id,json=providerCatalogId,proto3" json:"provider_catalog_id,omitempty"`
+	Model                 string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	Calls                 int64                  `protobuf:"varint,3,opt,name=calls,proto3" json:"calls,omitempty"`
+	TokensIn              int64                  `protobuf:"varint,4,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
+	TokensOut             int64                  `protobuf:"varint,5,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
+	CostTotal             *float64               `protobuf:"fixed64,6,opt,name=cost_total,json=costTotal,proto3,oneof" json:"cost_total,omitempty"`
+	ProviderSlug          string                 `protobuf:"bytes,7,opt,name=provider_slug,json=providerSlug,proto3" json:"provider_slug,omitempty"` // the configured provider row; distinguishes co-catalog rows
+	KnownCostSubtotal     float64                `protobuf:"fixed64,8,opt,name=known_cost_subtotal,json=knownCostSubtotal,proto3" json:"known_cost_subtotal,omitempty"`
+	UnknownCostCalls      int64                  `protobuf:"varint,9,opt,name=unknown_cost_calls,json=unknownCostCalls,proto3" json:"unknown_cost_calls,omitempty"`
+	UnclassifiedCostCalls int64                  `protobuf:"varint,10,opt,name=unclassified_cost_calls,json=unclassifiedCostCalls,proto3" json:"unclassified_cost_calls,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *UsageByModel) Reset() {
@@ -14764,8 +14839,8 @@ func (x *UsageByModel) GetTokensOut() int64 {
 }
 
 func (x *UsageByModel) GetCostTotal() float64 {
-	if x != nil {
-		return x.CostTotal
+	if x != nil && x.CostTotal != nil {
+		return *x.CostTotal
 	}
 	return 0
 }
@@ -14775,6 +14850,27 @@ func (x *UsageByModel) GetProviderSlug() string {
 		return x.ProviderSlug
 	}
 	return ""
+}
+
+func (x *UsageByModel) GetKnownCostSubtotal() float64 {
+	if x != nil {
+		return x.KnownCostSubtotal
+	}
+	return 0
+}
+
+func (x *UsageByModel) GetUnknownCostCalls() int64 {
+	if x != nil {
+		return x.UnknownCostCalls
+	}
+	return 0
+}
+
+func (x *UsageByModel) GetUnclassifiedCostCalls() int64 {
+	if x != nil {
+		return x.UnclassifiedCostCalls
+	}
+	return 0
 }
 
 type GetUsageResponse struct {
@@ -18322,15 +18418,18 @@ func (x *ListRunHistoryResponse) GetNextCursor() string {
 }
 
 type RunHistoryModel struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Provider      string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
-	Model         string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
-	Calls         int64                  `protobuf:"varint,3,opt,name=calls,proto3" json:"calls,omitempty"`
-	TokensIn      int64                  `protobuf:"varint,4,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
-	TokensOut     int64                  `protobuf:"varint,5,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
-	Cost          float64                `protobuf:"fixed64,6,opt,name=cost,proto3" json:"cost,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	Provider              string                 `protobuf:"bytes,1,opt,name=provider,proto3" json:"provider,omitempty"`
+	Model                 string                 `protobuf:"bytes,2,opt,name=model,proto3" json:"model,omitempty"`
+	Calls                 int64                  `protobuf:"varint,3,opt,name=calls,proto3" json:"calls,omitempty"`
+	TokensIn              int64                  `protobuf:"varint,4,opt,name=tokens_in,json=tokensIn,proto3" json:"tokens_in,omitempty"`
+	TokensOut             int64                  `protobuf:"varint,5,opt,name=tokens_out,json=tokensOut,proto3" json:"tokens_out,omitempty"`
+	Cost                  *float64               `protobuf:"fixed64,6,opt,name=cost,proto3,oneof" json:"cost,omitempty"`
+	KnownCostSubtotal     float64                `protobuf:"fixed64,7,opt,name=known_cost_subtotal,json=knownCostSubtotal,proto3" json:"known_cost_subtotal,omitempty"`
+	UnknownCostCalls      int64                  `protobuf:"varint,8,opt,name=unknown_cost_calls,json=unknownCostCalls,proto3" json:"unknown_cost_calls,omitempty"`
+	UnclassifiedCostCalls int64                  `protobuf:"varint,9,opt,name=unclassified_cost_calls,json=unclassifiedCostCalls,proto3" json:"unclassified_cost_calls,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *RunHistoryModel) Reset() {
@@ -18399,8 +18498,29 @@ func (x *RunHistoryModel) GetTokensOut() int64 {
 }
 
 func (x *RunHistoryModel) GetCost() float64 {
+	if x != nil && x.Cost != nil {
+		return *x.Cost
+	}
+	return 0
+}
+
+func (x *RunHistoryModel) GetKnownCostSubtotal() float64 {
 	if x != nil {
-		return x.Cost
+		return x.KnownCostSubtotal
+	}
+	return 0
+}
+
+func (x *RunHistoryModel) GetUnknownCostCalls() int64 {
+	if x != nil {
+		return x.UnknownCostCalls
+	}
+	return 0
+}
+
+func (x *RunHistoryModel) GetUnclassifiedCostCalls() int64 {
+	if x != nil {
+		return x.UnclassifiedCostCalls
 	}
 	return 0
 }
@@ -19656,15 +19776,19 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x1aUpsertResourceGrantRequest\x12\"\n" +
 	"\fcapabilities\x18\x01 \x03(\tR\fcapabilities\"M\n" +
 	" TransferResourceOwnershipRequest\x12)\n" +
-	"\x11new_owner_user_id\x18\x01 \x01(\tR\x0enewOwnerUserId\"\xa4\x01\n" +
+	"\x11new_owner_user_id\x18\x01 \x01(\tR\x0enewOwnerUserId\"\xce\x02\n" +
 	"\fUsageSummary\x12\x14\n" +
 	"\x05calls\x18\x01 \x01(\x03R\x05calls\x12\x1b\n" +
 	"\ttokens_in\x18\x02 \x01(\x03R\btokensIn\x12\x1d\n" +
 	"\n" +
 	"tokens_out\x18\x03 \x01(\x03R\ttokensOut\x12#\n" +
-	"\rtokens_cached\x18\x04 \x01(\x03R\ftokensCached\x12\x1d\n" +
+	"\rtokens_cached\x18\x04 \x01(\x03R\ftokensCached\x12\"\n" +
 	"\n" +
-	"cost_total\x18\x05 \x01(\x01R\tcostTotal\"\xbc\x02\n" +
+	"cost_total\x18\x05 \x01(\x01H\x00R\tcostTotal\x88\x01\x01\x12.\n" +
+	"\x13known_cost_subtotal\x18\x06 \x01(\x01R\x11knownCostSubtotal\x12,\n" +
+	"\x12unknown_cost_calls\x18\a \x01(\x03R\x10unknownCostCalls\x126\n" +
+	"\x17unclassified_cost_calls\x18\b \x01(\x03R\x15unclassifiedCostCallsB\r\n" +
+	"\v_cost_total\"\xe6\x03\n" +
 	"\fUsageByAgent\x12\x1d\n" +
 	"\n" +
 	"agent_slug\x18\x01 \x01(\tR\tagentSlug\x12\x1d\n" +
@@ -19675,14 +19799,18 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\ttokens_in\x18\x05 \x01(\x03R\btokensIn\x12\x1d\n" +
 	"\n" +
 	"tokens_out\x18\x06 \x01(\x03R\ttokensOut\x12#\n" +
-	"\rtokens_cached\x18\a \x01(\x03R\ftokensCached\x12\x1d\n" +
+	"\rtokens_cached\x18\a \x01(\x03R\ftokensCached\x12\"\n" +
 	"\n" +
-	"cost_total\x18\b \x01(\x01R\tcostTotal\x12\x1f\n" +
+	"cost_total\x18\b \x01(\x01H\x00R\tcostTotal\x88\x01\x01\x12\x1f\n" +
 	"\vowner_email\x18\t \x01(\tR\n" +
 	"ownerEmail\x12\x1d\n" +
 	"\n" +
 	"owner_name\x18\n" +
-	" \x01(\tR\townerName\"\xdc\x01\n" +
+	" \x01(\tR\townerName\x12.\n" +
+	"\x13known_cost_subtotal\x18\v \x01(\x01R\x11knownCostSubtotal\x12,\n" +
+	"\x12unknown_cost_calls\x18\f \x01(\x03R\x10unknownCostCalls\x126\n" +
+	"\x17unclassified_cost_calls\x18\r \x01(\x03R\x15unclassifiedCostCallsB\r\n" +
+	"\v_cost_total\"\x86\x03\n" +
 	"\vUsageByUser\x12\x1d\n" +
 	"\n" +
 	"user_email\x18\x01 \x01(\tR\tuserEmail\x12\x18\n" +
@@ -19691,19 +19819,29 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\ttokens_in\x18\x04 \x01(\x03R\btokensIn\x12\x1d\n" +
 	"\n" +
 	"tokens_out\x18\x05 \x01(\x03R\ttokensOut\x12#\n" +
-	"\rtokens_cached\x18\x06 \x01(\x03R\ftokensCached\x12\x1d\n" +
+	"\rtokens_cached\x18\x06 \x01(\x03R\ftokensCached\x12\"\n" +
 	"\n" +
-	"cost_total\x18\a \x01(\x01R\tcostTotal\"\xea\x01\n" +
+	"cost_total\x18\a \x01(\x01H\x00R\tcostTotal\x88\x01\x01\x12.\n" +
+	"\x13known_cost_subtotal\x18\b \x01(\x01R\x11knownCostSubtotal\x12,\n" +
+	"\x12unknown_cost_calls\x18\t \x01(\x03R\x10unknownCostCalls\x126\n" +
+	"\x17unclassified_cost_calls\x18\n" +
+	" \x01(\x03R\x15unclassifiedCostCallsB\r\n" +
+	"\v_cost_total\"\x94\x03\n" +
 	"\fUsageByModel\x12.\n" +
 	"\x13provider_catalog_id\x18\x01 \x01(\tR\x11providerCatalogId\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x14\n" +
 	"\x05calls\x18\x03 \x01(\x03R\x05calls\x12\x1b\n" +
 	"\ttokens_in\x18\x04 \x01(\x03R\btokensIn\x12\x1d\n" +
 	"\n" +
-	"tokens_out\x18\x05 \x01(\x03R\ttokensOut\x12\x1d\n" +
+	"tokens_out\x18\x05 \x01(\x03R\ttokensOut\x12\"\n" +
 	"\n" +
-	"cost_total\x18\x06 \x01(\x01R\tcostTotal\x12#\n" +
-	"\rprovider_slug\x18\a \x01(\tR\fproviderSlug\"\x83\x02\n" +
+	"cost_total\x18\x06 \x01(\x01H\x00R\tcostTotal\x88\x01\x01\x12#\n" +
+	"\rprovider_slug\x18\a \x01(\tR\fproviderSlug\x12.\n" +
+	"\x13known_cost_subtotal\x18\b \x01(\x01R\x11knownCostSubtotal\x12,\n" +
+	"\x12unknown_cost_calls\x18\t \x01(\x03R\x10unknownCostCalls\x126\n" +
+	"\x17unclassified_cost_calls\x18\n" +
+	" \x01(\x03R\x15unclassifiedCostCallsB\r\n" +
+	"\v_cost_total\"\x83\x02\n" +
 	"\x10GetUsageResponse\x122\n" +
 	"\asummary\x18\x01 \x01(\v2\x18.airlock.v1.UsageSummaryR\asummary\x123\n" +
 	"\bby_agent\x18\x02 \x03(\v2\x18.airlock.v1.UsageByAgentR\abyAgent\x123\n" +
@@ -20003,15 +20141,19 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x16ListRunHistoryResponse\x125\n" +
 	"\aentries\x18\x01 \x03(\v2\x1b.airlock.v1.RunHistoryEntryR\aentries\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
-	"nextCursor\"\xa9\x01\n" +
+	"nextCursor\"\xcd\x02\n" +
 	"\x0fRunHistoryModel\x12\x1a\n" +
 	"\bprovider\x18\x01 \x01(\tR\bprovider\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x14\n" +
 	"\x05calls\x18\x03 \x01(\x03R\x05calls\x12\x1b\n" +
 	"\ttokens_in\x18\x04 \x01(\x03R\btokensIn\x12\x1d\n" +
 	"\n" +
-	"tokens_out\x18\x05 \x01(\x03R\ttokensOut\x12\x12\n" +
-	"\x04cost\x18\x06 \x01(\x01R\x04cost\"\x91\x02\n" +
+	"tokens_out\x18\x05 \x01(\x03R\ttokensOut\x12\x17\n" +
+	"\x04cost\x18\x06 \x01(\x01H\x00R\x04cost\x88\x01\x01\x12.\n" +
+	"\x13known_cost_subtotal\x18\a \x01(\x01R\x11knownCostSubtotal\x12,\n" +
+	"\x12unknown_cost_calls\x18\b \x01(\x03R\x10unknownCostCalls\x126\n" +
+	"\x17unclassified_cost_calls\x18\t \x01(\x03R\x15unclassifiedCostCallsB\a\n" +
+	"\x05_cost\"\x91\x02\n" +
 	"\x15GetRunHistoryResponse\x121\n" +
 	"\x05entry\x18\x01 \x01(\v2\x1b.airlock.v1.RunHistoryEntryR\x05entry\x123\n" +
 	"\x06models\x18\x02 \x03(\v2\x1b.airlock.v1.RunHistoryModelR\x06models\x128\n" +
@@ -20617,6 +20759,11 @@ func file_airlock_v1_api_proto_init() {
 	file_airlock_v1_api_proto_msgTypes[153].OneofWrappers = []any{}
 	file_airlock_v1_api_proto_msgTypes[188].OneofWrappers = []any{}
 	file_airlock_v1_api_proto_msgTypes[211].OneofWrappers = []any{}
+	file_airlock_v1_api_proto_msgTypes[222].OneofWrappers = []any{}
+	file_airlock_v1_api_proto_msgTypes[223].OneofWrappers = []any{}
+	file_airlock_v1_api_proto_msgTypes[224].OneofWrappers = []any{}
+	file_airlock_v1_api_proto_msgTypes[225].OneofWrappers = []any{}
+	file_airlock_v1_api_proto_msgTypes[280].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

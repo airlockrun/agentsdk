@@ -137,11 +137,14 @@ func TestControlValidationRejectsUnavailableToolBeforeDispatch(t *testing.T) {
 	in, _ := input(batch(call("invalid", "unknown", `{}`), complete("done")))
 	addChild(&in)
 	result, err := Run(t.Context(), in)
-	if result != nil || err == nil || !strings.Contains(err.Error(), "unavailable tool 'unknown'") {
+	if err != nil || result == nil || !result.Submitted {
 		t.Fatalf("result=%+v error=%v", result, err)
 	}
-	if strings.Join(in.Controller.(*controller).log, ",") != "model" {
+	if strings.Join(in.Controller.(*controller).log, ",") != "model,complete" {
 		t.Fatal(in.Controller.(*controller).log)
+	}
+	if m := singleResult(t, in, "invalid"); m.Parts[0].Tool.Outcome != "error" || !strings.Contains(m.Parts[0].Tool.Output, "unavailable tool 'unknown'") {
+		t.Fatalf("unavailable call was not rejected exactly once: %+v", m)
 	}
 }
 
@@ -151,9 +154,9 @@ func TestRunRejectsMalformedModelCallIdentity(t *testing.T) {
 		responses [][]stream.Event
 	}{
 		{"empty ID", [][]stream.Event{batch(complete(""))}},
+		{"empty name", [][]stream.Event{batch(call("call", "", `{}`))}},
 		{"duplicate batch ID", [][]stream.Event{batch(call("same", "get_calls", `{"ids":["child"]}`), complete("same"))}},
 		{"reused prior ID", [][]stream.Event{batch(call("same", "get_calls", `{"ids":["child"]}`)), batch(complete("same"))}},
-		{"invalid JSON", [][]stream.Event{batch(call("invalid", "submit", `{"kind":`))}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in, _ := input(tc.responses...)

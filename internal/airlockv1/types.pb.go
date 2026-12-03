@@ -1081,14 +1081,14 @@ type ModelInfo struct {
 	Reasoning    bool                   `protobuf:"varint,5,opt,name=reasoning,proto3" json:"reasoning,omitempty"`
 	ContextLimit int32                  `protobuf:"varint,6,opt,name=context_limit,json=contextLimit,proto3" json:"context_limit,omitempty"`
 	OutputLimit  int32                  `protobuf:"varint,7,opt,name=output_limit,json=outputLimit,proto3" json:"output_limit,omitempty"`
-	CostInput    float64                `protobuf:"fixed64,8,opt,name=cost_input,json=costInput,proto3" json:"cost_input,omitempty"`
-	CostOutput   float64                `protobuf:"fixed64,9,opt,name=cost_output,json=costOutput,proto3" json:"cost_output,omitempty"`
+	CostInput    *float64               `protobuf:"fixed64,8,opt,name=cost_input,json=costInput,proto3,oneof" json:"cost_input,omitempty"`
+	CostOutput   *float64               `protobuf:"fixed64,9,opt,name=cost_output,json=costOutput,proto3,oneof" json:"cost_output,omitempty"`
 	// Kind is the model's primary purpose as published by the catalog. One of
 	// "language", "embedding", "image", "audio", "video", "speech",
 	// "transcription", or "reranking".
 	Kind string `protobuf:"bytes,10,opt,name=kind,proto3" json:"kind,omitempty"`
-	// Per-model capability flags computed by sol's CapabilitiesFromModel
-	// (kind-derived plus modality-derived). The strings match
+	// Per-model executable capability flags computed by sol's
+	// ExecutableCapabilities (source declarations intersected with adapters). The strings match
 	// ProviderCapabilityInfo.capabilities — "text", "vision", "embedding",
 	// "speech", "transcription", "image_gen", "reranking". Used by the
 	// frontend to compose sub-filters within a kind (e.g. vision picker =
@@ -1098,6 +1098,7 @@ type ModelInfo struct {
 	// whose catalog is specific to one endpoint.
 	ProviderConfigId  string `protobuf:"bytes,12,opt,name=provider_config_id,json=providerConfigId,proto3" json:"provider_config_id,omitempty"`
 	StructuredOutputs bool   `protobuf:"varint,13,opt,name=structured_outputs,json=structuredOutputs,proto3" json:"structured_outputs,omitempty"`
+	PricingQuality    string `protobuf:"bytes,14,opt,name=pricing_quality,json=pricingQuality,proto3" json:"pricing_quality,omitempty"` // base_text_estimate or unknown; not exact tier/media billing.
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -1182,15 +1183,15 @@ func (x *ModelInfo) GetOutputLimit() int32 {
 }
 
 func (x *ModelInfo) GetCostInput() float64 {
-	if x != nil {
-		return x.CostInput
+	if x != nil && x.CostInput != nil {
+		return *x.CostInput
 	}
 	return 0
 }
 
 func (x *ModelInfo) GetCostOutput() float64 {
-	if x != nil {
-		return x.CostOutput
+	if x != nil && x.CostOutput != nil {
+		return *x.CostOutput
 	}
 	return 0
 }
@@ -1221,6 +1222,13 @@ func (x *ModelInfo) GetStructuredOutputs() bool {
 		return x.StructuredOutputs
 	}
 	return false
+}
+
+func (x *ModelInfo) GetPricingQuality() string {
+	if x != nil {
+		return x.PricingQuality
+	}
+	return ""
 }
 
 // AgentInfo represents a compiled AI agent.
@@ -1691,8 +1699,11 @@ type RunInfo struct {
 	TriggerRef      string `protobuf:"bytes,23,opt,name=trigger_ref,json=triggerRef,proto3" json:"trigger_ref,omitempty"`                   // Exact trigger identity; HTTP routes retain method and pattern.
 	RouteHttpStatus int32  `protobuf:"varint,25,opt,name=route_http_status,json=routeHttpStatus,proto3" json:"route_http_status,omitempty"` // Host-observed HTTP status; zero means no response observed.
 	RouteLogging    string `protobuf:"bytes,26,opt,name=route_logging,json=routeLogging,proto3" json:"route_logging,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Cached amounts have no per-charge provenance. They can omit unknown charges
+	// and include historical amounts. Use usage rollups for quality/counts.
+	LlmCostQuality string `protobuf:"bytes,27,opt,name=llm_cost_quality,json=llmCostQuality,proto3" json:"llm_cost_quality,omitempty"` // unclassified, not a complete bill or free usage.
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *RunInfo) Reset() {
@@ -1900,6 +1911,13 @@ func (x *RunInfo) GetRouteLogging() string {
 	return ""
 }
 
+func (x *RunInfo) GetLlmCostQuality() string {
+	if x != nil {
+		return x.LlmCostQuality
+	}
+	return ""
+}
+
 // AgentBuildJobBlockerSummary groups incompatible queued and running jobs by
 // their exact immutable handler contract.
 type AgentBuildJobBlockerSummary struct {
@@ -2057,9 +2075,10 @@ type AgentBuildInfo struct {
 	DeploymentDrainDeadline *timestamppb.Timestamp `protobuf:"bytes,29,opt,name=deployment_drain_deadline,json=deploymentDrainDeadline,proto3" json:"deployment_drain_deadline,omitempty"`
 	// Authoritative incompatible queued/running job counts. Detail responses
 	// populate these after the candidate manifest has been extracted.
-	JobBlockers   []*AgentBuildJobBlockerSummary `protobuf:"bytes,30,rep,name=job_blockers,json=jobBlockers,proto3" json:"job_blockers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	JobBlockers    []*AgentBuildJobBlockerSummary `protobuf:"bytes,30,rep,name=job_blockers,json=jobBlockers,proto3" json:"job_blockers,omitempty"`
+	LlmCostQuality string                         `protobuf:"bytes,31,opt,name=llm_cost_quality,json=llmCostQuality,proto3" json:"llm_cost_quality,omitempty"` // unclassified cached subtotal; see usage rollups.
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AgentBuildInfo) Reset() {
@@ -2300,6 +2319,13 @@ func (x *AgentBuildInfo) GetJobBlockers() []*AgentBuildJobBlockerSummary {
 		return x.JobBlockers
 	}
 	return nil
+}
+
+func (x *AgentBuildInfo) GetLlmCostQuality() string {
+	if x != nil {
+		return x.LlmCostQuality
+	}
+	return ""
 }
 
 // ConversationInfo represents an agent conversation.
@@ -8165,7 +8191,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"configured\x18\x04 \x01(\bR\n" +
 	"configured\x12!\n" +
-	"\fcatalog_only\x18\x05 \x01(\bR\vcatalogOnly\"\x98\x03\n" +
+	"\fcatalog_only\x18\x05 \x01(\bR\vcatalogOnly\"\xea\x03\n" +
 	"\tModelInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1f\n" +
 	"\vprovider_id\x18\x02 \x01(\tR\n" +
@@ -8174,16 +8200,19 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\ttool_call\x18\x04 \x01(\bR\btoolCall\x12\x1c\n" +
 	"\treasoning\x18\x05 \x01(\bR\treasoning\x12#\n" +
 	"\rcontext_limit\x18\x06 \x01(\x05R\fcontextLimit\x12!\n" +
-	"\foutput_limit\x18\a \x01(\x05R\voutputLimit\x12\x1d\n" +
+	"\foutput_limit\x18\a \x01(\x05R\voutputLimit\x12\"\n" +
 	"\n" +
-	"cost_input\x18\b \x01(\x01R\tcostInput\x12\x1f\n" +
-	"\vcost_output\x18\t \x01(\x01R\n" +
-	"costOutput\x12\x12\n" +
+	"cost_input\x18\b \x01(\x01H\x00R\tcostInput\x88\x01\x01\x12$\n" +
+	"\vcost_output\x18\t \x01(\x01H\x01R\n" +
+	"costOutput\x88\x01\x01\x12\x12\n" +
 	"\x04kind\x18\n" +
 	" \x01(\tR\x04kind\x12\x12\n" +
 	"\x04caps\x18\v \x03(\tR\x04caps\x12,\n" +
 	"\x12provider_config_id\x18\f \x01(\tR\x10providerConfigId\x12-\n" +
-	"\x12structured_outputs\x18\r \x01(\bR\x11structuredOutputs\"\xa1\b\n" +
+	"\x12structured_outputs\x18\r \x01(\bR\x11structuredOutputs\x12'\n" +
+	"\x0fpricing_quality\x18\x0e \x01(\tR\x0epricingQualityB\r\n" +
+	"\v_cost_inputB\x0e\n" +
+	"\f_cost_output\"\xa1\b\n" +
 	"\tAgentInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x12\n" +
@@ -8233,7 +8262,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x0fclipboard_write\x18\x06 \x01(\bR\x0eclipboardWrite\"?\n" +
 	"\x0fSuggestedPrompt\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x16\n" +
-	"\x06prompt\x18\x02 \x01(\tR\x06prompt\"\xb9\a\n" +
+	"\x06prompt\x18\x02 \x01(\tR\x06prompt\"\xe3\a\n" +
 	"\aRunInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x1b\n" +
@@ -8268,14 +8297,16 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\vtrigger_ref\x18\x17 \x01(\tR\n" +
 	"triggerRef\x12*\n" +
 	"\x11route_http_status\x18\x19 \x01(\x05R\x0frouteHttpStatus\x12#\n" +
-	"\rroute_logging\x18\x1a \x01(\tR\frouteLoggingJ\x04\b\x18\x10\x19\"\x8b\x02\n" +
+	"\rroute_logging\x18\x1a \x01(\tR\frouteLogging\x12(\n" +
+	"\x10llm_cost_quality\x18\x1b \x01(\tR\x0ellmCostQualityJ\x04\b\x18\x10\x19\"\x8b\x02\n" +
 	"\x1bAgentBuildJobBlockerSummary\x12!\n" +
 	"\fhandler_name\x18\x01 \x01(\tR\vhandlerName\x12'\n" +
 	"\x0fhandler_version\x18\x02 \x01(\x05R\x0ehandlerVersion\x12*\n" +
 	"\x11input_schema_hash\x18\x03 \x01(\tR\x0finputSchemaHash\x12,\n" +
 	"\x12output_schema_hash\x18\x04 \x01(\tR\x10outputSchemaHash\x12!\n" +
 	"\fqueued_count\x18\x05 \x01(\x03R\vqueuedCount\x12#\n" +
-	"\rrunning_count\x18\x06 \x01(\x03R\frunningCount\"\xf8\t\n" +
+	"\rrunning_count\x18\x06 \x01(\x03R\frunningCount\"\xa2\n" +
+	"\n" +
 	"\x0eAgentBuildInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +
@@ -8314,7 +8345,8 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x10deployment_phase\x18\x1b \x01(\x0e2%.airlock.v1.AgentBuildDeploymentPhaseR\x0fdeploymentPhase\x12L\n" +
 	"\x14deployment_paused_at\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\x12deploymentPausedAt\x12V\n" +
 	"\x19deployment_drain_deadline\x18\x1d \x01(\v2\x1a.google.protobuf.TimestampR\x17deploymentDrainDeadline\x12J\n" +
-	"\fjob_blockers\x18\x1e \x03(\v2'.airlock.v1.AgentBuildJobBlockerSummaryR\vjobBlockers\"\xe1\x01\n" +
+	"\fjob_blockers\x18\x1e \x03(\v2'.airlock.v1.AgentBuildJobBlockerSummaryR\vjobBlockers\x12(\n" +
+	"\x10llm_cost_quality\x18\x1f \x01(\tR\x0ellmCostQuality\"\xe1\x01\n" +
 	"\x10ConversationInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x14\n" +
@@ -9249,6 +9281,7 @@ func file_airlock_v1_types_proto_init() {
 	if File_airlock_v1_types_proto != nil {
 		return
 	}
+	file_airlock_v1_types_proto_msgTypes[8].OneofWrappers = []any{}
 	file_airlock_v1_types_proto_msgTypes[16].OneofWrappers = []any{}
 	file_airlock_v1_types_proto_msgTypes[34].OneofWrappers = []any{}
 	file_airlock_v1_types_proto_msgTypes[44].OneofWrappers = []any{}

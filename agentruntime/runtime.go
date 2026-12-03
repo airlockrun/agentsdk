@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/airlockrun/agentsdk/chatruntime"
@@ -203,6 +204,9 @@ func Run(ctx context.Context, in Input) (result *Result, err error) {
 			if len(cp.Response) != 0 {
 				cp.Response[0].Tokens = session.Tokens{Input: usage.InputTotal(), Output: usage.OutputTotal()}
 			}
+			if _, err := capturedToolResults(cp.Response, cp.Calls); err != nil {
+				return nil, err
+			}
 			if err := save(PhaseTools, cp.Response...); err != nil {
 				return nil, err
 			}
@@ -214,11 +218,28 @@ func Run(ctx context.Context, in Input) (result *Result, err error) {
 				in.Sink.OnTextDelta(stream.TextDeltaEvent{Text: in.Redactor(text)})
 			}
 		}
+		captured, err := capturedToolResults(cp.Response, cp.Calls)
+		if err != nil {
+			return nil, err
+		}
 		for cp.Next < len(cp.Calls) {
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
 			call := cp.Calls[cp.Next]
+			if persisted, ok := captured[call.ID]; ok {
+				// Capture commits validation outcomes with the model response.
+				// Advance only the journal cursor: no native dispatch or second append.
+				cp.Calls[cp.Next].Result = &persisted
+				cp.Next++
+				if err := save(PhaseTools); err != nil {
+					return nil, err
+				}
+				part := session.MessagesToGoAI([]session.Message{persisted})[0].Content.Parts[0].(message.ToolResultPart)
+				in.Sink.OnToolCall(stream.ToolCallEvent{ToolCallID: call.ID, ToolName: call.Name, Input: redactJSON(call.Input, in.Redactor)})
+				in.Sink.OnToolResult(stream.ToolResultEvent{ToolCallID: call.ID, ToolName: call.Name, Input: redactJSON(call.Input, in.Redactor), Output: part.Output, ProviderMetadata: part.ProviderOptions})
+				continue
+			}
 			if err := save(PhaseDispatch); err != nil {
 				return nil, err
 			}
@@ -272,6 +293,10 @@ func Run(ctx context.Context, in Input) (result *Result, err error) {
 				}
 				for i := cp.Next; i < len(cp.Calls); i++ {
 					skipped := cp.Calls[i]
+					if persisted, ok := captured[skipped.ID]; ok {
+						cp.Calls[i].Result = &persisted
+						continue
+					}
 					m := session.FromGoAIMessage(message.NewToolMessage(skipped.ID, skipped.Name, message.ExecutionDeniedOutput{Reason: "Not executed: the run submitted earlier in this batch."}))
 					m.ID = uuid.NewString()
 					cp.Calls[i].Result = &m
@@ -294,6 +319,49 @@ func Run(ctx context.Context, in Input) (result *Result, err error) {
 			return nil, err
 		}
 	}
+}
+
+// capturedToolResults identifies GoAI validation outcomes in a capture-only
+// response. Native execution has no result at this boundary. Every captured
+// outcome must belong to one exact call and retain its complete error message.
+func capturedToolResults(response []session.Message, calls []Call) (map[string]session.Message, error) {
+	byID := make(map[string]Call, len(calls))
+	for _, call := range calls {
+		if _, exists := byID[call.ID]; call.ID == "" || exists {
+			return nil, errors.New("agentruntime: invalid captured call identity")
+		}
+		byID[call.ID] = call
+	}
+	results := make(map[string]session.Message)
+	for _, msg := range response {
+		if msg.Role == "tool" && len(msg.Parts) == 0 {
+			return nil, errors.New("agentruntime: captured tool message has no result")
+		}
+		for _, part := range msg.Parts {
+			if part.Tool == nil || !part.Tool.Result {
+				if msg.Role == "tool" {
+					return nil, errors.New("agentruntime: captured tool message has unexpected content")
+				}
+				continue
+			}
+			result := part.Tool
+			call, ok := byID[result.CallID]
+			if !ok || call.Name != result.Name {
+				return nil, errors.New("agentruntime: captured result does not match its call")
+			}
+			if _, duplicate := results[result.CallID]; duplicate {
+				return nil, errors.New("agentruntime: duplicate captured result")
+			}
+			if msg.Role != "tool" || msg.Content != "" || len(msg.Parts) != 1 || part.Type != "tool" ||
+				result.ProviderExecuted || result.Status != "completed" || result.Outcome != "error" ||
+				(result.OutputType != "error-text" && result.OutputType != "error-json") ||
+				(result.OutputType == "error-json" && !json.Valid([]byte(result.Output))) {
+				return nil, errors.New("agentruntime: capture requires a local validation error result")
+			}
+			results[result.CallID] = msg
+		}
+	}
+	return results, nil
 }
 
 func validateCheckpoint(cp *Checkpoint, hash string) error {
@@ -341,12 +409,22 @@ func validateCheckpoint(cp *Checkpoint, hash string) error {
 		seen[id] = true
 	}
 	batch := map[string]bool{}
+	captured, err := capturedToolResults(cp.Response, cp.Calls)
+	if err != nil {
+		return err
+	}
 	for i, call := range cp.Calls {
 		settled := cp.Phase == PhaseSubmitted || cp.Phase == PhaseCompleted
 		if !seen[call.ID] || batch[call.ID] || !json.Valid(call.Input) || (settled || i < cp.Next) != (call.Result != nil) {
 			return errors.New("agentruntime: invalid checkpoint call journal")
 		}
 		batch[call.ID] = true
+		if result, ok := captured[call.ID]; ok {
+			if result.ID == "" || (call.Result != nil && !reflect.DeepEqual(*call.Result, result)) ||
+				(i == cp.Next && (cp.Phase == PhaseDispatch || cp.Phase == PhaseWaiting)) {
+				return errors.New("agentruntime: captured result journal does not match its committed response")
+			}
+		}
 	}
 	return nil
 }

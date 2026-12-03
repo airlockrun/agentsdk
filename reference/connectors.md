@@ -9,15 +9,14 @@ binary never connects to Airlock directly and has no standalone service mode.
 ## Protocol identities
 
 `protocol.HostProtocolVersion` is 2 for host enrollment, synchronization and
-management with exact-attempt cancellation. `protocol.ChildProtocolVersion` is 1
+management with exact-attempt cancellation. `protocol.ChildProtocolVersion` is 2
 for connector-child initialization and readiness over framed stdin/stdout.
 The host WSS identity is `airlock.host.v2`; application runtime is
-`airlock.app-runtime.v4`. These identities describe independent contracts.
+`airlock.app-runtime.v5`. These identities describe independent contracts.
 
-Hosts send child initialization version 1 and accept readiness version 1.
-Connector runtimes accept initialization version 1 and emit readiness version 1.
-Management version 2 is not a child handshake version. Compatible servers require
-management version 2 independently of the installed connectors' child version.
+Connector manifests use protocol major 2 and feature `hosted-child-v2`.
+Hosts and children require initialization/readiness version 2. Management and
+child versions are independent contracts even when their numeric values match.
 
 ## Repository layout
 
@@ -81,7 +80,9 @@ host := agent.RegisterConnector(&agentsdk.Connector{
     Requires: connector.Require(torrentcontract.Add, torrentcontract.Completed),
 })
 
-result, err := agentsdk.CallConnector(ctx, host, torrentcontract.Add,
+request, err := connector.NewRequest(ctx)
+if err != nil { return err }
+result, err := agentsdk.CallConnector(ctx, host, request, torrentcontract.Add,
     torrentcontract.AddInput{Magnet: magnet})
 ```
 
@@ -89,13 +90,42 @@ Use `StartConnectorJob` for job-mode commands. Multi-target needs may use
 `StartConnectorOrchestration`; Airlock persists and coordinates parallel,
 serial, rolling, canary, and quorum execution.
 
+Every admission carries request lifetime contract 2, a UUIDv7 request ID, and its
+original absolute `requestDeadline`, at most 30 seconds after the UUID timestamp.
+A UUID timestamp may be up to five seconds ahead of the admission host's clock;
+this allowance never extends the original deadline or the UUID-relative TTL.
+Keep the ID, deadline and input unchanged across retries. `connector.NewRequest`
+bounds admission by both that lifetime and the caller context. `StartConnectorJob`
+requires `ConnectorJobOptions{Request: request, Deadline: executionDeadline}`;
+the committed Airlock task record is the durable acceptance boundary. Execution
+and task observation have independent lifetimes. A wait timeout does not cancel
+the task. Timeouts and cancellation can leave side effects and an unknown outcome.
+
+Command and orchestration bodies include `requestContractVersion: 2`, `requestId`
+and `requestDeadline`. Directory requests supply `Airlock-Request-Contract-Version`,
+`Airlock-Request-ID` and `Airlock-Request-Deadline` (RFC3339Nano) headers. Job-mode
+`deadline` is the separate absolute execution deadline. Unary delivery uses the
+original admission expiry. A retry never refreshes either deadline.
+
 A multi-target need can bind a target group containing several installations,
 including installations on different hosts; each installation is reserved to one need.
 
 Directory methods are `List`, `Stat`, `Read`, `Write`, `Delete`, `Move`,
-`Import`, and `Export`. Imports and exports use narrow Airlock transfer grants.
+`Import`, and `Export`. `Import`/`Export` require `ConnectorJobOptions` and return
+typed `ConnectorJobHandle` values after durable admission. Their preparation,
+transfer and finalization use the separate execution deadline, not the admission
+TTL. Export task success contains finalized application `FileInfo`; import success
+contains `DirectoryEntry`. Transfers use narrow Airlock transfer grants.
+Persist `handle.ID()` and restore with `OpenImportTask`/`OpenExportTask` after a
+process restart; restoring observation does not need an unexpired admission ID.
 The child accepts only HTTPS origins supplied by the host during initialization
 and rejects cross-origin redirects.
+
+Transfer POSTs use `Airlock-Execution-Deadline` (RFC3339Nano) in addition to the
+request identity headers and return 202 with `jobId`/`status`. Observe/cancel through
+`GET`/`DELETE /api/agent/connectors/{need}/directories/{directory}/transfers/{jobId}`.
+Observation uses `wire.ConnectorJobInfo` and exposes success only with finalized
+typed output. Child import/export deliveries require `mode: "job"`.
 
 ## Connector child
 
@@ -162,10 +192,17 @@ Initialization supplies the installation ID, private child state directory,
 settings, and approved storage origins.
 
 The child validates exact operation descriptors, deadlines, payload limits, and
-cancellation. Mutating commands and directory operations retain durable
-idempotency records under the host-provided child state directory. A crash after
-an operation starts leaves an explicit indeterminate outcome rather than
-silently repeating a side effect.
+cancellation. Every delivery requires `requestContractVersion: 2` and an immutable
+execution deadline. Every command and directory operation retains a replay record,
+bound to its input, descriptor and deadline. Short requests use `requests-v2/`;
+long tasks use `tasks-v2/`. Each journal is bounded to 4096 records and 256 MiB,
+including reserved output space. Records are reclaimable after execution expiry
+plus one minute, but a lock-held handler is never reclaimed. Expired deliveries
+cannot execute after cleanup. A crash leaves an explicit indeterminate outcome;
+an unlocked indeterminate record is also reclaimable after the deadline fence.
+Reclaiming it does not assert that physical side effects are absent.
+The host retains contract-1 task records for observation/reconciliation and does
+not deliver them as contract 2. Child `jobs/` journals are preserved untouched.
 
 The binary also accepts `manifest`, `version`, and `validate` for local
 inspection. `run` or no argument starts hosted-child transport. Enrollment,

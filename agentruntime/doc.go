@@ -25,8 +25,9 @@
 // SaveCheckpoint must atomically resolve/pin its artifacts, journal the submission
 // identified by Calls[Next-1], and schedule its bound review job or autoaccept it.
 // Result.Submitted never establishes application acceptance. PhaseCompleted
-// completes a needs_input question. All tail calls have denied results; Next
-// remains immediately after submit. Review Continue atomically appends feedback,
+// completes a needs_input question. Unexecuted native tail calls have denied
+// results; captured validation failures retain their committed error results.
+// Next remains immediately after submit. Review Continue atomically appends feedback,
 // advances Revision, clears Reply/Calls/Response/Next, and sets PhaseReady while
 // preserving CallIDs, original input and cumulative budgets. Only acceptance or
 // a completed question admits public session continuation. Ordinary control errors are model feedback;
@@ -36,7 +37,11 @@
 // access to checkpoints requires the same protection as execution records.
 //
 // BeforeModel reserves a durable hierarchical reasoning step before each model
-// request, including compaction and model-stream retries. Native response capture
+// request, including compaction and model-stream retries. Model tool calls
+// rejected during capture retain one call/error pair and never enter native
+// dispatch. The journal cursor consumes that committed result without appending
+// another; valid siblings and later model requests can continue within the same
+// host-enforced budgets. Native response capture
 // allows two retries for retryable provider failures with exponential jittered
 // backoff (1–2s, 2–4s). It discards all failed response events and requests again
 // from the committed transcript; it never retries tool dispatch or provider tools.
