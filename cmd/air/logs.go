@@ -103,7 +103,7 @@ func cmdRuntimeLogs(args []string) error {
 	}
 	selected := false
 	for _, item := range response.Attempts {
-		if item.BuildId != build || !deployUUIDRe.MatchString(item.AttemptId) {
+		if item.BuildId != build || item.AppId != s.app.AgentID || !deployUUIDRe.MatchString(item.AttemptId) {
 			return errors.New("runtime log response does not match the requested build")
 		}
 		if item.AttemptId == attempt {
@@ -125,6 +125,10 @@ func cmdRuntimeLogs(args []string) error {
 			continue
 		}
 		fmt.Printf("Attempt: %s\nBuild: %s\nRuntime: %s\nRole: %s\nStatus: %s\nImage: %s\nIncarnation: %s / %s\nExpires: %s\nBytes: %d\nTruncated: %t\n", item.AttemptId, item.BuildId, safeTableCell(item.RuntimeId), safeTableCell(item.Role), safeTableCell(item.Status), safeTableCell(item.ImageRef), safeTableCell(item.Backend), safeTableCell(item.IncarnationId), buildTime(item.ExpiresAt), item.SizeBytes, item.Truncated)
+		fmt.Printf("App: %s\nActivation: %s\nRuntime generation: %d\nSource ref: %s\n", item.AppId, safeTableCell(item.ActivationId), item.RuntimeGeneration, safeTableCell(item.SourceRef))
+		if item.PodUid != "" {
+			fmt.Printf("Pod: %s / %s / %s / %s (restart %d)\n", safeTableCell(item.Host), safeTableCell(item.Namespace), safeTableCell(item.PodUid), safeTableCell(item.ContainerName), item.RestartCount)
+		}
 	}
 	if p := response.Payload; p != nil {
 		if p.ExitCode != nil {

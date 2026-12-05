@@ -23,21 +23,30 @@ const (
 )
 
 type RuntimeLogAttemptInfo struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AttemptId     string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	BuildId       string                 `protobuf:"bytes,2,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"`
-	RuntimeId     string                 `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
-	Role          string                 `protobuf:"bytes,4,opt,name=role,proto3" json:"role,omitempty"`
-	Status        string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
-	ImageRef      string                 `protobuf:"bytes,6,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`
-	Backend       string                 `protobuf:"bytes,7,opt,name=backend,proto3" json:"backend,omitempty"`
-	IncarnationId string                 `protobuf:"bytes,8,opt,name=incarnation_id,json=incarnationId,proto3" json:"incarnation_id,omitempty"`
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
-	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
-	SizeBytes     int64                  `protobuf:"varint,11,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	Truncated     bool                   `protobuf:"varint,12,opt,name=truncated,proto3" json:"truncated,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	AttemptId         string                 `protobuf:"bytes,1,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	BuildId           string                 `protobuf:"bytes,2,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"`
+	RuntimeId         string                 `protobuf:"bytes,3,opt,name=runtime_id,json=runtimeId,proto3" json:"runtime_id,omitempty"`
+	Role              string                 `protobuf:"bytes,4,opt,name=role,proto3" json:"role,omitempty"`
+	Status            string                 `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	ImageRef          string                 `protobuf:"bytes,6,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`
+	Backend           string                 `protobuf:"bytes,7,opt,name=backend,proto3" json:"backend,omitempty"`
+	IncarnationId     string                 `protobuf:"bytes,8,opt,name=incarnation_id,json=incarnationId,proto3" json:"incarnation_id,omitempty"`
+	CreatedAt         *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	ExpiresAt         *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	SizeBytes         int64                  `protobuf:"varint,11,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Truncated         bool                   `protobuf:"varint,12,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	AppId             string                 `protobuf:"bytes,13,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	ActivationId      string                 `protobuf:"bytes,14,opt,name=activation_id,json=activationId,proto3" json:"activation_id,omitempty"`
+	RuntimeGeneration int64                  `protobuf:"varint,15,opt,name=runtime_generation,json=runtimeGeneration,proto3" json:"runtime_generation,omitempty"`
+	SourceRef         string                 `protobuf:"bytes,16,opt,name=source_ref,json=sourceRef,proto3" json:"source_ref,omitempty"`
+	Host              string                 `protobuf:"bytes,17,opt,name=host,proto3" json:"host,omitempty"`
+	Namespace         string                 `protobuf:"bytes,18,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	PodUid            string                 `protobuf:"bytes,19,opt,name=pod_uid,json=podUid,proto3" json:"pod_uid,omitempty"`
+	ContainerName     string                 `protobuf:"bytes,20,opt,name=container_name,json=containerName,proto3" json:"container_name,omitempty"`
+	RestartCount      int32                  `protobuf:"varint,21,opt,name=restart_count,json=restartCount,proto3" json:"restart_count,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *RuntimeLogAttemptInfo) Reset() {
@@ -152,6 +161,69 @@ func (x *RuntimeLogAttemptInfo) GetTruncated() bool {
 		return x.Truncated
 	}
 	return false
+}
+
+func (x *RuntimeLogAttemptInfo) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *RuntimeLogAttemptInfo) GetActivationId() string {
+	if x != nil {
+		return x.ActivationId
+	}
+	return ""
+}
+
+func (x *RuntimeLogAttemptInfo) GetRuntimeGeneration() int64 {
+	if x != nil {
+		return x.RuntimeGeneration
+	}
+	return 0
+}
+
+func (x *RuntimeLogAttemptInfo) GetSourceRef() string {
+	if x != nil {
+		return x.SourceRef
+	}
+	return ""
+}
+
+func (x *RuntimeLogAttemptInfo) GetHost() string {
+	if x != nil {
+		return x.Host
+	}
+	return ""
+}
+
+func (x *RuntimeLogAttemptInfo) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *RuntimeLogAttemptInfo) GetPodUid() string {
+	if x != nil {
+		return x.PodUid
+	}
+	return ""
+}
+
+func (x *RuntimeLogAttemptInfo) GetContainerName() string {
+	if x != nil {
+		return x.ContainerName
+	}
+	return ""
+}
+
+func (x *RuntimeLogAttemptInfo) GetRestartCount() int32 {
+	if x != nil {
+		return x.RestartCount
+	}
+	return 0
 }
 
 type RuntimeLogPayload struct {
@@ -335,7 +407,7 @@ var File_airlock_v1_runtime_logs_proto protoreflect.FileDescriptor
 const file_airlock_v1_runtime_logs_proto_rawDesc = "" +
 	"\n" +
 	"\x1dairlock/v1/runtime_logs.proto\x12\n" +
-	"airlock.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xad\x03\n" +
+	"airlock.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xce\x05\n" +
 	"\x15RuntimeLogAttemptInfo\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x19\n" +
@@ -354,7 +426,17 @@ const file_airlock_v1_runtime_logs_proto_rawDesc = "" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\v \x01(\x03R\tsizeBytes\x12\x1c\n" +
-	"\ttruncated\x18\f \x01(\bR\ttruncated\"\xf6\x02\n" +
+	"\ttruncated\x18\f \x01(\bR\ttruncated\x12\x15\n" +
+	"\x06app_id\x18\r \x01(\tR\x05appId\x12#\n" +
+	"\ractivation_id\x18\x0e \x01(\tR\factivationId\x12-\n" +
+	"\x12runtime_generation\x18\x0f \x01(\x03R\x11runtimeGeneration\x12\x1d\n" +
+	"\n" +
+	"source_ref\x18\x10 \x01(\tR\tsourceRef\x12\x12\n" +
+	"\x04host\x18\x11 \x01(\tR\x04host\x12\x1c\n" +
+	"\tnamespace\x18\x12 \x01(\tR\tnamespace\x12\x17\n" +
+	"\apod_uid\x18\x13 \x01(\tR\x06podUid\x12%\n" +
+	"\x0econtainer_name\x18\x14 \x01(\tR\rcontainerName\x12#\n" +
+	"\rrestart_count\x18\x15 \x01(\x05R\frestartCount\"\xf6\x02\n" +
 	"\x11RuntimeLogPayload\x12\x16\n" +
 	"\x06stdout\x18\x01 \x01(\tR\x06stdout\x12\x16\n" +
 	"\x06stderr\x18\x02 \x01(\tR\x06stderr\x12\x19\n" +

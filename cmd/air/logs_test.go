@@ -47,7 +47,7 @@ func TestLogsKindsAndExactAttempt(t *testing.T) {
 					} else if r.URL.Query().Get("attempt") != "" {
 						t.Error("list chose attempt")
 					}
-					fmt.Fprintf(w, `{"attempts":[{"attemptId":%q,"buildId":%q,"runtimeId":%q,"status":"captured","imageRef":"sha256:failed-candidate"}]%s}`, attemptID, testBuildID, testBuildAgentID, payload)
+					fmt.Fprintf(w, `{"attempts":[{"attemptId":%q,"buildId":%q,"runtimeId":%q,"appId":%q,"status":"captured","imageRef":"sha256:failed-candidate"}]%s}`, attemptID, testBuildID, testBuildAgentID, testBuildAgentID, payload)
 				default:
 					t.Errorf("unexpected request %s", r.URL)
 					http.NotFound(w, r)
