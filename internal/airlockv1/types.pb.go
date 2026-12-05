@@ -2077,8 +2077,14 @@ type AgentBuildInfo struct {
 	// populate these after the candidate manifest has been extracted.
 	JobBlockers    []*AgentBuildJobBlockerSummary `protobuf:"bytes,30,rep,name=job_blockers,json=jobBlockers,proto3" json:"job_blockers,omitempty"`
 	LlmCostQuality string                         `protobuf:"bytes,31,opt,name=llm_cost_quality,json=llmCostQuality,proto3" json:"llm_cost_quality,omitempty"` // unclassified cached subtotal; see usage rollups.
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Byte offsets of the retained UTF-8 stream tails. Offsets advance on rotation.
+	SolLogOffset        int64  `protobuf:"varint,32,opt,name=sol_log_offset,json=solLogOffset,proto3" json:"sol_log_offset,omitempty"`
+	DockerLogOffset     int64  `protobuf:"varint,33,opt,name=docker_log_offset,json=dockerLogOffset,proto3" json:"docker_log_offset,omitempty"`
+	LogTruncated        bool   `protobuf:"varint,34,opt,name=log_truncated,json=logTruncated,proto3" json:"log_truncated,omitempty"`
+	LogRetirementReason string `protobuf:"bytes,35,opt,name=log_retirement_reason,json=logRetirementReason,proto3" json:"log_retirement_reason,omitempty"` // expired, quota_evicted, purged; empty while retained.
+	LogWriteFailed      bool   `protobuf:"varint,36,opt,name=log_write_failed,json=logWriteFailed,proto3" json:"log_write_failed,omitempty"`               // final diagnostic persistence failed, independently of build outcome.
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *AgentBuildInfo) Reset() {
@@ -2326,6 +2332,41 @@ func (x *AgentBuildInfo) GetLlmCostQuality() string {
 		return x.LlmCostQuality
 	}
 	return ""
+}
+
+func (x *AgentBuildInfo) GetSolLogOffset() int64 {
+	if x != nil {
+		return x.SolLogOffset
+	}
+	return 0
+}
+
+func (x *AgentBuildInfo) GetDockerLogOffset() int64 {
+	if x != nil {
+		return x.DockerLogOffset
+	}
+	return 0
+}
+
+func (x *AgentBuildInfo) GetLogTruncated() bool {
+	if x != nil {
+		return x.LogTruncated
+	}
+	return false
+}
+
+func (x *AgentBuildInfo) GetLogRetirementReason() string {
+	if x != nil {
+		return x.LogRetirementReason
+	}
+	return ""
+}
+
+func (x *AgentBuildInfo) GetLogWriteFailed() bool {
+	if x != nil {
+		return x.LogWriteFailed
+	}
+	return false
 }
 
 // ConversationInfo represents an agent conversation.
@@ -3630,6 +3671,8 @@ type AgentBuildLogEvent struct {
 	Seq           int64                  `protobuf:"varint,3,opt,name=seq,proto3" json:"seq,omitempty"`      // monotonic per-build line counter (for frontend dedup)
 	Stream        string                 `protobuf:"bytes,4,opt,name=stream,proto3" json:"stream,omitempty"` // "sol" | "docker"
 	Line          string                 `protobuf:"bytes,5,opt,name=line,proto3" json:"line,omitempty"`
+	LineTruncated bool                   `protobuf:"varint,6,opt,name=line_truncated,json=lineTruncated,proto3" json:"line_truncated,omitempty"` // live envelope is a bounded tail; fetch the authoritative build snapshot.
+	StreamOffset  int64                  `protobuf:"varint,7,opt,name=stream_offset,json=streamOffset,proto3" json:"stream_offset,omitempty"`    // UTF-8 byte coordinate of line in its Sol/Docker stream.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3697,6 +3740,20 @@ func (x *AgentBuildLogEvent) GetLine() string {
 		return x.Line
 	}
 	return ""
+}
+
+func (x *AgentBuildLogEvent) GetLineTruncated() bool {
+	if x != nil {
+		return x.LineTruncated
+	}
+	return false
+}
+
+func (x *AgentBuildLogEvent) GetStreamOffset() int64 {
+	if x != nil {
+		return x.StreamOffset
+	}
+	return 0
 }
 
 // TodoItem mirrors a sol todo entry. Carried on AgentBuildInfo (snapshot) and
@@ -8355,8 +8412,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x11input_schema_hash\x18\x03 \x01(\tR\x0finputSchemaHash\x12,\n" +
 	"\x12output_schema_hash\x18\x04 \x01(\tR\x10outputSchemaHash\x12!\n" +
 	"\fqueued_count\x18\x05 \x01(\x03R\vqueuedCount\x12#\n" +
-	"\rrunning_count\x18\x06 \x01(\x03R\frunningCount\"\xa2\n" +
-	"\n" +
+	"\rrunning_count\x18\x06 \x01(\x03R\frunningCount\"\xf7\v\n" +
 	"\x0eAgentBuildInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +
@@ -8396,7 +8452,12 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x14deployment_paused_at\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\x12deploymentPausedAt\x12V\n" +
 	"\x19deployment_drain_deadline\x18\x1d \x01(\v2\x1a.google.protobuf.TimestampR\x17deploymentDrainDeadline\x12J\n" +
 	"\fjob_blockers\x18\x1e \x03(\v2'.airlock.v1.AgentBuildJobBlockerSummaryR\vjobBlockers\x12(\n" +
-	"\x10llm_cost_quality\x18\x1f \x01(\tR\x0ellmCostQuality\"\xe1\x01\n" +
+	"\x10llm_cost_quality\x18\x1f \x01(\tR\x0ellmCostQuality\x12$\n" +
+	"\x0esol_log_offset\x18  \x01(\x03R\fsolLogOffset\x12*\n" +
+	"\x11docker_log_offset\x18! \x01(\x03R\x0fdockerLogOffset\x12#\n" +
+	"\rlog_truncated\x18\" \x01(\bR\flogTruncated\x122\n" +
+	"\x15log_retirement_reason\x18# \x01(\tR\x13logRetirementReason\x12(\n" +
+	"\x10log_write_failed\x18$ \x01(\bR\x0elogWriteFailed\"\xe1\x01\n" +
 	"\x10ConversationInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x14\n" +
@@ -8542,13 +8603,15 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"tasks_done\x18\x05 \x01(\x05R\ttasksDone\x12\x1f\n" +
 	"\vtasks_total\x18\x06 \x01(\x05R\n" +
 	"tasksTotal\x12\x14\n" +
-	"\x05phase\x18\a \x01(\tR\x05phase\"\x88\x01\n" +
+	"\x05phase\x18\a \x01(\tR\x05phase\"\xd4\x01\n" +
 	"\x12AgentBuildLogEvent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bbuild_id\x18\x02 \x01(\tR\abuildId\x12\x10\n" +
 	"\x03seq\x18\x03 \x01(\x03R\x03seq\x12\x16\n" +
 	"\x06stream\x18\x04 \x01(\tR\x06stream\x12\x12\n" +
-	"\x04line\x18\x05 \x01(\tR\x04line\"h\n" +
+	"\x04line\x18\x05 \x01(\tR\x04line\x12%\n" +
+	"\x0eline_truncated\x18\x06 \x01(\bR\rlineTruncated\x12#\n" +
+	"\rstream_offset\x18\a \x01(\x03R\fstreamOffset\"h\n" +
 	"\bTodoItem\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1a\n" +

@@ -507,9 +507,33 @@ func TestPrintBuildLogSnapshots(t *testing.T) {
 		{"replace", "abc", "xyz", "[Docker log snapshot reset]\n[Docker log]\nxyz\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			out := captureCommandStdout(t, func() error { printBuildLog("Docker", tt.previous, tt.current); return nil })
+			out := captureCommandStdout(t, func() error { printBuildLog("Docker", tt.previous, tt.current, 0, 0); return nil })
 			if out != tt.want {
 				t.Fatalf("output=%q want=%q", out, tt.want)
+			}
+		})
+	}
+}
+
+func TestPrintBuildLogRotatingByteTails(t *testing.T) {
+	for _, tc := range []struct {
+		name, previous, current       string
+		previousOffset, currentOffset int64
+		want                          string
+	}{
+		{"overlap", "abcde", "defgh", 0, 3, "[Docker log]\nfgh\n"},
+		{"same_content_new_bytes", "xxx", "xxx", 0, 3, "[Docker log]\nxxx\n"},
+		{"gap", "abc", "xyz", 0, 8, "[Docker log gap: earlier output is no longer retained]\n[Docker log]\nxyz\n"},
+		{"stale", "tail", "old", 10, 1, ""},
+		{"unicode", "界界", "界尾", 0, 3, "[Docker log]\n尾\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out := captureCommandStdout(t, func() error {
+				printBuildLog("Docker", tc.previous, tc.current, tc.previousOffset, tc.currentOffset)
+				return nil
+			})
+			if out != tc.want {
+				t.Fatalf("got %q want %q", out, tc.want)
 			}
 		})
 	}

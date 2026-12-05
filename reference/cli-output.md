@@ -31,8 +31,19 @@ Hosted production reads use production-operation approval and live access checks
 `go tool air logs RUN_ID` is the run-output shorthand. `deploy status --build UUID
 --logs [--wait]` retains its existing build-observation behavior. None of these
 commands substitutes runtime readiness for build completion or silently retries
-application startup. Runtime payloads are bounded private object-store artifacts;
-existing run/build storage is independent.
+application startup. Runtime payloads are bounded private diagnostics with
+independent authorization; build metadata does not grant runtime-log access.
+
+Build output is a combined bounded PostgreSQL tail, not an unlimited cumulative
+string. Build snapshots retain `solLog` and `dockerLog` and add byte offsets,
+truncation, retirement and diagnostic write-failure fields. The CLI uses these
+offsets to print only unobserved suffixes through tail rotation; a missed prefix
+is reported as a log gap. `--json` exposes the typed status fields. Completed
+build output expires after the server's configured retention (seven days by
+default); deployment status, source identity and structured results remain.
+Use the 0.13.1 CLI for offset-aware follow behavior. Offset-unaware observers can
+display a full snapshot reset when a retained tail rotates; the Sol/Docker fields
+and existing build observation commands remain available.
 
 ## Version 1 result document
 
