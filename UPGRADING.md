@@ -7,6 +7,19 @@ complete final migration from earlier stable and prerelease SDKs. Apply only the
 instructions relevant to the application's source. An application already on
 v0.8.1 receives no instructions when rebuilding against v0.8.1.
 
+## v0.13.1
+
+Review every recurring job's `OverlapPolicy`. Omission and `JobOverlapSkip`
+select `skip`: cron consumes due occurrences without creating additional jobs
+while that runtime's same handler name/version has queued or running work.
+Set `OverlapPolicy: agentsdk.JobOverlapAllow` where each occurrence must enqueue
+independently. The default applies to existing definitions as well as new ones;
+accepted jobs remain intact. Manual admission, delivery retries, capacity
+backpressure and attempt `MaxConcurrency` retain their contracts. The policy
+does not cancel work or extend through detached connector tasks. Unknown
+nonempty policy values fail validation. Deploy source changes through the normal
+manifest upgrade path; no source edit is necessary to select the default.
+
 ## v0.13.0
 
 Rebuild affected apps, connector binaries and Airlock together for connector

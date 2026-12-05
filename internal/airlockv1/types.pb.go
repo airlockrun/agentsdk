@@ -2818,8 +2818,14 @@ type ScheduleInfo struct {
 	NextFireAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=next_fire_at,json=nextFireAt,proto3" json:"next_fire_at,omitempty"`
 	Enabled        bool                   `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	HandlerVersion int32                  `protobuf:"varint,10,opt,name=handler_version,json=handlerVersion,proto3" json:"handler_version,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Automatic cron admission: skip (default) or allow. Manual requests remain explicit.
+	OverlapPolicy      string                 `protobuf:"bytes,11,opt,name=overlap_policy,json=overlapPolicy,proto3" json:"overlap_policy,omitempty"`
+	LastSkippedAt      *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_skipped_at,json=lastSkippedAt,proto3" json:"last_skipped_at,omitempty"`
+	LastSkipRecordedAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_skip_recorded_at,json=lastSkipRecordedAt,proto3" json:"last_skip_recorded_at,omitempty"`
+	LastSkipReason     string                 `protobuf:"bytes,14,opt,name=last_skip_reason,json=lastSkipReason,proto3" json:"last_skip_reason,omitempty"`
+	LastSkipJobId      string                 `protobuf:"bytes,15,opt,name=last_skip_job_id,json=lastSkipJobId,proto3" json:"last_skip_job_id,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ScheduleInfo) Reset() {
@@ -2920,6 +2926,41 @@ func (x *ScheduleInfo) GetHandlerVersion() int32 {
 		return x.HandlerVersion
 	}
 	return 0
+}
+
+func (x *ScheduleInfo) GetOverlapPolicy() string {
+	if x != nil {
+		return x.OverlapPolicy
+	}
+	return ""
+}
+
+func (x *ScheduleInfo) GetLastSkippedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSkippedAt
+	}
+	return nil
+}
+
+func (x *ScheduleInfo) GetLastSkipRecordedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSkipRecordedAt
+	}
+	return nil
+}
+
+func (x *ScheduleInfo) GetLastSkipReason() string {
+	if x != nil {
+		return x.LastSkipReason
+	}
+	return ""
+}
+
+func (x *ScheduleInfo) GetLastSkipJobId() string {
+	if x != nil {
+		return x.LastSkipJobId
+	}
+	return ""
 }
 
 // RouteInfo represents a code-synced HTTP route registration.
@@ -7513,8 +7554,10 @@ type JobHandlerInfo struct {
 	RuntimeGeneration int64                  `protobuf:"varint,13,opt,name=runtime_generation,json=runtimeGeneration,proto3" json:"runtime_generation,omitempty"`
 	CreatedAt         *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt         *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Automatic cron admission, independent of attempt concurrency.
+	OverlapPolicy string `protobuf:"bytes,16,opt,name=overlap_policy,json=overlapPolicy,proto3" json:"overlap_policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *JobHandlerInfo) Reset() {
@@ -7650,6 +7693,13 @@ func (x *JobHandlerInfo) GetUpdatedAt() *timestamppb.Timestamp {
 		return x.UpdatedAt
 	}
 	return nil
+}
+
+func (x *JobHandlerInfo) GetOverlapPolicy() string {
+	if x != nil {
+		return x.OverlapPolicy
+	}
+	return ""
 }
 
 // JobInfo is the operator-visible lifecycle of one durable background job.
@@ -8403,7 +8453,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\rsecret_masked\x18\x06 \x01(\tR\fsecretMasked\x12D\n" +
 	"\x10last_received_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReceivedAt\x129\n" +
 	"\n" +
-	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x8f\x03\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x9c\x05\n" +
 	"\fScheduleInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x1a\n" +
@@ -8417,7 +8467,12 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"nextFireAt\x12\x18\n" +
 	"\aenabled\x18\t \x01(\bR\aenabled\x12'\n" +
 	"\x0fhandler_version\x18\n" +
-	" \x01(\x05R\x0ehandlerVersion\"\xa1\x01\n" +
+	" \x01(\x05R\x0ehandlerVersion\x12%\n" +
+	"\x0eoverlap_policy\x18\v \x01(\tR\roverlapPolicy\x12B\n" +
+	"\x0flast_skipped_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\rlastSkippedAt\x12M\n" +
+	"\x15last_skip_recorded_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\x12lastSkipRecordedAt\x12(\n" +
+	"\x10last_skip_reason\x18\x0e \x01(\tR\x0elastSkipReason\x12'\n" +
+	"\x10last_skip_job_id\x18\x0f \x01(\tR\rlastSkipJobId\"\xa1\x01\n" +
 	"\tRouteInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
@@ -8947,7 +9002,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x11input_schema_hash\x18\x16 \x01(\tR\x0finputSchemaHash\x12,\n" +
 	"\x12output_schema_hash\x18\x17 \x01(\tR\x10outputSchemaHash\x12!\n" +
 	"\fcanary_phase\x18\x18 \x01(\tR\vcanaryPhase\x124\n" +
-	"\x16canary_succeeded_count\x18\x19 \x01(\x05R\x14canarySucceededCount\"\xf7\x04\n" +
+	"\x16canary_succeeded_count\x18\x19 \x01(\x05R\x14canarySucceededCount\"\x9e\x05\n" +
 	"\x0eJobHandlerInfo\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -8967,7 +9022,8 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xca\x01\n" +
+	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12%\n" +
+	"\x0eoverlap_policy\x18\x10 \x01(\tR\roverlapPolicy\"\xca\x01\n" +
 	"\x0fJobProgressInfo\x12\x14\n" +
 	"\x05phase\x18\x01 \x01(\tR\x05phase\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1c\n" +
@@ -9194,86 +9250,88 @@ var file_airlock_v1_types_proto_depIdxs = []int32{
 	72,  // 36: airlock.v1.ScheduleInfo.last_fired_at:type_name -> google.protobuf.Timestamp
 	72,  // 37: airlock.v1.ScheduleInfo.created_at:type_name -> google.protobuf.Timestamp
 	72,  // 38: airlock.v1.ScheduleInfo.next_fire_at:type_name -> google.protobuf.Timestamp
-	72,  // 39: airlock.v1.ConnectionInfo.token_expires_at:type_name -> google.protobuf.Timestamp
-	8,   // 40: airlock.v1.BridgeInfo.owner:type_name -> airlock.v1.UserSummary
-	72,  // 41: airlock.v1.BridgeInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 42: airlock.v1.BridgeInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 43: airlock.v1.PlatformIdentityInfo.created_at:type_name -> google.protobuf.Timestamp
-	34,  // 44: airlock.v1.AgentBuildTodoEvent.todos:type_name -> airlock.v1.TodoItem
-	72,  // 45: airlock.v1.CreateManagedBotSessionResponse.expires_at:type_name -> google.protobuf.Timestamp
-	72,  // 46: airlock.v1.GitCredential.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 47: airlock.v1.GitCredential.last_used_at:type_name -> google.protobuf.Timestamp
-	72,  // 48: airlock.v1.Passkey.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 49: airlock.v1.Passkey.last_used_at:type_name -> google.protobuf.Timestamp
-	72,  // 50: airlock.v1.UserSession.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 51: airlock.v1.UserSession.last_used_at:type_name -> google.protobuf.Timestamp
-	72,  // 52: airlock.v1.UserSession.expires_at:type_name -> google.protobuf.Timestamp
-	72,  // 53: airlock.v1.MCPServerInfo.token_expires_at:type_name -> google.protobuf.Timestamp
-	72,  // 54: airlock.v1.MCPServerInfo.last_synced_at:type_name -> google.protobuf.Timestamp
-	72,  // 55: airlock.v1.EnvVarInfo.updated_at:type_name -> google.protobuf.Timestamp
-	70,  // 56: airlock.v1.ConnectorInfo.labels:type_name -> airlock.v1.ConnectorInfo.LabelsEntry
-	72,  // 57: airlock.v1.ConnectorInfo.last_seen_at:type_name -> google.protobuf.Timestamp
-	72,  // 58: airlock.v1.ConnectorInfo.last_ready_at:type_name -> google.protobuf.Timestamp
-	72,  // 59: airlock.v1.ConnectorInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 60: airlock.v1.ConnectorInfo.updated_at:type_name -> google.protobuf.Timestamp
-	52,  // 61: airlock.v1.ConnectorInfo.commands:type_name -> airlock.v1.ConnectorPublishedCommandInfo
-	53,  // 62: airlock.v1.ConnectorInfo.directories:type_name -> airlock.v1.ConnectorPublishedDirectoryInfo
-	72,  // 63: airlock.v1.ConnectorInfo.latest_artifact_created_at:type_name -> google.protobuf.Timestamp
-	72,  // 64: airlock.v1.HostInfo.last_seen_at:type_name -> google.protobuf.Timestamp
-	72,  // 65: airlock.v1.HostInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 66: airlock.v1.HostInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 67: airlock.v1.HostManagementEventInfo.event_time:type_name -> google.protobuf.Timestamp
-	72,  // 68: airlock.v1.HostManagementEventInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 69: airlock.v1.HostManagementJobInfo.deadline_at:type_name -> google.protobuf.Timestamp
-	72,  // 70: airlock.v1.HostManagementJobInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 71: airlock.v1.HostManagementJobInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 72: airlock.v1.HostManagementJobInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 73: airlock.v1.HostManagementJobInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 74: airlock.v1.HostManagementJobInfo.inventory_acknowledged_at:type_name -> google.protobuf.Timestamp
-	72,  // 75: airlock.v1.HostManagementJobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	72,  // 76: airlock.v1.HostManagementJobInfo.inventory_superseded_at:type_name -> google.protobuf.Timestamp
-	58,  // 77: airlock.v1.ConnectorArtifactSetInfo.files:type_name -> airlock.v1.ConnectorArtifactFileInfo
-	72,  // 78: airlock.v1.ConnectorArtifactSetInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 79: airlock.v1.ConnectorArtifactVersionInfo.created_at:type_name -> google.protobuf.Timestamp
-	71,  // 80: airlock.v1.ConnectorArtifactVersionInfo.interface:type_name -> google.protobuf.Struct
-	61,  // 81: airlock.v1.ConnectorArtifactVersionInfo.settings:type_name -> airlock.v1.ConnectorSettingInfo
-	60,  // 82: airlock.v1.ConnectorArtifactVersionInfo.targets:type_name -> airlock.v1.ConnectorArtifactTargetInfo
-	72,  // 83: airlock.v1.ConnectorTargetGroupInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 84: airlock.v1.ConnectorTargetGroupInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 85: airlock.v1.ConnectorJobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	72,  // 86: airlock.v1.ConnectorJobInfo.deadline_at:type_name -> google.protobuf.Timestamp
-	72,  // 87: airlock.v1.ConnectorJobInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 88: airlock.v1.ConnectorJobInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 89: airlock.v1.ConnectorJobInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 90: airlock.v1.ConnectorJobInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 91: airlock.v1.ConnectorOrchestrationInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	72,  // 92: airlock.v1.ConnectorOrchestrationInfo.deadline_at:type_name -> google.protobuf.Timestamp
-	72,  // 93: airlock.v1.ConnectorOrchestrationInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 94: airlock.v1.ConnectorOrchestrationInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 95: airlock.v1.ConnectorOrchestrationInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 96: airlock.v1.ConnectorOrchestrationInfo.updated_at:type_name -> google.protobuf.Timestamp
-	71,  // 97: airlock.v1.JobHandlerInfo.input_schema:type_name -> google.protobuf.Struct
-	71,  // 98: airlock.v1.JobHandlerInfo.output_schema:type_name -> google.protobuf.Struct
-	72,  // 99: airlock.v1.JobHandlerInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 100: airlock.v1.JobHandlerInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 101: airlock.v1.JobProgressInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 102: airlock.v1.JobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	72,  // 103: airlock.v1.JobInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 104: airlock.v1.JobInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 105: airlock.v1.JobInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 106: airlock.v1.JobInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 107: airlock.v1.JobInfo.scheduled_at:type_name -> google.protobuf.Timestamp
-	67,  // 108: airlock.v1.JobInfo.progress:type_name -> airlock.v1.JobProgressInfo
-	72,  // 109: airlock.v1.JobInfo.next_attempt_at:type_name -> google.protobuf.Timestamp
-	72,  // 110: airlock.v1.JobAttemptInfo.leased_at:type_name -> google.protobuf.Timestamp
-	72,  // 111: airlock.v1.JobAttemptInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 112: airlock.v1.JobAttemptInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 113: airlock.v1.JobAttemptInfo.lease_expires_at:type_name -> google.protobuf.Timestamp
-	114, // [114:114] is the sub-list for method output_type
-	114, // [114:114] is the sub-list for method input_type
-	114, // [114:114] is the sub-list for extension type_name
-	114, // [114:114] is the sub-list for extension extendee
-	0,   // [0:114] is the sub-list for field type_name
+	72,  // 39: airlock.v1.ScheduleInfo.last_skipped_at:type_name -> google.protobuf.Timestamp
+	72,  // 40: airlock.v1.ScheduleInfo.last_skip_recorded_at:type_name -> google.protobuf.Timestamp
+	72,  // 41: airlock.v1.ConnectionInfo.token_expires_at:type_name -> google.protobuf.Timestamp
+	8,   // 42: airlock.v1.BridgeInfo.owner:type_name -> airlock.v1.UserSummary
+	72,  // 43: airlock.v1.BridgeInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 44: airlock.v1.BridgeInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 45: airlock.v1.PlatformIdentityInfo.created_at:type_name -> google.protobuf.Timestamp
+	34,  // 46: airlock.v1.AgentBuildTodoEvent.todos:type_name -> airlock.v1.TodoItem
+	72,  // 47: airlock.v1.CreateManagedBotSessionResponse.expires_at:type_name -> google.protobuf.Timestamp
+	72,  // 48: airlock.v1.GitCredential.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 49: airlock.v1.GitCredential.last_used_at:type_name -> google.protobuf.Timestamp
+	72,  // 50: airlock.v1.Passkey.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 51: airlock.v1.Passkey.last_used_at:type_name -> google.protobuf.Timestamp
+	72,  // 52: airlock.v1.UserSession.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 53: airlock.v1.UserSession.last_used_at:type_name -> google.protobuf.Timestamp
+	72,  // 54: airlock.v1.UserSession.expires_at:type_name -> google.protobuf.Timestamp
+	72,  // 55: airlock.v1.MCPServerInfo.token_expires_at:type_name -> google.protobuf.Timestamp
+	72,  // 56: airlock.v1.MCPServerInfo.last_synced_at:type_name -> google.protobuf.Timestamp
+	72,  // 57: airlock.v1.EnvVarInfo.updated_at:type_name -> google.protobuf.Timestamp
+	70,  // 58: airlock.v1.ConnectorInfo.labels:type_name -> airlock.v1.ConnectorInfo.LabelsEntry
+	72,  // 59: airlock.v1.ConnectorInfo.last_seen_at:type_name -> google.protobuf.Timestamp
+	72,  // 60: airlock.v1.ConnectorInfo.last_ready_at:type_name -> google.protobuf.Timestamp
+	72,  // 61: airlock.v1.ConnectorInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 62: airlock.v1.ConnectorInfo.updated_at:type_name -> google.protobuf.Timestamp
+	52,  // 63: airlock.v1.ConnectorInfo.commands:type_name -> airlock.v1.ConnectorPublishedCommandInfo
+	53,  // 64: airlock.v1.ConnectorInfo.directories:type_name -> airlock.v1.ConnectorPublishedDirectoryInfo
+	72,  // 65: airlock.v1.ConnectorInfo.latest_artifact_created_at:type_name -> google.protobuf.Timestamp
+	72,  // 66: airlock.v1.HostInfo.last_seen_at:type_name -> google.protobuf.Timestamp
+	72,  // 67: airlock.v1.HostInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 68: airlock.v1.HostInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 69: airlock.v1.HostManagementEventInfo.event_time:type_name -> google.protobuf.Timestamp
+	72,  // 70: airlock.v1.HostManagementEventInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 71: airlock.v1.HostManagementJobInfo.deadline_at:type_name -> google.protobuf.Timestamp
+	72,  // 72: airlock.v1.HostManagementJobInfo.started_at:type_name -> google.protobuf.Timestamp
+	72,  // 73: airlock.v1.HostManagementJobInfo.completed_at:type_name -> google.protobuf.Timestamp
+	72,  // 74: airlock.v1.HostManagementJobInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 75: airlock.v1.HostManagementJobInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 76: airlock.v1.HostManagementJobInfo.inventory_acknowledged_at:type_name -> google.protobuf.Timestamp
+	72,  // 77: airlock.v1.HostManagementJobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	72,  // 78: airlock.v1.HostManagementJobInfo.inventory_superseded_at:type_name -> google.protobuf.Timestamp
+	58,  // 79: airlock.v1.ConnectorArtifactSetInfo.files:type_name -> airlock.v1.ConnectorArtifactFileInfo
+	72,  // 80: airlock.v1.ConnectorArtifactSetInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 81: airlock.v1.ConnectorArtifactVersionInfo.created_at:type_name -> google.protobuf.Timestamp
+	71,  // 82: airlock.v1.ConnectorArtifactVersionInfo.interface:type_name -> google.protobuf.Struct
+	61,  // 83: airlock.v1.ConnectorArtifactVersionInfo.settings:type_name -> airlock.v1.ConnectorSettingInfo
+	60,  // 84: airlock.v1.ConnectorArtifactVersionInfo.targets:type_name -> airlock.v1.ConnectorArtifactTargetInfo
+	72,  // 85: airlock.v1.ConnectorTargetGroupInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 86: airlock.v1.ConnectorTargetGroupInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 87: airlock.v1.ConnectorJobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	72,  // 88: airlock.v1.ConnectorJobInfo.deadline_at:type_name -> google.protobuf.Timestamp
+	72,  // 89: airlock.v1.ConnectorJobInfo.started_at:type_name -> google.protobuf.Timestamp
+	72,  // 90: airlock.v1.ConnectorJobInfo.completed_at:type_name -> google.protobuf.Timestamp
+	72,  // 91: airlock.v1.ConnectorJobInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 92: airlock.v1.ConnectorJobInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 93: airlock.v1.ConnectorOrchestrationInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	72,  // 94: airlock.v1.ConnectorOrchestrationInfo.deadline_at:type_name -> google.protobuf.Timestamp
+	72,  // 95: airlock.v1.ConnectorOrchestrationInfo.started_at:type_name -> google.protobuf.Timestamp
+	72,  // 96: airlock.v1.ConnectorOrchestrationInfo.completed_at:type_name -> google.protobuf.Timestamp
+	72,  // 97: airlock.v1.ConnectorOrchestrationInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 98: airlock.v1.ConnectorOrchestrationInfo.updated_at:type_name -> google.protobuf.Timestamp
+	71,  // 99: airlock.v1.JobHandlerInfo.input_schema:type_name -> google.protobuf.Struct
+	71,  // 100: airlock.v1.JobHandlerInfo.output_schema:type_name -> google.protobuf.Struct
+	72,  // 101: airlock.v1.JobHandlerInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 102: airlock.v1.JobHandlerInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 103: airlock.v1.JobProgressInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 104: airlock.v1.JobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	72,  // 105: airlock.v1.JobInfo.started_at:type_name -> google.protobuf.Timestamp
+	72,  // 106: airlock.v1.JobInfo.completed_at:type_name -> google.protobuf.Timestamp
+	72,  // 107: airlock.v1.JobInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 108: airlock.v1.JobInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 109: airlock.v1.JobInfo.scheduled_at:type_name -> google.protobuf.Timestamp
+	67,  // 110: airlock.v1.JobInfo.progress:type_name -> airlock.v1.JobProgressInfo
+	72,  // 111: airlock.v1.JobInfo.next_attempt_at:type_name -> google.protobuf.Timestamp
+	72,  // 112: airlock.v1.JobAttemptInfo.leased_at:type_name -> google.protobuf.Timestamp
+	72,  // 113: airlock.v1.JobAttemptInfo.started_at:type_name -> google.protobuf.Timestamp
+	72,  // 114: airlock.v1.JobAttemptInfo.completed_at:type_name -> google.protobuf.Timestamp
+	72,  // 115: airlock.v1.JobAttemptInfo.lease_expires_at:type_name -> google.protobuf.Timestamp
+	116, // [116:116] is the sub-list for method output_type
+	116, // [116:116] is the sub-list for method input_type
+	116, // [116:116] is the sub-list for extension type_name
+	116, // [116:116] is the sub-list for extension extendee
+	0,   // [0:116] is the sub-list for field type_name
 }
 
 func init() { file_airlock_v1_types_proto_init() }

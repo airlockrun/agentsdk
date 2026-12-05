@@ -123,6 +123,14 @@ func validateJobProgress(progress JobProgress) error {
 // JobHandlerFunc handles one typed background-job delivery attempt.
 type JobHandlerFunc[In, Out any] func(ctx context.Context, job JobContext, input In) (Out, error)
 
+// JobOverlapPolicy controls automatic cron admission, not intentional manual work.
+type JobOverlapPolicy = wire.JobOverlapPolicy
+
+const (
+	JobOverlapSkip  = wire.JobOverlapSkip
+	JobOverlapAllow = wire.JobOverlapAllow
+)
+
 // Job declares one versioned background-job contract.
 type Job[In, Out any] struct {
 	noUnkeyedLiterals
@@ -133,6 +141,7 @@ type Job[In, Out any] struct {
 	Timeout        time.Duration           // required maximum execution time
 	MaxAttempts    int                     // required, including the first attempt
 	MaxConcurrency int                     // required per-agent handler concurrency
+	OverlapPolicy  JobOverlapPolicy        // empty means skip; allow opts into overlapping cron jobs
 	Handler        JobHandlerFunc[In, Out] // required
 }
 
@@ -417,6 +426,7 @@ type registeredJob struct {
 	timeout          time.Duration
 	maxAttempts      int
 	maxConcurrency   int
+	overlapPolicy    JobOverlapPolicy
 	inputSchema      json.RawMessage
 	outputSchema     json.RawMessage
 	inputSchemaHash  string
@@ -599,6 +609,10 @@ func registerJob[In, Out any](a *Agent, job *Job[In, Out], internalInputSchema j
 		panic(fmt.Sprintf("agentsdk: RegisterJob(%q): input type must be a struct", job.Name))
 	}
 	declaration := fmt.Sprintf("agentsdk: RegisterJob(%q)", job.Name)
+	overlapPolicy, err := wire.NormalizeJobOverlapPolicy(job.OverlapPolicy)
+	if err != nil {
+		panic(fmt.Sprintf("%s: %v", declaration, err))
+	}
 	if internalInputSchema == nil {
 		validateContractGoType(declaration, "input", inputType, make(map[reflect.Type]bool))
 		validateContractGoType(declaration, "output", reflect.TypeOf((*Out)(nil)).Elem(), make(map[reflect.Type]bool))
@@ -620,6 +634,7 @@ func registerJob[In, Out any](a *Agent, job *Job[In, Out], internalInputSchema j
 		timeout:          job.Timeout,
 		maxAttempts:      job.MaxAttempts,
 		maxConcurrency:   job.MaxConcurrency,
+		overlapPolicy:    overlapPolicy,
 		inputSchema:      inputSchema,
 		outputSchema:     outputSchema,
 		inputSchemaHash:  hashJobSchema(inputSchema),
