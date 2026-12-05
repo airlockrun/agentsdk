@@ -126,6 +126,9 @@ func cmdRuntimeLogs(args []string) error {
 		}
 		fmt.Printf("Attempt: %s\nBuild: %s\nRuntime: %s\nRole: %s\nStatus: %s\nImage: %s\nIncarnation: %s / %s\nExpires: %s\nBytes: %d\nTruncated: %t\n", item.AttemptId, item.BuildId, safeTableCell(item.RuntimeId), safeTableCell(item.Role), safeTableCell(item.Status), safeTableCell(item.ImageRef), safeTableCell(item.Backend), safeTableCell(item.IncarnationId), buildTime(item.ExpiresAt), item.SizeBytes, item.Truncated)
 		fmt.Printf("App: %s\nActivation: %s\nRuntime generation: %d\nSource ref: %s\n", item.AppId, safeTableCell(item.ActivationId), item.RuntimeGeneration, safeTableCell(item.SourceRef))
+		if item.Host != "" {
+			fmt.Printf("Backend location: %s / %s\n", safeTableCell(item.Host), safeTableCell(item.Namespace))
+		}
 		if item.PodUid != "" {
 			fmt.Printf("Pod: %s / %s / %s / %s (restart %d)\n", safeTableCell(item.Host), safeTableCell(item.Namespace), safeTableCell(item.PodUid), safeTableCell(item.ContainerName), item.RestartCount)
 		}
