@@ -4805,8 +4805,14 @@ type GetAgentDetailResponse struct {
 	// Reading metadata does not request the app, start a runtime or verify HTML.
 	// Runtime readiness is reported independently.
 	HomeRouteAccess string `protobuf:"bytes,8,opt,name=home_route_access,json=homeRouteAccess,proto3" json:"home_route_access,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Safe display-only explanation. Nonempty means the app pane must not execute
+	// the runtime or embed a route, even when the persisted app status is active.
+	WorkspaceError string `protobuf:"bytes,9,opt,name=workspace_error,json=workspaceError,proto3" json:"workspace_error,omitempty"`
+	// Caller satisfies normal upgrade admission policy. POST /agents/{id}/upgrade
+	// rechecks authorization and all recovery/build gates on explicit request.
+	CanUpgrade    bool `protobuf:"varint,10,opt,name=can_upgrade,json=canUpgrade,proto3" json:"can_upgrade,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetAgentDetailResponse) Reset() {
@@ -4893,6 +4899,20 @@ func (x *GetAgentDetailResponse) GetHomeRouteAccess() string {
 		return x.HomeRouteAccess
 	}
 	return ""
+}
+
+func (x *GetAgentDetailResponse) GetWorkspaceError() string {
+	if x != nil {
+		return x.WorkspaceError
+	}
+	return ""
+}
+
+func (x *GetAgentDetailResponse) GetCanUpgrade() bool {
+	if x != nil {
+		return x.CanUpgrade
+	}
+	return false
 }
 
 type UpdateAgentRequest struct {
@@ -18986,7 +19006,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\n" +
 	"runtime_id\x18\x02 \x01(\tR\truntimeId\x12$\n" +
 	"\x0eroute_base_url\x18\x03 \x01(\tR\frouteBaseUrl\x12#\n" +
-	"\rworkspace_url\x18\x04 \x01(\tR\fworkspaceUrl\"\xaf\x03\n" +
+	"\rworkspace_url\x18\x04 \x01(\tR\fworkspaceUrl\"\xf9\x03\n" +
 	"\x16GetAgentDetailResponse\x12+\n" +
 	"\x05agent\x18\x01 \x01(\v2\x15.airlock.v1.AgentInfoR\x05agent\x12<\n" +
 	"\vconnections\x18\x02 \x03(\v2\x1a.airlock.v1.ConnectionInfoR\vconnections\x123\n" +
@@ -18995,7 +19015,11 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x06routes\x18\x05 \x03(\v2\x15.airlock.v1.RouteInfoR\x06routes\x12$\n" +
 	"\x0eroute_base_url\x18\x06 \x01(\tR\frouteBaseUrl\x12)\n" +
 	"\x0ehas_home_route\x18\a \x01(\bH\x00R\fhasHomeRoute\x88\x01\x01\x12*\n" +
-	"\x11home_route_access\x18\b \x01(\tR\x0fhomeRouteAccessB\x11\n" +
+	"\x11home_route_access\x18\b \x01(\tR\x0fhomeRouteAccess\x12'\n" +
+	"\x0fworkspace_error\x18\t \x01(\tR\x0eworkspaceError\x12\x1f\n" +
+	"\vcan_upgrade\x18\n" +
+	" \x01(\bR\n" +
+	"canUpgradeB\x11\n" +
 	"\x0f_has_home_route\"\xcc\x01\n" +
 	"\x12UpdateAgentRequest\x12 \n" +
 	"\vdescription\x18\x01 \x01(\tR\vdescription\x12\x1e\n" +

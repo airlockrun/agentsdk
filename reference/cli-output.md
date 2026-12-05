@@ -14,6 +14,26 @@ are payloads and are not normalized. Boolean switches take no value.
 Put subcommands immediately after their parent. Use explicit relative paths
 such as `./status` when a directory name matches a subcommand.
 
+## Log snapshots
+
+`go tool air logs run RUN_ID --target TARGET` reads recorded execution output.
+`go tool air logs build BUILD_ID --target TARGET` reads codegen and image-build
+output for exactly that build, without admitting or waiting on work.
+`go tool air logs runtime --target TARGET --build BUILD_ID` lists bounded retained
+failed-startup attempts; add `--attempt ATTEMPT_ID` to explicitly read one
+stdout/stderr payload and its observed exit/OOM metadata. Runtime logs require
+explicit target/build identity and do not follow the current container or select
+the latest build. No live/follow mode is provided. JSON data contains typed
+`attempts`, optional `payload`, and a safe `classification`; unavailable, expired,
+purged, partial and quota-evicted output remain distinct from captured empty output.
+Hosted production reads use production-operation approval and live access checks.
+
+`go tool air logs RUN_ID` is the run-output shorthand. `deploy status --build UUID
+--logs [--wait]` retains its existing build-observation behavior. None of these
+commands substitutes runtime readiness for build completion or silently retries
+application startup. Runtime payloads are bounded private object-store artifacts;
+existing run/build storage is independent.
+
 ## Version 1 result document
 
 `resources list` discovers global resources of all types, including connector

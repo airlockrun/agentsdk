@@ -45,6 +45,7 @@ var optionDefinitions = map[string]optionDefinition{
 	"--bind":             {"[TYPE:]SLOT=UUID[@FINGERPRINT]", "Select a resource for a candidate slot; repeat for multiple slots. A fingerprint acknowledges the exact server-owned binding contract."},
 	"--fixture":          {"NAME", "Select a source-declared fixture."},
 	"--build":            {"UUID", "Observe this exact build rather than the latest build/task."},
+	"--attempt":          {"UUID", "Read this exact retained runtime startup attempt; omission lists references only."},
 	"--limit":            {"N", "Maximum number of recent builds to list."},
 	"--input":            {"JSON", "JSON input passed to the tool or agent."},
 	"--data":             {"BODY", "Request body, or JSON arguments for an MCP call."},
@@ -137,7 +138,10 @@ var publicCommands = []commandHelp{
 	{"agent wait", "agent wait DEFINITION RUN", "Observe an existing run without resubmission.", selectionHelp + ", --revision UUID", "read"},
 	{"agent cancel", "agent cancel DEFINITION RUN", "Request cancellation, not rollback.", selectionHelp + ", --revision UUID", "agent cancellation"},
 	{"agent continue", "agent continue DEFINITION SESSION --prompt TEXT", "Continue a session with an exact request identity.", selectionHelp + ", --prompt TEXT, --request-id UUID, --contract HASH, --revision UUID", "agent execution"},
-	{"logs", "logs RUN", "Read raw run log snapshot.", selectionHelp + ", --revision UUID", "read"},
+	{"logs", "logs run RUN_ID | logs build BUILD_ID | logs runtime --build BUILD_ID [--attempt ATTEMPT_ID]", "Choose run output, build output or retained failed-startup runtime output. logs RUN_ID reads run output; --revision is run-only, --build and --attempt are runtime-only.", selectionHelp + ", --revision UUID, --build UUID, --attempt UUID", "read"},
+	{"logs run", "logs run RUN_ID", "Read an admitted run's recorded output, not container output.", selectionHelp + ", --revision UUID", "read"},
+	{"logs build", "logs build BUILD_ID", "Read one exact build's codegen and image-build output without waiting or resubmitting.", selectionHelp, "read"},
+	{"logs runtime", "logs runtime --target TARGET --build BUILD_ID [--attempt ATTEMPT_ID]", "List retained failed-startup attempts; select an exact attempt to read its bounded stdout/stderr. No live stream.", selectionHelp + ", --build UUID, --attempt UUID", "read"},
 	{"resources list", "resources list [TARGET]", "Discover all resource types, including connectors; with TARGET, list declared app slots instead.", selectionHelp, "read"},
 	{"resources inspect", "resources inspect ADDRESS", "Inspect /global-name, /UUID or TARGET/SLOT.", selectionHelp + ", --type TYPE", "read"},
 	{"resources status", "resources status TARGET/SLOT", "Inspect known resource eligibility without executing tools.", selectionHelp + ", --type TYPE", "read"},
@@ -255,11 +259,17 @@ func describeFlag(command, name, value string) flagHelp {
 	if command == "connectors install" && (name == "--name" || name == "--agent") || command == "connectors update" && name == "--agent" {
 		f.Required = true
 	}
+	if command == "logs runtime" && (name == "--target" || name == "--build") {
+		f.Required = true
+		f.Default = ""
+	}
 	return f
 }
 
 func helpConstraints(command string) []string {
 	switch command {
+	case "logs runtime":
+		return []string{"Explicit --target and --build are required. Without --attempt, list references only; select one exact attempt to read stdout/stderr. No latest-build, current-process or live-stream fallback.", "Runtime logs are bounded retained failed-startup artifacts. Expired, purged, quota-evicted, partial and unavailable output are distinct from an empty successful capture. Hosted production reads require current production-operation approval."}
 	case "resources mcp-probe":
 		return []string{"Public MCP/OAuth discovery uses the positional URL without credentials; it has no saved remote, application or target selectors."}
 	case "resources list":

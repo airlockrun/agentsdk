@@ -131,7 +131,9 @@ func run(args []string) error {
 		return cmdTargetInspect(args[1:])
 	case "start", "stop", "restart", "suspend":
 		return cmdTargetLifecycle(args[0], args[1:])
-	case "request", "tools", "agent", "logs":
+	case "logs":
+		return cmdLogs(args[1:])
+	case "request", "tools", "agent":
 		return cmdOperation(args[0], args[1:])
 	case "resources":
 		return cmdResources(args[1:])

@@ -108,9 +108,17 @@ func doProtoOnce(ctx context.Context, baseURL, method, path, token string, body 
 		return err
 	}
 	defer resp.Body.Close()
-	bodyBytes, err := io.ReadAll(resp.Body)
+	var responseReader io.Reader = resp.Body
+	_, runtimeLogs := out.(*airlockv1.GetRuntimeLogsResponse)
+	if runtimeLogs {
+		responseReader = io.LimitReader(resp.Body, (2<<20)+1)
+	}
+	bodyBytes, err := io.ReadAll(responseReader)
 	if err != nil {
 		return err
+	}
+	if runtimeLogs && len(bodyBytes) > 2<<20 {
+		return errors.New("runtime log response exceeds byte bound")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		err := newHTTPStatusError(resp.StatusCode, resp.Status, bodyBytes)
