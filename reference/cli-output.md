@@ -31,7 +31,7 @@ Hosted production reads use production-operation approval and live access checks
 `go tool air logs RUN_ID` is the run-output shorthand. `deploy status --build UUID
 --logs [--wait]` retains its existing build-observation behavior. None of these
 commands substitutes runtime readiness for build completion or silently retries
-application startup. Runtime payloads are bounded private diagnostics with
+application startup. Runtime payloads are bounded private PostgreSQL diagnostics with
 independent authorization; build metadata does not grant runtime-log access.
 
 Build output is a combined bounded PostgreSQL tail, not an unlimited cumulative
