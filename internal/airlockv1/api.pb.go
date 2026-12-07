@@ -13538,25 +13538,26 @@ func (x *CreateMCPResourceResponse) GetSlug() string {
 }
 
 type MCPResourceConfiguration struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	DisplayName        string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
-	Url                string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
-	AuthMode           string                 `protobuf:"bytes,4,opt,name=auth_mode,json=authMode,proto3" json:"auth_mode,omitempty"`
-	AuthUrl            string                 `protobuf:"bytes,5,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"`
-	TokenUrl           string                 `protobuf:"bytes,6,opt,name=token_url,json=tokenUrl,proto3" json:"token_url,omitempty"`
-	ClientId           string                 `protobuf:"bytes,7,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	HasClientSecret    bool                   `protobuf:"varint,8,opt,name=has_client_secret,json=hasClientSecret,proto3" json:"has_client_secret,omitempty"`
-	Scopes             []string               `protobuf:"bytes,9,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	CredentialMode     string                 `protobuf:"bytes,10,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`
-	AllowDirectRuntime bool                   `protobuf:"varint,11,opt,name=allow_direct_runtime,json=allowDirectRuntime,proto3" json:"allow_direct_runtime,omitempty"`
-	OauthCallbackUrl   string                 `protobuf:"bytes,12,opt,name=oauth_callback_url,json=oauthCallbackUrl,proto3" json:"oauth_callback_url,omitempty"`
-	Authorized         bool                   `protobuf:"varint,13,opt,name=authorized,proto3" json:"authorized,omitempty"`
-	Capabilities       []string               `protobuf:"bytes,14,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
-	CanConnect         bool                   `protobuf:"varint,15,opt,name=can_connect,json=canConnect,proto3" json:"can_connect,omitempty"`
-	CanTransfer        bool                   `protobuf:"varint,16,opt,name=can_transfer,json=canTransfer,proto3" json:"can_transfer,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state                   protoimpl.MessageState `protogen:"open.v1"`
+	Id                      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	DisplayName             string                 `protobuf:"bytes,2,opt,name=display_name,json=displayName,proto3" json:"display_name,omitempty"`
+	Url                     string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
+	AuthMode                string                 `protobuf:"bytes,4,opt,name=auth_mode,json=authMode,proto3" json:"auth_mode,omitempty"`
+	AuthUrl                 string                 `protobuf:"bytes,5,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"`
+	TokenUrl                string                 `protobuf:"bytes,6,opt,name=token_url,json=tokenUrl,proto3" json:"token_url,omitempty"`
+	ClientId                string                 `protobuf:"bytes,7,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	HasClientSecret         bool                   `protobuf:"varint,8,opt,name=has_client_secret,json=hasClientSecret,proto3" json:"has_client_secret,omitempty"`
+	Scopes                  []string               `protobuf:"bytes,9,rep,name=scopes,proto3" json:"scopes,omitempty"`
+	CredentialMode          string                 `protobuf:"bytes,10,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`
+	AllowDirectRuntime      bool                   `protobuf:"varint,11,opt,name=allow_direct_runtime,json=allowDirectRuntime,proto3" json:"allow_direct_runtime,omitempty"`
+	OauthCallbackUrl        string                 `protobuf:"bytes,12,opt,name=oauth_callback_url,json=oauthCallbackUrl,proto3" json:"oauth_callback_url,omitempty"`
+	Authorized              bool                   `protobuf:"varint,13,opt,name=authorized,proto3" json:"authorized,omitempty"`
+	Capabilities            []string               `protobuf:"bytes,14,rep,name=capabilities,proto3" json:"capabilities,omitempty"`
+	CanConnect              bool                   `protobuf:"varint,15,opt,name=can_connect,json=canConnect,proto3" json:"can_connect,omitempty"`
+	CanTransfer             bool                   `protobuf:"varint,16,opt,name=can_transfer,json=canTransfer,proto3" json:"can_transfer,omitempty"`
+	OauthRegistrationMethod string                 `protobuf:"bytes,17,opt,name=oauth_registration_method,json=oauthRegistrationMethod,proto3" json:"oauth_registration_method,omitempty"` // manual | cimd | dcr; empty before registration
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *MCPResourceConfiguration) Reset() {
@@ -13699,6 +13700,13 @@ func (x *MCPResourceConfiguration) GetCanTransfer() bool {
 		return x.CanTransfer
 	}
 	return false
+}
+
+func (x *MCPResourceConfiguration) GetOauthRegistrationMethod() string {
+	if x != nil {
+		return x.OauthRegistrationMethod
+	}
+	return ""
 }
 
 type ConfigureMCPOAuthRequest struct {
@@ -20272,7 +20280,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x0e_client_secret\"?\n" +
 	"\x19CreateMCPResourceResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04slug\x18\x02 \x01(\tR\x04slug\"\xa6\x04\n" +
+	"\x04slug\x18\x02 \x01(\tR\x04slug\"\xe2\x04\n" +
 	"\x18MCPResourceConfiguration\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x10\n" +
@@ -20293,7 +20301,8 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\fcapabilities\x18\x0e \x03(\tR\fcapabilities\x12\x1f\n" +
 	"\vcan_connect\x18\x0f \x01(\bR\n" +
 	"canConnect\x12!\n" +
-	"\fcan_transfer\x18\x10 \x01(\bR\vcanTransfer\"\x9e\x02\n" +
+	"\fcan_transfer\x18\x10 \x01(\bR\vcanTransfer\x12:\n" +
+	"\x19oauth_registration_method\x18\x11 \x01(\tR\x17oauthRegistrationMethod\"\x9e\x02\n" +
 	"\x18ConfigureMCPOAuthRequest\x12\x19\n" +
 	"\bauth_url\x18\x01 \x01(\tR\aauthUrl\x12\x1b\n" +
 	"\ttoken_url\x18\x02 \x01(\tR\btokenUrl\x12\x1b\n" +
