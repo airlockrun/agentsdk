@@ -91,6 +91,11 @@ attribute and event APIs. Procedural examples belong in those references, not he
 
 ## Build and verify
 
+- Use the app's pinned tools: `go tool templ generate`,
+  `.airlock/toolchain/bin/sqlc generate`, and `.airlock/toolchain/bin/tailwindcss`.
+  A missing bare command on `PATH` does not establish that the tool is absent.
+- Repair a missing local toolchain with `go tool air toolchain install`; do not
+  install arbitrary global tool versions.
 - Run `go tool air build` after changes to Go, queries, `.templ` or CSS, and
   before declaring completion. It generates code/assets, runs deterministic
   tests, compiles app/connectors and inspects the offline app manifest.
