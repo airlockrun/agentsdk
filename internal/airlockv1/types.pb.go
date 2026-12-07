@@ -4943,6 +4943,8 @@ type MCPServerInfo struct {
 	AuthUrl        string                 `protobuf:"bytes,9,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"` // airlock-hosted URL the operator visits to authorize; empty for non-interactive auth modes
 	TokenExpiresAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=token_expires_at,json=tokenExpiresAt,proto3" json:"token_expires_at,omitempty"`
 	LastSyncedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_synced_at,json=lastSyncedAt,proto3" json:"last_synced_at,omitempty"`
+	CredentialMode string                 `protobuf:"bytes,12,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`
+	CanAuthorize   bool                   `protobuf:"varint,13,opt,name=can_authorize,json=canAuthorize,proto3" json:"can_authorize,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -5052,6 +5054,20 @@ func (x *MCPServerInfo) GetLastSyncedAt() *timestamppb.Timestamp {
 		return x.LastSyncedAt
 	}
 	return nil
+}
+
+func (x *MCPServerInfo) GetCredentialMode() string {
+	if x != nil {
+		return x.CredentialMode
+	}
+	return ""
+}
+
+func (x *MCPServerInfo) GetCanAuthorize() bool {
+	if x != nil {
+		return x.CanAuthorize
+	}
+	return false
 }
 
 // MCPStatusInfo is the lighter shape used by status-only endpoints
@@ -8728,7 +8744,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x0flast_synced_ref\x18\b \x01(\tR\rlastSyncedRef\x12\x19\n" +
 	"\bgit_mode\x18\t \x01(\tR\agitMode\x12)\n" +
 	"\x10connection_state\x18\n" +
-	" \x01(\tR\x0fconnectionState\"\xfc\x02\n" +
+	" \x01(\tR\x0fconnectionState\"\xca\x03\n" +
 	"\rMCPServerInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x12\n" +
@@ -8744,7 +8760,9 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\bauth_url\x18\t \x01(\tR\aauthUrl\x12D\n" +
 	"\x10token_expires_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x0etokenExpiresAt\x12@\n" +
-	"\x0elast_synced_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\flastSyncedAt\"t\n" +
+	"\x0elast_synced_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\flastSyncedAt\x12'\n" +
+	"\x0fcredential_mode\x18\f \x01(\tR\x0ecredentialMode\x12#\n" +
+	"\rcan_authorize\x18\r \x01(\bR\fcanAuthorize\"t\n" +
 	"\rMCPStatusInfo\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +

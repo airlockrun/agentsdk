@@ -126,9 +126,10 @@ pre-deployment configuration gate.
 `resources mcp-probe` connects directly to a URL and reports the public tool list plus a
 passive OAuth assessment. `auth.dynamicClientRegistration` is `advertised`,
 `not_advertised`, or `unknown`; the probe never attempts to register a client.
-When OAuth endpoints are discovered without DCR, the output marks
-`MCPAuthOAuthDiscovery` unavailable and identifies `MCPAuthOAuth` as the likely
-mode, including the discovered authorization and token URLs. An `unknown`
+When OAuth endpoints are discovered without DCR, the output identifies
+manual `MCPAuthOAuth` as a possible mode and reports authorization and token URLs.
+The probe does not assess CIMD or supplied registrations, so absent DCR does not
+establish that `MCPAuthOAuthDiscovery` is unavailable. An `unknown`
 assessment means the auth mode must come from current server documentation; it
 does not mean `MCPAuthNone`. `mcpStatus` is `connected` when the public handshake
 succeeds and `authentication_required` when the endpoint returns 401; the latter

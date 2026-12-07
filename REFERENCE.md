@@ -528,7 +528,8 @@ github := agent.RegisterMCP(&agentsdk.MCP{
     Slug:     "github",
     Name:     "GitHub",
     URL:      "https://api.githubcopilot.com/mcp",
-    AuthMode:   agentsdk.MCPAuthOAuthDiscovery, // RFC 9728/8414 discovery + RFC 7591 DCR
+    AuthMode:   agentsdk.MCPAuthOAuthDiscovery, // Discovered OAuth endpoints and host-managed registration
+    AuthInjection: agentsdk.AuthInjection{Type: agentsdk.AuthInjectBearer},
     BindingMode: agentsdk.BindingPerUser,
 })
 
@@ -550,11 +551,23 @@ Application-owned task definitions explicitly select
 their MCP inventory through `MCPHandle` values. See
 `/libs/agentsdk/reference/agents.md`.
 
-**`AuthMode`:** `MCPAuthOAuthDiscovery` (RFC 9728/8414 plus advertised RFC 7591
-DCR), `MCPAuthOAuth` (manual URLs/client), `MCPAuthToken`, `MCPAuthNone`. Run
-`go tool air resources mcp-probe <url>` first. Use discovery only when DCR is `advertised`;
-without DCR, manual OAuth with the reported endpoints is likely. `unknown` does
-not mean no auth. See **`/libs/agentsdk/reference/integrations.md`**.
+**`AuthMode`:** `MCPAuthOAuthDiscovery` (RFC 9728/8414 discovery with host-managed
+registered credentials, advertised CIMD, or DCR), `MCPAuthOAuth` (manual
+URLs/client), `MCPAuthToken`, `MCPAuthNone`. Run
+`go tool air resources mcp-probe <url>` first. Its passive DCR assessment does
+not determine CIMD availability. `unknown` does not mean no auth.
+See **`/libs/agentsdk/reference/integrations.md`**.
+
+Standalone Settings MCP resources bind to these slots with the same exact
+URL, auth mode, injection and scope compatibility checks. Declare explicit
+Bearer injection to match a standalone OAuth resource. `oauth` and
+`oauth_discovery` remain distinct declarations; registration method does not
+override a slot's auth mode. The resource's shared/per-user credential policy
+is independent of the slot's shared/per-user binding policy. Personal OAuth
+calls use the authenticated caller's connected account, including when a shared
+slot selects the resource. Unconnected or actorless calls cannot borrow the
+owner's account. Shared consent discovers a tool snapshot before binding;
+binding preserves that selected tool interface.
 
 **`AuthInjection`** — same shape and options as
 `RegisterConnection.AuthInjection` (bearer / api_key_header / path_prefix /
