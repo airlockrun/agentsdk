@@ -67,7 +67,8 @@ type DeploymentInfo struct {
 	PendingCandidateRevisionId string               `protobuf:"bytes,29,opt,name=pending_candidate_revision_id,json=pendingCandidateRevisionId,proto3" json:"pending_candidate_revision_id,omitempty"`
 	BrowserCapabilities        *BrowserCapabilities `protobuf:"bytes,30,opt,name=browser_capabilities,json=browserCapabilities,proto3" json:"browser_capabilities,omitempty"`
 	// Owner-authenticated gateway to this private preview with an anonymous app caller.
-	AnonymousViewUrl string `protobuf:"bytes,31,opt,name=anonymous_view_url,json=anonymousViewUrl,proto3" json:"anonymous_view_url,omitempty"`
+	AnonymousViewUrl string             `protobuf:"bytes,31,opt,name=anonymous_view_url,json=anonymousViewUrl,proto3" json:"anonymous_view_url,omitempty"`
+	ImageRecovery    *ImageRecoveryInfo `protobuf:"bytes,32,opt,name=image_recovery,json=imageRecovery,proto3" json:"image_recovery,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -319,6 +320,221 @@ func (x *DeploymentInfo) GetAnonymousViewUrl() string {
 	return ""
 }
 
+func (x *DeploymentInfo) GetImageRecovery() *ImageRecoveryInfo {
+	if x != nil {
+		return x.ImageRecovery
+	}
+	return nil
+}
+
+type ImageRecoveryInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Diagnostic    string                 `protobuf:"bytes,3,opt,name=diagnostic,proto3" json:"diagnostic,omitempty"`
+	BuildId       string                 `protobuf:"bytes,4,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImageRecoveryInfo) Reset() {
+	*x = ImageRecoveryInfo{}
+	mi := &file_airlock_v1_deployments_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImageRecoveryInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImageRecoveryInfo) ProtoMessage() {}
+
+func (x *ImageRecoveryInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_deployments_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImageRecoveryInfo.ProtoReflect.Descriptor instead.
+func (*ImageRecoveryInfo) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ImageRecoveryInfo) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *ImageRecoveryInfo) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *ImageRecoveryInfo) GetDiagnostic() string {
+	if x != nil {
+		return x.Diagnostic
+	}
+	return ""
+}
+
+func (x *ImageRecoveryInfo) GetBuildId() string {
+	if x != nil {
+		return x.BuildId
+	}
+	return ""
+}
+
+type RetryImageRecoveryRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	FailedTaskId  string                 `protobuf:"bytes,1,opt,name=failed_task_id,json=failedTaskId,proto3" json:"failed_task_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RetryImageRecoveryRequest) Reset() {
+	*x = RetryImageRecoveryRequest{}
+	mi := &file_airlock_v1_deployments_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RetryImageRecoveryRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RetryImageRecoveryRequest) ProtoMessage() {}
+
+func (x *RetryImageRecoveryRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_deployments_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RetryImageRecoveryRequest.ProtoReflect.Descriptor instead.
+func (*RetryImageRecoveryRequest) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *RetryImageRecoveryRequest) GetFailedTaskId() string {
+	if x != nil {
+		return x.FailedTaskId
+	}
+	return ""
+}
+
+type RetryImageRecoveryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Recovery      *ImageRecoveryInfo     `protobuf:"bytes,1,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RetryImageRecoveryResponse) Reset() {
+	*x = RetryImageRecoveryResponse{}
+	mi := &file_airlock_v1_deployments_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RetryImageRecoveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RetryImageRecoveryResponse) ProtoMessage() {}
+
+func (x *RetryImageRecoveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_deployments_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RetryImageRecoveryResponse.ProtoReflect.Descriptor instead.
+func (*RetryImageRecoveryResponse) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *RetryImageRecoveryResponse) GetRecovery() *ImageRecoveryInfo {
+	if x != nil {
+		return x.Recovery
+	}
+	return nil
+}
+
+type GetImageRecoveryResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Recovery      *ImageRecoveryInfo     `protobuf:"bytes,1,opt,name=recovery,proto3" json:"recovery,omitempty"`
+	CanRetry      bool                   `protobuf:"varint,2,opt,name=can_retry,json=canRetry,proto3" json:"can_retry,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetImageRecoveryResponse) Reset() {
+	*x = GetImageRecoveryResponse{}
+	mi := &file_airlock_v1_deployments_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetImageRecoveryResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetImageRecoveryResponse) ProtoMessage() {}
+
+func (x *GetImageRecoveryResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_deployments_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetImageRecoveryResponse.ProtoReflect.Descriptor instead.
+func (*GetImageRecoveryResponse) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetImageRecoveryResponse) GetRecovery() *ImageRecoveryInfo {
+	if x != nil {
+		return x.Recovery
+	}
+	return nil
+}
+
+func (x *GetImageRecoveryResponse) GetCanRetry() bool {
+	if x != nil {
+		return x.CanRetry
+	}
+	return false
+}
+
 type ConfigurationReadiness struct {
 	state                          protoimpl.MessageState `protogen:"open.v1"`
 	CandidateDeclarationsAvailable bool                   `protobuf:"varint,1,opt,name=candidate_declarations_available,json=candidateDeclarationsAvailable,proto3" json:"candidate_declarations_available,omitempty"`
@@ -331,7 +547,7 @@ type ConfigurationReadiness struct {
 
 func (x *ConfigurationReadiness) Reset() {
 	*x = ConfigurationReadiness{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[1]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -343,7 +559,7 @@ func (x *ConfigurationReadiness) String() string {
 func (*ConfigurationReadiness) ProtoMessage() {}
 
 func (x *ConfigurationReadiness) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[1]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -356,7 +572,7 @@ func (x *ConfigurationReadiness) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigurationReadiness.ProtoReflect.Descriptor instead.
 func (*ConfigurationReadiness) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{1}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ConfigurationReadiness) GetCandidateDeclarationsAvailable() bool {
@@ -398,7 +614,7 @@ type CreatePreviewRequest struct {
 
 func (x *CreatePreviewRequest) Reset() {
 	*x = CreatePreviewRequest{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[2]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -410,7 +626,7 @@ func (x *CreatePreviewRequest) String() string {
 func (*CreatePreviewRequest) ProtoMessage() {}
 
 func (x *CreatePreviewRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[2]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -423,7 +639,7 @@ func (x *CreatePreviewRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreatePreviewRequest.ProtoReflect.Descriptor instead.
 func (*CreatePreviewRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{2}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreatePreviewRequest) GetOwnerWorkspaceId() string {
@@ -442,7 +658,7 @@ type GetDeploymentResponse struct {
 
 func (x *GetDeploymentResponse) Reset() {
 	*x = GetDeploymentResponse{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[3]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -454,7 +670,7 @@ func (x *GetDeploymentResponse) String() string {
 func (*GetDeploymentResponse) ProtoMessage() {}
 
 func (x *GetDeploymentResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[3]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -467,7 +683,7 @@ func (x *GetDeploymentResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDeploymentResponse.ProtoReflect.Descriptor instead.
 func (*GetDeploymentResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{3}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *GetDeploymentResponse) GetDeployment() *DeploymentInfo {
@@ -486,7 +702,7 @@ type ListDeploymentsResponse struct {
 
 func (x *ListDeploymentsResponse) Reset() {
 	*x = ListDeploymentsResponse{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[4]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -498,7 +714,7 @@ func (x *ListDeploymentsResponse) String() string {
 func (*ListDeploymentsResponse) ProtoMessage() {}
 
 func (x *ListDeploymentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[4]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -511,7 +727,7 @@ func (x *ListDeploymentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeploymentsResponse.ProtoReflect.Descriptor instead.
 func (*ListDeploymentsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{4}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListDeploymentsResponse) GetDeployments() []*DeploymentInfo {
@@ -532,7 +748,7 @@ type SetDeploymentPolicyRequest struct {
 
 func (x *SetDeploymentPolicyRequest) Reset() {
 	*x = SetDeploymentPolicyRequest{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[5]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -544,7 +760,7 @@ func (x *SetDeploymentPolicyRequest) String() string {
 func (*SetDeploymentPolicyRequest) ProtoMessage() {}
 
 func (x *SetDeploymentPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[5]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -557,7 +773,7 @@ func (x *SetDeploymentPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetDeploymentPolicyRequest.ProtoReflect.Descriptor instead.
 func (*SetDeploymentPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{5}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SetDeploymentPolicyRequest) GetExpectedRevision() int64 {
@@ -590,7 +806,7 @@ type InvokeDeploymentToolRequest struct {
 
 func (x *InvokeDeploymentToolRequest) Reset() {
 	*x = InvokeDeploymentToolRequest{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[6]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -602,7 +818,7 @@ func (x *InvokeDeploymentToolRequest) String() string {
 func (*InvokeDeploymentToolRequest) ProtoMessage() {}
 
 func (x *InvokeDeploymentToolRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[6]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -615,7 +831,7 @@ func (x *InvokeDeploymentToolRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeDeploymentToolRequest.ProtoReflect.Descriptor instead.
 func (*InvokeDeploymentToolRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{6}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *InvokeDeploymentToolRequest) GetInput() *structpb.Value {
@@ -635,7 +851,7 @@ type InvokeDeploymentToolResponse struct {
 
 func (x *InvokeDeploymentToolResponse) Reset() {
 	*x = InvokeDeploymentToolResponse{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[7]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -647,7 +863,7 @@ func (x *InvokeDeploymentToolResponse) String() string {
 func (*InvokeDeploymentToolResponse) ProtoMessage() {}
 
 func (x *InvokeDeploymentToolResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[7]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -660,7 +876,7 @@ func (x *InvokeDeploymentToolResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvokeDeploymentToolResponse.ProtoReflect.Descriptor instead.
 func (*InvokeDeploymentToolResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{7}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *InvokeDeploymentToolResponse) GetRunId() string {
@@ -688,7 +904,7 @@ type StartDeploymentAgentRequest struct {
 
 func (x *StartDeploymentAgentRequest) Reset() {
 	*x = StartDeploymentAgentRequest{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[8]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -700,7 +916,7 @@ func (x *StartDeploymentAgentRequest) String() string {
 func (*StartDeploymentAgentRequest) ProtoMessage() {}
 
 func (x *StartDeploymentAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[8]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -713,7 +929,7 @@ func (x *StartDeploymentAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StartDeploymentAgentRequest.ProtoReflect.Descriptor instead.
 func (*StartDeploymentAgentRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{8}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *StartDeploymentAgentRequest) GetRequestId() string {
@@ -749,7 +965,7 @@ type DeploymentAgentRunResponse struct {
 
 func (x *DeploymentAgentRunResponse) Reset() {
 	*x = DeploymentAgentRunResponse{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[9]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -761,7 +977,7 @@ func (x *DeploymentAgentRunResponse) String() string {
 func (*DeploymentAgentRunResponse) ProtoMessage() {}
 
 func (x *DeploymentAgentRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[9]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -774,7 +990,7 @@ func (x *DeploymentAgentRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeploymentAgentRunResponse.ProtoReflect.Descriptor instead.
 func (*DeploymentAgentRunResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{9}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *DeploymentAgentRunResponse) GetRun() *structpb.Struct {
@@ -800,7 +1016,7 @@ type ListDeploymentAgentRunsResponse struct {
 
 func (x *ListDeploymentAgentRunsResponse) Reset() {
 	*x = ListDeploymentAgentRunsResponse{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[10]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -812,7 +1028,7 @@ func (x *ListDeploymentAgentRunsResponse) String() string {
 func (*ListDeploymentAgentRunsResponse) ProtoMessage() {}
 
 func (x *ListDeploymentAgentRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[10]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -825,7 +1041,7 @@ func (x *ListDeploymentAgentRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeploymentAgentRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListDeploymentAgentRunsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{10}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ListDeploymentAgentRunsResponse) GetRuns() []*structpb.Struct {
@@ -846,7 +1062,7 @@ type ContinueDeploymentAgentRequest struct {
 
 func (x *ContinueDeploymentAgentRequest) Reset() {
 	*x = ContinueDeploymentAgentRequest{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[11]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -858,7 +1074,7 @@ func (x *ContinueDeploymentAgentRequest) String() string {
 func (*ContinueDeploymentAgentRequest) ProtoMessage() {}
 
 func (x *ContinueDeploymentAgentRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[11]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -871,7 +1087,7 @@ func (x *ContinueDeploymentAgentRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContinueDeploymentAgentRequest.ProtoReflect.Descriptor instead.
 func (*ContinueDeploymentAgentRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{11}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ContinueDeploymentAgentRequest) GetRequestId() string {
@@ -909,7 +1125,7 @@ type DeploymentLockInfo struct {
 
 func (x *DeploymentLockInfo) Reset() {
 	*x = DeploymentLockInfo{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[12]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -921,7 +1137,7 @@ func (x *DeploymentLockInfo) String() string {
 func (*DeploymentLockInfo) ProtoMessage() {}
 
 func (x *DeploymentLockInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[12]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -934,7 +1150,7 @@ func (x *DeploymentLockInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeploymentLockInfo.ProtoReflect.Descriptor instead.
 func (*DeploymentLockInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{12}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DeploymentLockInfo) GetId() string {
@@ -983,7 +1199,7 @@ type ListDeploymentLocksResponse struct {
 
 func (x *ListDeploymentLocksResponse) Reset() {
 	*x = ListDeploymentLocksResponse{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[13]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -995,7 +1211,7 @@ func (x *ListDeploymentLocksResponse) String() string {
 func (*ListDeploymentLocksResponse) ProtoMessage() {}
 
 func (x *ListDeploymentLocksResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[13]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1008,7 +1224,7 @@ func (x *ListDeploymentLocksResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeploymentLocksResponse.ProtoReflect.Descriptor instead.
 func (*ListDeploymentLocksResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{13}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListDeploymentLocksResponse) GetLocks() []*DeploymentLockInfo {
@@ -1041,7 +1257,7 @@ type RecoverDeploymentLockRequest struct {
 
 func (x *RecoverDeploymentLockRequest) Reset() {
 	*x = RecoverDeploymentLockRequest{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[14]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1053,7 +1269,7 @@ func (x *RecoverDeploymentLockRequest) String() string {
 func (*RecoverDeploymentLockRequest) ProtoMessage() {}
 
 func (x *RecoverDeploymentLockRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[14]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1066,7 +1282,7 @@ func (x *RecoverDeploymentLockRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverDeploymentLockRequest.ProtoReflect.Descriptor instead.
 func (*RecoverDeploymentLockRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{14}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *RecoverDeploymentLockRequest) GetLockId() string {
@@ -1086,7 +1302,7 @@ type SendLockToDeveloperRequest struct {
 
 func (x *SendLockToDeveloperRequest) Reset() {
 	*x = SendLockToDeveloperRequest{}
-	mi := &file_airlock_v1_deployments_proto_msgTypes[15]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1098,7 +1314,7 @@ func (x *SendLockToDeveloperRequest) String() string {
 func (*SendLockToDeveloperRequest) ProtoMessage() {}
 
 func (x *SendLockToDeveloperRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_deployments_proto_msgTypes[15]
+	mi := &file_airlock_v1_deployments_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1111,7 +1327,7 @@ func (x *SendLockToDeveloperRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendLockToDeveloperRequest.ProtoReflect.Descriptor instead.
 func (*SendLockToDeveloperRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{15}
+	return file_airlock_v1_deployments_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *SendLockToDeveloperRequest) GetLockId() string {
@@ -1133,7 +1349,7 @@ var File_airlock_v1_deployments_proto protoreflect.FileDescriptor
 const file_airlock_v1_deployments_proto_rawDesc = "" +
 	"\n" +
 	"\x1cairlock/v1/deployments.proto\x12\n" +
-	"airlock.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x16airlock/v1/types.proto\"\xa3\v\n" +
+	"airlock.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x16airlock/v1/types.proto\"\xe9\v\n" +
 	"\x0eDeploymentInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06app_id\x18\x02 \x01(\tR\x05appId\x12\x12\n" +
@@ -1169,11 +1385,26 @@ const file_airlock_v1_deployments_proto_rawDesc = "" +
 	"\x16unconfigured_env_count\x18\x1c \x01(\x03H\x02R\x14unconfiguredEnvCount\x88\x01\x01\x12A\n" +
 	"\x1dpending_candidate_revision_id\x18\x1d \x01(\tR\x1apendingCandidateRevisionId\x12R\n" +
 	"\x14browser_capabilities\x18\x1e \x01(\v2\x1f.airlock.v1.BrowserCapabilitiesR\x13browserCapabilities\x12,\n" +
-	"\x12anonymous_view_url\x18\x1f \x01(\tR\x10anonymousViewUrlB\n" +
+	"\x12anonymous_view_url\x18\x1f \x01(\tR\x10anonymousViewUrl\x12D\n" +
+	"\x0eimage_recovery\x18  \x01(\v2\x1d.airlock.v1.ImageRecoveryInfoR\rimageRecoveryB\n" +
 	"\n" +
 	"\b_runningB\x17\n" +
 	"\x15_applied_env_revisionB\x19\n" +
-	"\x17_unconfigured_env_count\"\xda\x01\n" +
+	"\x17_unconfigured_env_count\"\x7f\n" +
+	"\x11ImageRecoveryInfo\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1e\n" +
+	"\n" +
+	"diagnostic\x18\x03 \x01(\tR\n" +
+	"diagnostic\x12\x19\n" +
+	"\bbuild_id\x18\x04 \x01(\tR\abuildId\"A\n" +
+	"\x19RetryImageRecoveryRequest\x12$\n" +
+	"\x0efailed_task_id\x18\x01 \x01(\tR\ffailedTaskId\"W\n" +
+	"\x1aRetryImageRecoveryResponse\x129\n" +
+	"\brecovery\x18\x01 \x01(\v2\x1d.airlock.v1.ImageRecoveryInfoR\brecovery\"r\n" +
+	"\x18GetImageRecoveryResponse\x129\n" +
+	"\brecovery\x18\x01 \x01(\v2\x1d.airlock.v1.ImageRecoveryInfoR\brecovery\x12\x1b\n" +
+	"\tcan_retry\x18\x02 \x01(\bR\bcanRetry\"\xda\x01\n" +
 	"\x16ConfigurationReadiness\x12H\n" +
 	" candidate_declarations_available\x18\x01 \x01(\bR\x1ecandidateDeclarationsAvailable\x12+\n" +
 	"\x11unbound_resources\x18\x02 \x03(\tR\x10unboundResources\x12$\n" +
@@ -1242,46 +1473,53 @@ func file_airlock_v1_deployments_proto_rawDescGZIP() []byte {
 	return file_airlock_v1_deployments_proto_rawDescData
 }
 
-var file_airlock_v1_deployments_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
+var file_airlock_v1_deployments_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
 var file_airlock_v1_deployments_proto_goTypes = []any{
 	(*DeploymentInfo)(nil),                  // 0: airlock.v1.DeploymentInfo
-	(*ConfigurationReadiness)(nil),          // 1: airlock.v1.ConfigurationReadiness
-	(*CreatePreviewRequest)(nil),            // 2: airlock.v1.CreatePreviewRequest
-	(*GetDeploymentResponse)(nil),           // 3: airlock.v1.GetDeploymentResponse
-	(*ListDeploymentsResponse)(nil),         // 4: airlock.v1.ListDeploymentsResponse
-	(*SetDeploymentPolicyRequest)(nil),      // 5: airlock.v1.SetDeploymentPolicyRequest
-	(*InvokeDeploymentToolRequest)(nil),     // 6: airlock.v1.InvokeDeploymentToolRequest
-	(*InvokeDeploymentToolResponse)(nil),    // 7: airlock.v1.InvokeDeploymentToolResponse
-	(*StartDeploymentAgentRequest)(nil),     // 8: airlock.v1.StartDeploymentAgentRequest
-	(*DeploymentAgentRunResponse)(nil),      // 9: airlock.v1.DeploymentAgentRunResponse
-	(*ListDeploymentAgentRunsResponse)(nil), // 10: airlock.v1.ListDeploymentAgentRunsResponse
-	(*ContinueDeploymentAgentRequest)(nil),  // 11: airlock.v1.ContinueDeploymentAgentRequest
-	(*DeploymentLockInfo)(nil),              // 12: airlock.v1.DeploymentLockInfo
-	(*ListDeploymentLocksResponse)(nil),     // 13: airlock.v1.ListDeploymentLocksResponse
-	(*RecoverDeploymentLockRequest)(nil),    // 14: airlock.v1.RecoverDeploymentLockRequest
-	(*SendLockToDeveloperRequest)(nil),      // 15: airlock.v1.SendLockToDeveloperRequest
-	(AgentBuildDeploymentPhase)(0),          // 16: airlock.v1.AgentBuildDeploymentPhase
-	(*BrowserCapabilities)(nil),             // 17: airlock.v1.BrowserCapabilities
-	(*structpb.Value)(nil),                  // 18: google.protobuf.Value
-	(*structpb.Struct)(nil),                 // 19: google.protobuf.Struct
+	(*ImageRecoveryInfo)(nil),               // 1: airlock.v1.ImageRecoveryInfo
+	(*RetryImageRecoveryRequest)(nil),       // 2: airlock.v1.RetryImageRecoveryRequest
+	(*RetryImageRecoveryResponse)(nil),      // 3: airlock.v1.RetryImageRecoveryResponse
+	(*GetImageRecoveryResponse)(nil),        // 4: airlock.v1.GetImageRecoveryResponse
+	(*ConfigurationReadiness)(nil),          // 5: airlock.v1.ConfigurationReadiness
+	(*CreatePreviewRequest)(nil),            // 6: airlock.v1.CreatePreviewRequest
+	(*GetDeploymentResponse)(nil),           // 7: airlock.v1.GetDeploymentResponse
+	(*ListDeploymentsResponse)(nil),         // 8: airlock.v1.ListDeploymentsResponse
+	(*SetDeploymentPolicyRequest)(nil),      // 9: airlock.v1.SetDeploymentPolicyRequest
+	(*InvokeDeploymentToolRequest)(nil),     // 10: airlock.v1.InvokeDeploymentToolRequest
+	(*InvokeDeploymentToolResponse)(nil),    // 11: airlock.v1.InvokeDeploymentToolResponse
+	(*StartDeploymentAgentRequest)(nil),     // 12: airlock.v1.StartDeploymentAgentRequest
+	(*DeploymentAgentRunResponse)(nil),      // 13: airlock.v1.DeploymentAgentRunResponse
+	(*ListDeploymentAgentRunsResponse)(nil), // 14: airlock.v1.ListDeploymentAgentRunsResponse
+	(*ContinueDeploymentAgentRequest)(nil),  // 15: airlock.v1.ContinueDeploymentAgentRequest
+	(*DeploymentLockInfo)(nil),              // 16: airlock.v1.DeploymentLockInfo
+	(*ListDeploymentLocksResponse)(nil),     // 17: airlock.v1.ListDeploymentLocksResponse
+	(*RecoverDeploymentLockRequest)(nil),    // 18: airlock.v1.RecoverDeploymentLockRequest
+	(*SendLockToDeveloperRequest)(nil),      // 19: airlock.v1.SendLockToDeveloperRequest
+	(AgentBuildDeploymentPhase)(0),          // 20: airlock.v1.AgentBuildDeploymentPhase
+	(*BrowserCapabilities)(nil),             // 21: airlock.v1.BrowserCapabilities
+	(*structpb.Value)(nil),                  // 22: google.protobuf.Value
+	(*structpb.Struct)(nil),                 // 23: google.protobuf.Struct
 }
 var file_airlock_v1_deployments_proto_depIdxs = []int32{
-	16, // 0: airlock.v1.DeploymentInfo.build_phase:type_name -> airlock.v1.AgentBuildDeploymentPhase
-	1,  // 1: airlock.v1.DeploymentInfo.configuration_readiness:type_name -> airlock.v1.ConfigurationReadiness
-	17, // 2: airlock.v1.DeploymentInfo.browser_capabilities:type_name -> airlock.v1.BrowserCapabilities
-	0,  // 3: airlock.v1.GetDeploymentResponse.deployment:type_name -> airlock.v1.DeploymentInfo
-	0,  // 4: airlock.v1.ListDeploymentsResponse.deployments:type_name -> airlock.v1.DeploymentInfo
-	18, // 5: airlock.v1.InvokeDeploymentToolRequest.input:type_name -> google.protobuf.Value
-	18, // 6: airlock.v1.StartDeploymentAgentRequest.input:type_name -> google.protobuf.Value
-	19, // 7: airlock.v1.DeploymentAgentRunResponse.run:type_name -> google.protobuf.Struct
-	19, // 8: airlock.v1.ListDeploymentAgentRunsResponse.runs:type_name -> google.protobuf.Struct
-	19, // 9: airlock.v1.DeploymentLockInfo.diagnostics:type_name -> google.protobuf.Struct
-	12, // 10: airlock.v1.ListDeploymentLocksResponse.locks:type_name -> airlock.v1.DeploymentLockInfo
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	20, // 0: airlock.v1.DeploymentInfo.build_phase:type_name -> airlock.v1.AgentBuildDeploymentPhase
+	5,  // 1: airlock.v1.DeploymentInfo.configuration_readiness:type_name -> airlock.v1.ConfigurationReadiness
+	21, // 2: airlock.v1.DeploymentInfo.browser_capabilities:type_name -> airlock.v1.BrowserCapabilities
+	1,  // 3: airlock.v1.DeploymentInfo.image_recovery:type_name -> airlock.v1.ImageRecoveryInfo
+	1,  // 4: airlock.v1.RetryImageRecoveryResponse.recovery:type_name -> airlock.v1.ImageRecoveryInfo
+	1,  // 5: airlock.v1.GetImageRecoveryResponse.recovery:type_name -> airlock.v1.ImageRecoveryInfo
+	0,  // 6: airlock.v1.GetDeploymentResponse.deployment:type_name -> airlock.v1.DeploymentInfo
+	0,  // 7: airlock.v1.ListDeploymentsResponse.deployments:type_name -> airlock.v1.DeploymentInfo
+	22, // 8: airlock.v1.InvokeDeploymentToolRequest.input:type_name -> google.protobuf.Value
+	22, // 9: airlock.v1.StartDeploymentAgentRequest.input:type_name -> google.protobuf.Value
+	23, // 10: airlock.v1.DeploymentAgentRunResponse.run:type_name -> google.protobuf.Struct
+	23, // 11: airlock.v1.ListDeploymentAgentRunsResponse.runs:type_name -> google.protobuf.Struct
+	23, // 12: airlock.v1.DeploymentLockInfo.diagnostics:type_name -> google.protobuf.Struct
+	16, // 13: airlock.v1.ListDeploymentLocksResponse.locks:type_name -> airlock.v1.DeploymentLockInfo
+	14, // [14:14] is the sub-list for method output_type
+	14, // [14:14] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_airlock_v1_deployments_proto_init() }
@@ -1297,7 +1535,7 @@ func file_airlock_v1_deployments_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_airlock_v1_deployments_proto_rawDesc), len(file_airlock_v1_deployments_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   16,
+			NumMessages:   20,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

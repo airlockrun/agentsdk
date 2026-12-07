@@ -169,8 +169,7 @@ func assessMCPAuth(ctx context.Context, httpClient *http.Client, rawURL string) 
 	if discovery.Metadata.RegistrationEndpoint == "" {
 		auth.DynamicClientRegistration = "not_advertised"
 		auth.LikelyAuthMode = "MCPAuthOAuth"
-		auth.UnavailableAuthModes = []string{"MCPAuthOAuthDiscovery"}
-		auth.Message = "OAuth endpoints were discovered, but the authorization server does not advertise a dynamic client registration endpoint. MCPAuthOAuthDiscovery cannot be used; MCPAuthOAuth is the likely mode."
+		auth.Message = "OAuth endpoints were discovered, but the authorization server does not advertise a dynamic client registration endpoint. The probe does not assess Client ID Metadata Documents or supplied registrations. MCPAuthOAuth with manual client configuration is available; MCPAuthOAuthDiscovery depends on host registration support."
 		return auth
 	}
 

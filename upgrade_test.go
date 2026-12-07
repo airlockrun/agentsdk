@@ -70,7 +70,7 @@ func TestConsolidatedStableUpgradeInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 7 || entries[0].version != "v0.8.1" || entries[1].version != "v0.8.3" || entries[2].version != "v0.9.0" || entries[3].version != "v0.10.0" || entries[4].version != "v0.11.0" || entries[5].version != "v0.12.0" || entries[6].version != "v0.13.0" {
+	if len(entries) != 9 || entries[0].version != "v0.8.1" || entries[1].version != "v0.8.3" || entries[2].version != "v0.9.0" || entries[3].version != "v0.10.0" || entries[4].version != "v0.11.0" || entries[5].version != "v0.12.0" || entries[6].version != "v0.13.0" || entries[7].version != "v0.13.1" || entries[8].version != "v0.14.0" {
 		t.Fatalf("unexpected migration entries: %#v", entries)
 	}
 	for _, from := range []string{"0.7.0", "0.8.1-alpha.7", "0.8.1-alpha.8", "0.8.1-alpha.9", "0.8.1-alpha.12", "0.8.1-alpha.13"} {
@@ -98,6 +98,21 @@ func TestConsolidatedStableUpgradeInstructions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestProtocol3UpgradeInstructionsStartAt014(t *testing.T) {
+	got, err := UpgradeInstructions("0.13.1", "0.14.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, required := range []string{"management protocol 3", "schema-4", "--adopt", "--sha256 EXPECTED", "immutable inventory"} {
+		if !strings.Contains(got, required) {
+			t.Errorf("protocol-3 source migration missing %q", required)
+		}
+	}
+	if strings.Contains(got, "JobOverlapSkip") {
+		t.Fatal("protocol migration incorrectly reapplied the independent job-overlap migration")
 	}
 }
 

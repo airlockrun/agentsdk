@@ -289,6 +289,7 @@ func (a *Agent) buildJobManifest() wire.JobManifest {
 			TimeoutMs:        job.timeout.Milliseconds(),
 			MaxAttempts:      int32(job.maxAttempts),
 			MaxConcurrency:   int32(job.maxConcurrency),
+			OverlapPolicy:    job.overlapPolicy,
 			InputSchema:      append(json.RawMessage(nil), job.inputSchema...),
 			OutputSchema:     append(json.RawMessage(nil), job.outputSchema...),
 			InputSchemaHash:  job.inputSchemaHash,

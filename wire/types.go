@@ -4,6 +4,7 @@ package wire
 
 import (
 	"encoding/json"
+	"fmt"
 	"mime"
 	"net/http"
 	"strings"
@@ -498,17 +499,38 @@ type WebhookDef struct {
 	Description string `json:"description,omitempty"`
 }
 
+// JobOverlapPolicy controls automatic cron admission for one job definition.
+type JobOverlapPolicy string
+
+const (
+	JobOverlapSkip  JobOverlapPolicy = "skip"
+	JobOverlapAllow JobOverlapPolicy = "allow"
+)
+
+// NormalizeJobOverlapPolicy applies the declaration default and rejects unknown values.
+func NormalizeJobOverlapPolicy(policy JobOverlapPolicy) (JobOverlapPolicy, error) {
+	switch policy {
+	case "", JobOverlapSkip:
+		return JobOverlapSkip, nil
+	case JobOverlapAllow:
+		return JobOverlapAllow, nil
+	default:
+		return "", fmt.Errorf("invalid job overlap policy %q: want skip or allow", policy)
+	}
+}
+
 type JobHandlerDef struct {
-	Name             string          `json:"name"`
-	Version          int32           `json:"version"`
-	Description      string          `json:"description"`
-	TimeoutMs        int64           `json:"timeoutMs"`
-	MaxAttempts      int32           `json:"maxAttempts"`
-	MaxConcurrency   int32           `json:"maxConcurrency"`
-	InputSchema      json.RawMessage `json:"inputSchema"`
-	OutputSchema     json.RawMessage `json:"outputSchema"`
-	InputSchemaHash  string          `json:"inputSchemaHash"`
-	OutputSchemaHash string          `json:"outputSchemaHash"`
+	Name             string           `json:"name"`
+	Version          int32            `json:"version"`
+	Description      string           `json:"description"`
+	TimeoutMs        int64            `json:"timeoutMs"`
+	MaxAttempts      int32            `json:"maxAttempts"`
+	MaxConcurrency   int32            `json:"maxConcurrency"`
+	OverlapPolicy    JobOverlapPolicy `json:"overlapPolicy"`
+	InputSchema      json.RawMessage  `json:"inputSchema"`
+	OutputSchema     json.RawMessage  `json:"outputSchema"`
+	InputSchemaHash  string           `json:"inputSchemaHash"`
+	OutputSchemaHash string           `json:"outputSchemaHash"`
 }
 
 type JobCronDef struct {

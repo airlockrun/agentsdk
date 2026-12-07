@@ -238,7 +238,7 @@ func runDeployBuilds(ctx context.Context, command string, f deployBuildFlags, po
 				return err
 			}
 		} else {
-			// Logs are cumulative snapshots, independent of lifecycle changes.
+			// Retained byte tails advance independently of lifecycle changes.
 			snapshot := proto.Clone(b).(*airlockv1.AgentBuildInfo)
 			snapshot.DockerLog, snapshot.SolLog, snapshot.LogSeq = "", "", 0
 			var oldSnapshot *airlockv1.AgentBuildInfo
@@ -250,8 +250,8 @@ func runDeployBuilds(ctx context.Context, command string, f deployBuildFlags, po
 				printBuildStatus(b)
 			}
 			if f.logs {
-				printBuildLog("Docker", previous.GetDockerLog(), b.DockerLog)
-				printBuildLog("Sol", previous.GetSolLog(), b.SolLog)
+				printBuildLog("Docker", previous.GetDockerLog(), b.DockerLog, previous.GetDockerLogOffset(), b.DockerLogOffset)
+				printBuildLog("Sol", previous.GetSolLog(), b.SolLog, previous.GetSolLogOffset(), b.SolLogOffset)
 			}
 		}
 		switch b.Status {
@@ -328,6 +328,15 @@ func buildTime(t *timestamppb.Timestamp) string {
 }
 
 func printBuildStatus(b *airlockv1.AgentBuildInfo) {
+	if b.LogRetirementReason != "" {
+		fmt.Printf("Build logs: %s\n", safeTableCell(b.LogRetirementReason))
+	}
+	if b.LogWriteFailed {
+		fmt.Println("Build log persistence failed; output may be incomplete.")
+	}
+	if b.LogTruncated && b.LogRetirementReason == "" {
+		fmt.Println("Build logs: retained tail; earlier output was truncated.")
+	}
 	fmt.Printf("Build: %s\nBuild status: %s\nDeployment phase: %s\nStarted: %s\nFinished: %s\nMessage: %s\n",
 		safeTableCell(b.Id), safeTableCell(b.Status), strings.TrimPrefix(b.DeploymentPhase.String(), "AGENT_BUILD_DEPLOYMENT_PHASE_"), buildTime(b.StartedAt), buildTime(b.FinishedAt), safeTableCell(b.Instructions))
 	if b.SourceRef != "" {
@@ -353,15 +362,27 @@ func printBuildStatus(b *airlockv1.AgentBuildInfo) {
 	}
 }
 
-func printBuildLog(name, previous, current string) {
-	if previous == current {
+func printBuildLog(name, previous, current string, previousOffset, currentOffset int64) {
+	if previousOffset == 0 && currentOffset == 0 && !strings.HasPrefix(current, previous) {
+		fmt.Printf("[%s log snapshot reset]\n", name)
+		if current != "" {
+			fmt.Printf("[%s log]\n%s", name, current)
+			if !strings.HasSuffix(current, "\n") {
+				fmt.Println()
+			}
+		}
 		return
 	}
+	previousEnd := previousOffset + int64(len(previous))
+	currentEnd := currentOffset + int64(len(current))
+	if currentEnd < previousEnd {
+		return
+	} // A stale snapshot cannot rewind the cursor.
 	delta := current
-	if strings.HasPrefix(current, previous) {
-		delta = current[len(previous):]
+	if currentOffset <= previousEnd && previousEnd <= currentEnd {
+		delta = current[previousEnd-currentOffset:]
 	} else {
-		fmt.Printf("[%s log snapshot reset]\n", name)
+		fmt.Printf("[%s log gap: earlier output is no longer retained]\n", name)
 	}
 	if delta != "" {
 		fmt.Printf("[%s log]\n%s", name, delta)

@@ -33,6 +33,8 @@ func TestConnectorManagementSeparationJourneys(t *testing.T) {
 							t.Error("lost developer credential")
 						}
 						switch {
+						case strings.HasSuffix(r.URL.Path, "/update-eligibility"):
+							writeConnectorProto(t, w, &airlockv1.ConnectorUpdateEligibilityResponse{ArtifactFileIds: []string{fixtureJobID}, InventoryRevision: 7})
 						case strings.HasSuffix(r.URL.Path, "/artifacts"):
 							writeConnectorProto(t, w, &airlockv1.ListConnectorArtifactsResponse{ArtifactSets: []*airlockv1.ConnectorArtifactSetInfo{{Files: []*airlockv1.ConnectorArtifactFileInfo{{Id: fixtureJobID, Sha256: digest}}}}})
 						case r.URL.Path == "/api/v1/connectors/"+fixtureJobID:
@@ -151,6 +153,8 @@ func TestConnectorManagementWaitsForVerifiedInventory(t *testing.T) {
 					t.Error("missing normal login")
 				}
 				switch {
+				case strings.HasSuffix(r.URL.Path, "/update-eligibility"):
+					writeConnectorProto(t, w, &airlockv1.ConnectorUpdateEligibilityResponse{ArtifactFileIds: []string{artifact}, InventoryRevision: 7})
 				case strings.HasSuffix(r.URL.Path, "/artifacts"):
 					writeConnectorProto(t, w, &airlockv1.ListConnectorArtifactsResponse{ArtifactSets: []*airlockv1.ConnectorArtifactSetInfo{{Files: []*airlockv1.ConnectorArtifactFileInfo{{Id: artifact, Sha256: digest}}}}})
 				case r.Method == http.MethodPost:

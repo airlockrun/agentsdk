@@ -46,6 +46,44 @@ func testJobDefinition(version int) *Job[testJobInput, testJobOutput] {
 	}
 }
 
+func TestJobOverlapPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		policy JobOverlapPolicy
+		want   JobOverlapPolicy
+	}{
+		{"default", "", JobOverlapSkip},
+		{"skip", JobOverlapSkip, JobOverlapSkip},
+		{"allow", JobOverlapAllow, JobOverlapAllow},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, _ := testAgent(t)
+			definition := testJobDefinition(1)
+			definition.OverlapPolicy = tc.policy
+			RegisterJob(a, definition)
+			manifest := a.Manifest()
+			if got := manifest.JobHandlers[0].OverlapPolicy; got != tc.want {
+				t.Fatalf("policy = %q, want %q", got, tc.want)
+			}
+			raw, err := json.Marshal(manifest)
+			if err != nil || !strings.Contains(string(raw), `"overlapPolicy":"`+string(tc.want)+`"`) {
+				t.Fatalf("manifest = %s, error = %v", raw, err)
+			}
+		})
+	}
+	t.Run("unknown", func(t *testing.T) {
+		a, _ := testAgent(t)
+		definition := testJobDefinition(1)
+		definition.OverlapPolicy = "replace"
+		defer func() {
+			if recovered := recover(); recovered == nil || !strings.Contains(fmt.Sprint(recovered), "invalid job overlap policy") {
+				t.Fatalf("panic = %v", recovered)
+			}
+		}()
+		RegisterJob(a, definition)
+	})
+}
+
 func TestRegisterJob(t *testing.T) {
 	a, _ := testAgent(t)
 	handle := RegisterJob(a, testJobDefinition(1))

@@ -1302,8 +1302,10 @@ type AgentInfo struct {
 	// Caller-owned reusable development session presence on authorized app lists.
 	// Includes unattached sessions; this hint grants no development authority.
 	HasDevelopmentSession bool `protobuf:"varint,28,opt,name=has_development_session,json=hasDevelopmentSession,proto3" json:"has_development_session,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Runtime-only display state, independent of lifecycle: empty, restoring or recovery_required.
+	ImageRecoveryState string `protobuf:"bytes,29,opt,name=image_recovery_state,json=imageRecoveryState,proto3" json:"image_recovery_state,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AgentInfo) Reset() {
@@ -1523,6 +1525,13 @@ func (x *AgentInfo) GetHasDevelopmentSession() bool {
 		return x.HasDevelopmentSession
 	}
 	return false
+}
+
+func (x *AgentInfo) GetImageRecoveryState() string {
+	if x != nil {
+		return x.ImageRecoveryState
+	}
+	return ""
 }
 
 // Declaration eligibility only; browser consent and ancestor restrictions apply.
@@ -2077,8 +2086,14 @@ type AgentBuildInfo struct {
 	// populate these after the candidate manifest has been extracted.
 	JobBlockers    []*AgentBuildJobBlockerSummary `protobuf:"bytes,30,rep,name=job_blockers,json=jobBlockers,proto3" json:"job_blockers,omitempty"`
 	LlmCostQuality string                         `protobuf:"bytes,31,opt,name=llm_cost_quality,json=llmCostQuality,proto3" json:"llm_cost_quality,omitempty"` // unclassified cached subtotal; see usage rollups.
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Byte offsets of the retained UTF-8 stream tails. Offsets advance on rotation.
+	SolLogOffset        int64  `protobuf:"varint,32,opt,name=sol_log_offset,json=solLogOffset,proto3" json:"sol_log_offset,omitempty"`
+	DockerLogOffset     int64  `protobuf:"varint,33,opt,name=docker_log_offset,json=dockerLogOffset,proto3" json:"docker_log_offset,omitempty"`
+	LogTruncated        bool   `protobuf:"varint,34,opt,name=log_truncated,json=logTruncated,proto3" json:"log_truncated,omitempty"`
+	LogRetirementReason string `protobuf:"bytes,35,opt,name=log_retirement_reason,json=logRetirementReason,proto3" json:"log_retirement_reason,omitempty"` // expired, quota_evicted, purged; empty while retained.
+	LogWriteFailed      bool   `protobuf:"varint,36,opt,name=log_write_failed,json=logWriteFailed,proto3" json:"log_write_failed,omitempty"`               // final diagnostic persistence failed, independently of build outcome.
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *AgentBuildInfo) Reset() {
@@ -2326,6 +2341,41 @@ func (x *AgentBuildInfo) GetLlmCostQuality() string {
 		return x.LlmCostQuality
 	}
 	return ""
+}
+
+func (x *AgentBuildInfo) GetSolLogOffset() int64 {
+	if x != nil {
+		return x.SolLogOffset
+	}
+	return 0
+}
+
+func (x *AgentBuildInfo) GetDockerLogOffset() int64 {
+	if x != nil {
+		return x.DockerLogOffset
+	}
+	return 0
+}
+
+func (x *AgentBuildInfo) GetLogTruncated() bool {
+	if x != nil {
+		return x.LogTruncated
+	}
+	return false
+}
+
+func (x *AgentBuildInfo) GetLogRetirementReason() string {
+	if x != nil {
+		return x.LogRetirementReason
+	}
+	return ""
+}
+
+func (x *AgentBuildInfo) GetLogWriteFailed() bool {
+	if x != nil {
+		return x.LogWriteFailed
+	}
+	return false
 }
 
 // ConversationInfo represents an agent conversation.
@@ -2818,8 +2868,14 @@ type ScheduleInfo struct {
 	NextFireAt     *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=next_fire_at,json=nextFireAt,proto3" json:"next_fire_at,omitempty"`
 	Enabled        bool                   `protobuf:"varint,9,opt,name=enabled,proto3" json:"enabled,omitempty"`
 	HandlerVersion int32                  `protobuf:"varint,10,opt,name=handler_version,json=handlerVersion,proto3" json:"handler_version,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Automatic cron admission: skip (default) or allow. Manual requests remain explicit.
+	OverlapPolicy      string                 `protobuf:"bytes,11,opt,name=overlap_policy,json=overlapPolicy,proto3" json:"overlap_policy,omitempty"`
+	LastSkippedAt      *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=last_skipped_at,json=lastSkippedAt,proto3" json:"last_skipped_at,omitempty"`
+	LastSkipRecordedAt *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=last_skip_recorded_at,json=lastSkipRecordedAt,proto3" json:"last_skip_recorded_at,omitempty"`
+	LastSkipReason     string                 `protobuf:"bytes,14,opt,name=last_skip_reason,json=lastSkipReason,proto3" json:"last_skip_reason,omitempty"`
+	LastSkipJobId      string                 `protobuf:"bytes,15,opt,name=last_skip_job_id,json=lastSkipJobId,proto3" json:"last_skip_job_id,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *ScheduleInfo) Reset() {
@@ -2920,6 +2976,41 @@ func (x *ScheduleInfo) GetHandlerVersion() int32 {
 		return x.HandlerVersion
 	}
 	return 0
+}
+
+func (x *ScheduleInfo) GetOverlapPolicy() string {
+	if x != nil {
+		return x.OverlapPolicy
+	}
+	return ""
+}
+
+func (x *ScheduleInfo) GetLastSkippedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSkippedAt
+	}
+	return nil
+}
+
+func (x *ScheduleInfo) GetLastSkipRecordedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.LastSkipRecordedAt
+	}
+	return nil
+}
+
+func (x *ScheduleInfo) GetLastSkipReason() string {
+	if x != nil {
+		return x.LastSkipReason
+	}
+	return ""
+}
+
+func (x *ScheduleInfo) GetLastSkipJobId() string {
+	if x != nil {
+		return x.LastSkipJobId
+	}
+	return ""
 }
 
 // RouteInfo represents a code-synced HTTP route registration.
@@ -3589,6 +3680,8 @@ type AgentBuildLogEvent struct {
 	Seq           int64                  `protobuf:"varint,3,opt,name=seq,proto3" json:"seq,omitempty"`      // monotonic per-build line counter (for frontend dedup)
 	Stream        string                 `protobuf:"bytes,4,opt,name=stream,proto3" json:"stream,omitempty"` // "sol" | "docker"
 	Line          string                 `protobuf:"bytes,5,opt,name=line,proto3" json:"line,omitempty"`
+	LineTruncated bool                   `protobuf:"varint,6,opt,name=line_truncated,json=lineTruncated,proto3" json:"line_truncated,omitempty"` // live envelope is a bounded tail; fetch the authoritative build snapshot.
+	StreamOffset  int64                  `protobuf:"varint,7,opt,name=stream_offset,json=streamOffset,proto3" json:"stream_offset,omitempty"`    // UTF-8 byte coordinate of line in its Sol/Docker stream.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3656,6 +3749,20 @@ func (x *AgentBuildLogEvent) GetLine() string {
 		return x.Line
 	}
 	return ""
+}
+
+func (x *AgentBuildLogEvent) GetLineTruncated() bool {
+	if x != nil {
+		return x.LineTruncated
+	}
+	return false
+}
+
+func (x *AgentBuildLogEvent) GetStreamOffset() int64 {
+	if x != nil {
+		return x.StreamOffset
+	}
+	return 0
 }
 
 // TodoItem mirrors a sol todo entry. Carried on AgentBuildInfo (snapshot) and
@@ -4845,6 +4952,8 @@ type MCPServerInfo struct {
 	AuthUrl        string                 `protobuf:"bytes,9,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"` // airlock-hosted URL the operator visits to authorize; empty for non-interactive auth modes
 	TokenExpiresAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=token_expires_at,json=tokenExpiresAt,proto3" json:"token_expires_at,omitempty"`
 	LastSyncedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_synced_at,json=lastSyncedAt,proto3" json:"last_synced_at,omitempty"`
+	CredentialMode string                 `protobuf:"bytes,12,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`
+	CanAuthorize   bool                   `protobuf:"varint,13,opt,name=can_authorize,json=canAuthorize,proto3" json:"can_authorize,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -4954,6 +5063,20 @@ func (x *MCPServerInfo) GetLastSyncedAt() *timestamppb.Timestamp {
 		return x.LastSyncedAt
 	}
 	return nil
+}
+
+func (x *MCPServerInfo) GetCredentialMode() string {
+	if x != nil {
+		return x.CredentialMode
+	}
+	return ""
+}
+
+func (x *MCPServerInfo) GetCanAuthorize() bool {
+	if x != nil {
+		return x.CanAuthorize
+	}
+	return false
 }
 
 // MCPStatusInfo is the lighter shape used by status-only endpoints
@@ -5457,6 +5580,146 @@ func (x *ConnectorPublishedDirectoryInfo) GetList() bool {
 	return false
 }
 
+type ConnectorActivationObservation struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	BestEffortCleanup bool                   `protobuf:"varint,13,opt,name=best_effort_cleanup,json=bestEffortCleanup,proto3" json:"best_effort_cleanup,omitempty"`
+	OperationId       string                 `protobuf:"bytes,1,opt,name=operation_id,json=operationId,proto3" json:"operation_id,omitempty"`
+	Kind              string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Phase             string                 `protobuf:"bytes,3,opt,name=phase,proto3" json:"phase,omitempty"`
+	Stage             string                 `protobuf:"bytes,4,opt,name=stage,proto3" json:"stage,omitempty"`
+	SelectedDigest    string                 `protobuf:"bytes,5,opt,name=selected_digest,json=selectedDigest,proto3" json:"selected_digest,omitempty"`
+	LastReadyDigest   string                 `protobuf:"bytes,6,opt,name=last_ready_digest,json=lastReadyDigest,proto3" json:"last_ready_digest,omitempty"`
+	RecoveryRequired  bool                   `protobuf:"varint,7,opt,name=recovery_required,json=recoveryRequired,proto3" json:"recovery_required,omitempty"`
+	OldProcess        string                 `protobuf:"bytes,8,opt,name=old_process,json=oldProcess,proto3" json:"old_process,omitempty"`
+	CandidateProcess  string                 `protobuf:"bytes,9,opt,name=candidate_process,json=candidateProcess,proto3" json:"candidate_process,omitempty"`
+	StartedAt         *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=started_at,json=startedAt,proto3" json:"started_at,omitempty"`
+	SettledAt         *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=settled_at,json=settledAt,proto3" json:"settled_at,omitempty"`
+	Error             string                 `protobuf:"bytes,12,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *ConnectorActivationObservation) Reset() {
+	*x = ConnectorActivationObservation{}
+	mi := &file_airlock_v1_types_proto_msgTypes[48]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConnectorActivationObservation) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConnectorActivationObservation) ProtoMessage() {}
+
+func (x *ConnectorActivationObservation) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_types_proto_msgTypes[48]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConnectorActivationObservation.ProtoReflect.Descriptor instead.
+func (*ConnectorActivationObservation) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{48}
+}
+
+func (x *ConnectorActivationObservation) GetBestEffortCleanup() bool {
+	if x != nil {
+		return x.BestEffortCleanup
+	}
+	return false
+}
+
+func (x *ConnectorActivationObservation) GetOperationId() string {
+	if x != nil {
+		return x.OperationId
+	}
+	return ""
+}
+
+func (x *ConnectorActivationObservation) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ConnectorActivationObservation) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *ConnectorActivationObservation) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *ConnectorActivationObservation) GetSelectedDigest() string {
+	if x != nil {
+		return x.SelectedDigest
+	}
+	return ""
+}
+
+func (x *ConnectorActivationObservation) GetLastReadyDigest() string {
+	if x != nil {
+		return x.LastReadyDigest
+	}
+	return ""
+}
+
+func (x *ConnectorActivationObservation) GetRecoveryRequired() bool {
+	if x != nil {
+		return x.RecoveryRequired
+	}
+	return false
+}
+
+func (x *ConnectorActivationObservation) GetOldProcess() string {
+	if x != nil {
+		return x.OldProcess
+	}
+	return ""
+}
+
+func (x *ConnectorActivationObservation) GetCandidateProcess() string {
+	if x != nil {
+		return x.CandidateProcess
+	}
+	return ""
+}
+
+func (x *ConnectorActivationObservation) GetStartedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartedAt
+	}
+	return nil
+}
+
+func (x *ConnectorActivationObservation) GetSettledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SettledAt
+	}
+	return nil
+}
+
+func (x *ConnectorActivationObservation) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 type ConnectorInfo struct {
 	state                        protoimpl.MessageState             `protogen:"open.v1"`
 	Id                           string                             `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -5507,13 +5770,14 @@ type ConnectorInfo struct {
 	ObservedRollbackDigest       string                             `protobuf:"bytes,46,opt,name=observed_rollback_digest,json=observedRollbackDigest,proto3" json:"observed_rollback_digest,omitempty"`
 	ObservedRollbackManifestJson string                             `protobuf:"bytes,47,opt,name=observed_rollback_manifest_json,json=observedRollbackManifestJson,proto3" json:"observed_rollback_manifest_json,omitempty"`
 	ObservedRollbackManifestHash string                             `protobuf:"bytes,48,opt,name=observed_rollback_manifest_hash,json=observedRollbackManifestHash,proto3" json:"observed_rollback_manifest_hash,omitempty"`
+	Activation                   *ConnectorActivationObservation    `protobuf:"bytes,49,opt,name=activation,proto3" json:"activation,omitempty"`
 	unknownFields                protoimpl.UnknownFields
 	sizeCache                    protoimpl.SizeCache
 }
 
 func (x *ConnectorInfo) Reset() {
 	*x = ConnectorInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[48]
+	mi := &file_airlock_v1_types_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5525,7 +5789,7 @@ func (x *ConnectorInfo) String() string {
 func (*ConnectorInfo) ProtoMessage() {}
 
 func (x *ConnectorInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[48]
+	mi := &file_airlock_v1_types_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5538,7 +5802,7 @@ func (x *ConnectorInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{48}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *ConnectorInfo) GetId() string {
@@ -5877,6 +6141,13 @@ func (x *ConnectorInfo) GetObservedRollbackManifestHash() string {
 	return ""
 }
 
+func (x *ConnectorInfo) GetActivation() *ConnectorActivationObservation {
+	if x != nil {
+		return x.Activation
+	}
+	return nil
+}
+
 type HostInfo struct {
 	state           protoimpl.MessageState `protogen:"open.v1"`
 	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -5901,7 +6172,7 @@ type HostInfo struct {
 
 func (x *HostInfo) Reset() {
 	*x = HostInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[49]
+	mi := &file_airlock_v1_types_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5913,7 +6184,7 @@ func (x *HostInfo) String() string {
 func (*HostInfo) ProtoMessage() {}
 
 func (x *HostInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[49]
+	mi := &file_airlock_v1_types_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5926,7 +6197,7 @@ func (x *HostInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostInfo.ProtoReflect.Descriptor instead.
 func (*HostInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{49}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *HostInfo) GetId() string {
@@ -6055,7 +6326,7 @@ type HostManagementEventInfo struct {
 
 func (x *HostManagementEventInfo) Reset() {
 	*x = HostManagementEventInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[50]
+	mi := &file_airlock_v1_types_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6067,7 +6338,7 @@ func (x *HostManagementEventInfo) String() string {
 func (*HostManagementEventInfo) ProtoMessage() {}
 
 func (x *HostManagementEventInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[50]
+	mi := &file_airlock_v1_types_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6080,7 +6351,7 @@ func (x *HostManagementEventInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostManagementEventInfo.ProtoReflect.Descriptor instead.
 func (*HostManagementEventInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{50}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *HostManagementEventInfo) GetSequence() int64 {
@@ -6156,7 +6427,7 @@ type HostManagementJobInfo struct {
 
 func (x *HostManagementJobInfo) Reset() {
 	*x = HostManagementJobInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[51]
+	mi := &file_airlock_v1_types_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6168,7 +6439,7 @@ func (x *HostManagementJobInfo) String() string {
 func (*HostManagementJobInfo) ProtoMessage() {}
 
 func (x *HostManagementJobInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[51]
+	mi := &file_airlock_v1_types_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6181,7 +6452,7 @@ func (x *HostManagementJobInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostManagementJobInfo.ProtoReflect.Descriptor instead.
 func (*HostManagementJobInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{51}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *HostManagementJobInfo) GetId() string {
@@ -6346,7 +6617,7 @@ type ConnectorArtifactFileInfo struct {
 
 func (x *ConnectorArtifactFileInfo) Reset() {
 	*x = ConnectorArtifactFileInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[52]
+	mi := &file_airlock_v1_types_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6358,7 +6629,7 @@ func (x *ConnectorArtifactFileInfo) String() string {
 func (*ConnectorArtifactFileInfo) ProtoMessage() {}
 
 func (x *ConnectorArtifactFileInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[52]
+	mi := &file_airlock_v1_types_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6371,7 +6642,7 @@ func (x *ConnectorArtifactFileInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorArtifactFileInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorArtifactFileInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{52}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *ConnectorArtifactFileInfo) GetId() string {
@@ -6450,7 +6721,7 @@ type ConnectorArtifactSetInfo struct {
 
 func (x *ConnectorArtifactSetInfo) Reset() {
 	*x = ConnectorArtifactSetInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[53]
+	mi := &file_airlock_v1_types_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6462,7 +6733,7 @@ func (x *ConnectorArtifactSetInfo) String() string {
 func (*ConnectorArtifactSetInfo) ProtoMessage() {}
 
 func (x *ConnectorArtifactSetInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[53]
+	mi := &file_airlock_v1_types_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6475,7 +6746,7 @@ func (x *ConnectorArtifactSetInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorArtifactSetInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorArtifactSetInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{53}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *ConnectorArtifactSetInfo) GetId() string {
@@ -6626,7 +6897,7 @@ type ConnectorArtifactTargetInfo struct {
 
 func (x *ConnectorArtifactTargetInfo) Reset() {
 	*x = ConnectorArtifactTargetInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[54]
+	mi := &file_airlock_v1_types_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6638,7 +6909,7 @@ func (x *ConnectorArtifactTargetInfo) String() string {
 func (*ConnectorArtifactTargetInfo) ProtoMessage() {}
 
 func (x *ConnectorArtifactTargetInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[54]
+	mi := &file_airlock_v1_types_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6651,7 +6922,7 @@ func (x *ConnectorArtifactTargetInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorArtifactTargetInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorArtifactTargetInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{54}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ConnectorArtifactTargetInfo) GetTarget() string {
@@ -6711,7 +6982,7 @@ type ConnectorSettingInfo struct {
 
 func (x *ConnectorSettingInfo) Reset() {
 	*x = ConnectorSettingInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[55]
+	mi := &file_airlock_v1_types_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6723,7 +6994,7 @@ func (x *ConnectorSettingInfo) String() string {
 func (*ConnectorSettingInfo) ProtoMessage() {}
 
 func (x *ConnectorSettingInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[55]
+	mi := &file_airlock_v1_types_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6736,7 +7007,7 @@ func (x *ConnectorSettingInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorSettingInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorSettingInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{55}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ConnectorSettingInfo) GetName() string {
@@ -6802,7 +7073,7 @@ type ConnectorArtifactVersionInfo struct {
 
 func (x *ConnectorArtifactVersionInfo) Reset() {
 	*x = ConnectorArtifactVersionInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[56]
+	mi := &file_airlock_v1_types_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6814,7 +7085,7 @@ func (x *ConnectorArtifactVersionInfo) String() string {
 func (*ConnectorArtifactVersionInfo) ProtoMessage() {}
 
 func (x *ConnectorArtifactVersionInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[56]
+	mi := &file_airlock_v1_types_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6827,7 +7098,7 @@ func (x *ConnectorArtifactVersionInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorArtifactVersionInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorArtifactVersionInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{56}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *ConnectorArtifactVersionInfo) GetVersion() string {
@@ -6932,7 +7203,7 @@ type ConnectorTargetGroupInfo struct {
 
 func (x *ConnectorTargetGroupInfo) Reset() {
 	*x = ConnectorTargetGroupInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[57]
+	mi := &file_airlock_v1_types_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6944,7 +7215,7 @@ func (x *ConnectorTargetGroupInfo) String() string {
 func (*ConnectorTargetGroupInfo) ProtoMessage() {}
 
 func (x *ConnectorTargetGroupInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[57]
+	mi := &file_airlock_v1_types_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6957,7 +7228,7 @@ func (x *ConnectorTargetGroupInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorTargetGroupInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorTargetGroupInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{57}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *ConnectorTargetGroupInfo) GetId() string {
@@ -7062,7 +7333,7 @@ type ConnectorJobInfo struct {
 
 func (x *ConnectorJobInfo) Reset() {
 	*x = ConnectorJobInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[58]
+	mi := &file_airlock_v1_types_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7074,7 +7345,7 @@ func (x *ConnectorJobInfo) String() string {
 func (*ConnectorJobInfo) ProtoMessage() {}
 
 func (x *ConnectorJobInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[58]
+	mi := &file_airlock_v1_types_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7087,7 +7358,7 @@ func (x *ConnectorJobInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorJobInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorJobInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{58}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *ConnectorJobInfo) GetId() string {
@@ -7291,7 +7562,7 @@ type ConnectorOrchestrationInfo struct {
 
 func (x *ConnectorOrchestrationInfo) Reset() {
 	*x = ConnectorOrchestrationInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[59]
+	mi := &file_airlock_v1_types_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7303,7 +7574,7 @@ func (x *ConnectorOrchestrationInfo) String() string {
 func (*ConnectorOrchestrationInfo) ProtoMessage() {}
 
 func (x *ConnectorOrchestrationInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[59]
+	mi := &file_airlock_v1_types_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7316,7 +7587,7 @@ func (x *ConnectorOrchestrationInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectorOrchestrationInfo.ProtoReflect.Descriptor instead.
 func (*ConnectorOrchestrationInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{59}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *ConnectorOrchestrationInfo) GetId() string {
@@ -7513,13 +7784,15 @@ type JobHandlerInfo struct {
 	RuntimeGeneration int64                  `protobuf:"varint,13,opt,name=runtime_generation,json=runtimeGeneration,proto3" json:"runtime_generation,omitempty"`
 	CreatedAt         *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	UpdatedAt         *timestamppb.Timestamp `protobuf:"bytes,15,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Automatic cron admission, independent of attempt concurrency.
+	OverlapPolicy string `protobuf:"bytes,16,opt,name=overlap_policy,json=overlapPolicy,proto3" json:"overlap_policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *JobHandlerInfo) Reset() {
 	*x = JobHandlerInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[60]
+	mi := &file_airlock_v1_types_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7531,7 +7804,7 @@ func (x *JobHandlerInfo) String() string {
 func (*JobHandlerInfo) ProtoMessage() {}
 
 func (x *JobHandlerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[60]
+	mi := &file_airlock_v1_types_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7544,7 +7817,7 @@ func (x *JobHandlerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobHandlerInfo.ProtoReflect.Descriptor instead.
 func (*JobHandlerInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{60}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *JobHandlerInfo) GetAgentId() string {
@@ -7652,6 +7925,13 @@ func (x *JobHandlerInfo) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *JobHandlerInfo) GetOverlapPolicy() string {
+	if x != nil {
+		return x.OverlapPolicy
+	}
+	return ""
+}
+
 // JobInfo is the operator-visible lifecycle of one durable background job.
 type JobProgressInfo struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -7667,7 +7947,7 @@ type JobProgressInfo struct {
 
 func (x *JobProgressInfo) Reset() {
 	*x = JobProgressInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[61]
+	mi := &file_airlock_v1_types_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7679,7 +7959,7 @@ func (x *JobProgressInfo) String() string {
 func (*JobProgressInfo) ProtoMessage() {}
 
 func (x *JobProgressInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[61]
+	mi := &file_airlock_v1_types_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7692,7 +7972,7 @@ func (x *JobProgressInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobProgressInfo.ProtoReflect.Descriptor instead.
 func (*JobProgressInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{61}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *JobProgressInfo) GetPhase() string {
@@ -7772,7 +8052,7 @@ type JobInfo struct {
 
 func (x *JobInfo) Reset() {
 	*x = JobInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[62]
+	mi := &file_airlock_v1_types_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7784,7 +8064,7 @@ func (x *JobInfo) String() string {
 func (*JobInfo) ProtoMessage() {}
 
 func (x *JobInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[62]
+	mi := &file_airlock_v1_types_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7797,7 +8077,7 @@ func (x *JobInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobInfo.ProtoReflect.Descriptor instead.
 func (*JobInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{62}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *JobInfo) GetId() string {
@@ -8008,7 +8288,7 @@ type JobAttemptInfo struct {
 
 func (x *JobAttemptInfo) Reset() {
 	*x = JobAttemptInfo{}
-	mi := &file_airlock_v1_types_proto_msgTypes[63]
+	mi := &file_airlock_v1_types_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8020,7 +8300,7 @@ func (x *JobAttemptInfo) String() string {
 func (*JobAttemptInfo) ProtoMessage() {}
 
 func (x *JobAttemptInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_types_proto_msgTypes[63]
+	mi := &file_airlock_v1_types_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8033,7 +8313,7 @@ func (x *JobAttemptInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use JobAttemptInfo.ProtoReflect.Descriptor instead.
 func (*JobAttemptInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_types_proto_rawDescGZIP(), []int{63}
+	return file_airlock_v1_types_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *JobAttemptInfo) GetJobId() string {
@@ -8212,7 +8492,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x12structured_outputs\x18\r \x01(\bR\x11structuredOutputs\x12'\n" +
 	"\x0fpricing_quality\x18\x0e \x01(\tR\x0epricingQualityB\r\n" +
 	"\v_cost_inputB\x0e\n" +
-	"\f_cost_output\"\xa1\b\n" +
+	"\f_cost_output\"\xd3\b\n" +
 	"\tAgentInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x12\n" +
@@ -8248,7 +8528,8 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x11suggested_prompts\x18\x18 \x03(\v2\x1b.airlock.v1.SuggestedPromptR\x10suggestedPrompts\x12)\n" +
 	"\x10restart_required\x18\x1a \x01(\bR\x0frestartRequired\x12R\n" +
 	"\x14browser_capabilities\x18\x1b \x01(\v2\x1f.airlock.v1.BrowserCapabilitiesR\x13browserCapabilities\x126\n" +
-	"\x17has_development_session\x18\x1c \x01(\bR\x15hasDevelopmentSessionJ\x04\b\x16\x10\x17R\vbuiltin_key\"\xe1\x01\n" +
+	"\x17has_development_session\x18\x1c \x01(\bR\x15hasDevelopmentSession\x120\n" +
+	"\x14image_recovery_state\x18\x1d \x01(\tR\x12imageRecoveryStateJ\x04\b\x16\x10\x17R\vbuiltin_key\"\xe1\x01\n" +
 	"\x13BrowserCapabilities\x12\x1e\n" +
 	"\n" +
 	"microphone\x18\x01 \x01(\bR\n" +
@@ -8305,8 +8586,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x11input_schema_hash\x18\x03 \x01(\tR\x0finputSchemaHash\x12,\n" +
 	"\x12output_schema_hash\x18\x04 \x01(\tR\x10outputSchemaHash\x12!\n" +
 	"\fqueued_count\x18\x05 \x01(\x03R\vqueuedCount\x12#\n" +
-	"\rrunning_count\x18\x06 \x01(\x03R\frunningCount\"\xa2\n" +
-	"\n" +
+	"\rrunning_count\x18\x06 \x01(\x03R\frunningCount\"\xf7\v\n" +
 	"\x0eAgentBuildInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x12\n" +
@@ -8346,7 +8626,12 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x14deployment_paused_at\x18\x1c \x01(\v2\x1a.google.protobuf.TimestampR\x12deploymentPausedAt\x12V\n" +
 	"\x19deployment_drain_deadline\x18\x1d \x01(\v2\x1a.google.protobuf.TimestampR\x17deploymentDrainDeadline\x12J\n" +
 	"\fjob_blockers\x18\x1e \x03(\v2'.airlock.v1.AgentBuildJobBlockerSummaryR\vjobBlockers\x12(\n" +
-	"\x10llm_cost_quality\x18\x1f \x01(\tR\x0ellmCostQuality\"\xe1\x01\n" +
+	"\x10llm_cost_quality\x18\x1f \x01(\tR\x0ellmCostQuality\x12$\n" +
+	"\x0esol_log_offset\x18  \x01(\x03R\fsolLogOffset\x12*\n" +
+	"\x11docker_log_offset\x18! \x01(\x03R\x0fdockerLogOffset\x12#\n" +
+	"\rlog_truncated\x18\" \x01(\bR\flogTruncated\x122\n" +
+	"\x15log_retirement_reason\x18# \x01(\tR\x13logRetirementReason\x12(\n" +
+	"\x10log_write_failed\x18$ \x01(\bR\x0elogWriteFailed\"\xe1\x01\n" +
 	"\x10ConversationInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x19\n" +
 	"\bagent_id\x18\x02 \x01(\tR\aagentId\x12\x14\n" +
@@ -8403,7 +8688,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\rsecret_masked\x18\x06 \x01(\tR\fsecretMasked\x12D\n" +
 	"\x10last_received_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\x0elastReceivedAt\x129\n" +
 	"\n" +
-	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x8f\x03\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\x9c\x05\n" +
 	"\fScheduleInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x1a\n" +
@@ -8417,7 +8702,12 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"nextFireAt\x12\x18\n" +
 	"\aenabled\x18\t \x01(\bR\aenabled\x12'\n" +
 	"\x0fhandler_version\x18\n" +
-	" \x01(\x05R\x0ehandlerVersion\"\xa1\x01\n" +
+	" \x01(\x05R\x0ehandlerVersion\x12%\n" +
+	"\x0eoverlap_policy\x18\v \x01(\tR\roverlapPolicy\x12B\n" +
+	"\x0flast_skipped_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\rlastSkippedAt\x12M\n" +
+	"\x15last_skip_recorded_at\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\x12lastSkipRecordedAt\x12(\n" +
+	"\x10last_skip_reason\x18\x0e \x01(\tR\x0elastSkipReason\x12'\n" +
+	"\x10last_skip_job_id\x18\x0f \x01(\tR\rlastSkipJobId\"\xa1\x01\n" +
 	"\tRouteInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x16\n" +
@@ -8487,13 +8777,15 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"tasks_done\x18\x05 \x01(\x05R\ttasksDone\x12\x1f\n" +
 	"\vtasks_total\x18\x06 \x01(\x05R\n" +
 	"tasksTotal\x12\x14\n" +
-	"\x05phase\x18\a \x01(\tR\x05phase\"\x88\x01\n" +
+	"\x05phase\x18\a \x01(\tR\x05phase\"\xd4\x01\n" +
 	"\x12AgentBuildLogEvent\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x19\n" +
 	"\bbuild_id\x18\x02 \x01(\tR\abuildId\x12\x10\n" +
 	"\x03seq\x18\x03 \x01(\x03R\x03seq\x12\x16\n" +
 	"\x06stream\x18\x04 \x01(\tR\x06stream\x12\x12\n" +
-	"\x04line\x18\x05 \x01(\tR\x04line\"h\n" +
+	"\x04line\x18\x05 \x01(\tR\x04line\x12%\n" +
+	"\x0eline_truncated\x18\x06 \x01(\bR\rlineTruncated\x12#\n" +
+	"\rstream_offset\x18\a \x01(\x03R\fstreamOffset\"h\n" +
 	"\bTodoItem\x12\x18\n" +
 	"\acontent\x18\x01 \x01(\tR\acontent\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x1a\n" +
@@ -8610,7 +8902,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x0flast_synced_ref\x18\b \x01(\tR\rlastSyncedRef\x12\x19\n" +
 	"\bgit_mode\x18\t \x01(\tR\agitMode\x12)\n" +
 	"\x10connection_state\x18\n" +
-	" \x01(\tR\x0fconnectionState\"\xfc\x02\n" +
+	" \x01(\tR\x0fconnectionState\"\xca\x03\n" +
 	"\rMCPServerInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x12\n" +
@@ -8626,7 +8918,9 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\bauth_url\x18\t \x01(\tR\aauthUrl\x12D\n" +
 	"\x10token_expires_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x0etokenExpiresAt\x12@\n" +
-	"\x0elast_synced_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\flastSyncedAt\"t\n" +
+	"\x0elast_synced_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\flastSyncedAt\x12'\n" +
+	"\x0fcredential_mode\x18\f \x01(\tR\x0ecredentialMode\x12#\n" +
+	"\rcan_authorize\x18\r \x01(\bR\fcanAuthorize\"t\n" +
 	"\rMCPStatusInfo\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +
@@ -8677,7 +8971,25 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x12\n" +
 	"\x04read\x18\x04 \x01(\bR\x04read\x12\x14\n" +
 	"\x05write\x18\x05 \x01(\bR\x05write\x12\x12\n" +
-	"\x04list\x18\x06 \x01(\bR\x04list\"\xf4\x11\n" +
+	"\x04list\x18\x06 \x01(\bR\x04list\"\x8f\x04\n" +
+	"\x1eConnectorActivationObservation\x12.\n" +
+	"\x13best_effort_cleanup\x18\r \x01(\bR\x11bestEffortCleanup\x12!\n" +
+	"\foperation_id\x18\x01 \x01(\tR\voperationId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05phase\x18\x03 \x01(\tR\x05phase\x12\x14\n" +
+	"\x05stage\x18\x04 \x01(\tR\x05stage\x12'\n" +
+	"\x0fselected_digest\x18\x05 \x01(\tR\x0eselectedDigest\x12*\n" +
+	"\x11last_ready_digest\x18\x06 \x01(\tR\x0flastReadyDigest\x12+\n" +
+	"\x11recovery_required\x18\a \x01(\bR\x10recoveryRequired\x12\x1f\n" +
+	"\vold_process\x18\b \x01(\tR\n" +
+	"oldProcess\x12+\n" +
+	"\x11candidate_process\x18\t \x01(\tR\x10candidateProcess\x129\n" +
+	"\n" +
+	"started_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tstartedAt\x129\n" +
+	"\n" +
+	"settled_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\tsettledAt\x12\x14\n" +
+	"\x05error\x18\f \x01(\tR\x05error\"\xc0\x12\n" +
 	"\rConnectorInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x12owner_principal_id\x18\x02 \x01(\tR\x10ownerPrincipalId\x12\x12\n" +
@@ -8734,7 +9046,10 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x1dobserved_active_manifest_hash\x18- \x01(\tR\x1aobservedActiveManifestHash\x128\n" +
 	"\x18observed_rollback_digest\x18. \x01(\tR\x16observedRollbackDigest\x12E\n" +
 	"\x1fobserved_rollback_manifest_json\x18/ \x01(\tR\x1cobservedRollbackManifestJson\x12E\n" +
-	"\x1fobserved_rollback_manifest_hash\x180 \x01(\tR\x1cobservedRollbackManifestHash\x1a9\n" +
+	"\x1fobserved_rollback_manifest_hash\x180 \x01(\tR\x1cobservedRollbackManifestHash\x12J\n" +
+	"\n" +
+	"activation\x181 \x01(\v2*.airlock.v1.ConnectorActivationObservationR\n" +
+	"activation\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xe0\x04\n" +
@@ -8947,7 +9262,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x11input_schema_hash\x18\x16 \x01(\tR\x0finputSchemaHash\x12,\n" +
 	"\x12output_schema_hash\x18\x17 \x01(\tR\x10outputSchemaHash\x12!\n" +
 	"\fcanary_phase\x18\x18 \x01(\tR\vcanaryPhase\x124\n" +
-	"\x16canary_succeeded_count\x18\x19 \x01(\x05R\x14canarySucceededCount\"\xf7\x04\n" +
+	"\x16canary_succeeded_count\x18\x19 \x01(\x05R\x14canarySucceededCount\"\x9e\x05\n" +
 	"\x0eJobHandlerInfo\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
@@ -8967,7 +9282,8 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xca\x01\n" +
+	"updated_at\x18\x0f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12%\n" +
+	"\x0eoverlap_policy\x18\x10 \x01(\tR\roverlapPolicy\"\xca\x01\n" +
 	"\x0fJobProgressInfo\x12\x14\n" +
 	"\x05phase\x18\x01 \x01(\tR\x05phase\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x1c\n" +
@@ -9077,7 +9393,7 @@ func file_airlock_v1_types_proto_rawDescGZIP() []byte {
 }
 
 var file_airlock_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_airlock_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 65)
+var file_airlock_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 66)
 var file_airlock_v1_types_proto_goTypes = []any{
 	(TenantRole)(0),                         // 0: airlock.v1.TenantRole
 	(MessageRole)(0),                        // 1: airlock.v1.MessageRole
@@ -9133,147 +9449,153 @@ var file_airlock_v1_types_proto_goTypes = []any{
 	(*SetupCountsInfo)(nil),                 // 51: airlock.v1.SetupCountsInfo
 	(*ConnectorPublishedCommandInfo)(nil),   // 52: airlock.v1.ConnectorPublishedCommandInfo
 	(*ConnectorPublishedDirectoryInfo)(nil), // 53: airlock.v1.ConnectorPublishedDirectoryInfo
-	(*ConnectorInfo)(nil),                   // 54: airlock.v1.ConnectorInfo
-	(*HostInfo)(nil),                        // 55: airlock.v1.HostInfo
-	(*HostManagementEventInfo)(nil),         // 56: airlock.v1.HostManagementEventInfo
-	(*HostManagementJobInfo)(nil),           // 57: airlock.v1.HostManagementJobInfo
-	(*ConnectorArtifactFileInfo)(nil),       // 58: airlock.v1.ConnectorArtifactFileInfo
-	(*ConnectorArtifactSetInfo)(nil),        // 59: airlock.v1.ConnectorArtifactSetInfo
-	(*ConnectorArtifactTargetInfo)(nil),     // 60: airlock.v1.ConnectorArtifactTargetInfo
-	(*ConnectorSettingInfo)(nil),            // 61: airlock.v1.ConnectorSettingInfo
-	(*ConnectorArtifactVersionInfo)(nil),    // 62: airlock.v1.ConnectorArtifactVersionInfo
-	(*ConnectorTargetGroupInfo)(nil),        // 63: airlock.v1.ConnectorTargetGroupInfo
-	(*ConnectorJobInfo)(nil),                // 64: airlock.v1.ConnectorJobInfo
-	(*ConnectorOrchestrationInfo)(nil),      // 65: airlock.v1.ConnectorOrchestrationInfo
-	(*JobHandlerInfo)(nil),                  // 66: airlock.v1.JobHandlerInfo
-	(*JobProgressInfo)(nil),                 // 67: airlock.v1.JobProgressInfo
-	(*JobInfo)(nil),                         // 68: airlock.v1.JobInfo
-	(*JobAttemptInfo)(nil),                  // 69: airlock.v1.JobAttemptInfo
-	nil,                                     // 70: airlock.v1.ConnectorInfo.LabelsEntry
-	(*structpb.Struct)(nil),                 // 71: google.protobuf.Struct
-	(*timestamppb.Timestamp)(nil),           // 72: google.protobuf.Timestamp
-	(*structpb.ListValue)(nil),              // 73: google.protobuf.ListValue
+	(*ConnectorActivationObservation)(nil),  // 54: airlock.v1.ConnectorActivationObservation
+	(*ConnectorInfo)(nil),                   // 55: airlock.v1.ConnectorInfo
+	(*HostInfo)(nil),                        // 56: airlock.v1.HostInfo
+	(*HostManagementEventInfo)(nil),         // 57: airlock.v1.HostManagementEventInfo
+	(*HostManagementJobInfo)(nil),           // 58: airlock.v1.HostManagementJobInfo
+	(*ConnectorArtifactFileInfo)(nil),       // 59: airlock.v1.ConnectorArtifactFileInfo
+	(*ConnectorArtifactSetInfo)(nil),        // 60: airlock.v1.ConnectorArtifactSetInfo
+	(*ConnectorArtifactTargetInfo)(nil),     // 61: airlock.v1.ConnectorArtifactTargetInfo
+	(*ConnectorSettingInfo)(nil),            // 62: airlock.v1.ConnectorSettingInfo
+	(*ConnectorArtifactVersionInfo)(nil),    // 63: airlock.v1.ConnectorArtifactVersionInfo
+	(*ConnectorTargetGroupInfo)(nil),        // 64: airlock.v1.ConnectorTargetGroupInfo
+	(*ConnectorJobInfo)(nil),                // 65: airlock.v1.ConnectorJobInfo
+	(*ConnectorOrchestrationInfo)(nil),      // 66: airlock.v1.ConnectorOrchestrationInfo
+	(*JobHandlerInfo)(nil),                  // 67: airlock.v1.JobHandlerInfo
+	(*JobProgressInfo)(nil),                 // 68: airlock.v1.JobProgressInfo
+	(*JobInfo)(nil),                         // 69: airlock.v1.JobInfo
+	(*JobAttemptInfo)(nil),                  // 70: airlock.v1.JobAttemptInfo
+	nil,                                     // 71: airlock.v1.ConnectorInfo.LabelsEntry
+	(*structpb.Struct)(nil),                 // 72: google.protobuf.Struct
+	(*timestamppb.Timestamp)(nil),           // 73: google.protobuf.Timestamp
+	(*structpb.ListValue)(nil),              // 74: google.protobuf.ListValue
 }
 var file_airlock_v1_types_proto_depIdxs = []int32{
-	71,  // 0: airlock.v1.Tenant.settings:type_name -> google.protobuf.Struct
-	72,  // 1: airlock.v1.Tenant.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 2: airlock.v1.Tenant.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 0: airlock.v1.Tenant.settings:type_name -> google.protobuf.Struct
+	73,  // 1: airlock.v1.Tenant.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 2: airlock.v1.Tenant.updated_at:type_name -> google.protobuf.Timestamp
 	0,   // 3: airlock.v1.User.tenant_role:type_name -> airlock.v1.TenantRole
-	72,  // 4: airlock.v1.User.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 5: airlock.v1.User.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 6: airlock.v1.Provider.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 7: airlock.v1.Provider.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 8: airlock.v1.ProviderModel.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 9: airlock.v1.ProviderModel.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 10: airlock.v1.AgentInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 11: airlock.v1.AgentInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 4: airlock.v1.User.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 5: airlock.v1.User.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 6: airlock.v1.Provider.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 7: airlock.v1.Provider.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 8: airlock.v1.ProviderModel.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 9: airlock.v1.ProviderModel.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 10: airlock.v1.AgentInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 11: airlock.v1.AgentInfo.updated_at:type_name -> google.protobuf.Timestamp
 	17,  // 12: airlock.v1.AgentInfo.suggested_prompts:type_name -> airlock.v1.SuggestedPrompt
 	16,  // 13: airlock.v1.AgentInfo.browser_capabilities:type_name -> airlock.v1.BrowserCapabilities
-	71,  // 14: airlock.v1.RunInfo.input_payload:type_name -> google.protobuf.Struct
-	73,  // 15: airlock.v1.RunInfo.actions:type_name -> google.protobuf.ListValue
-	72,  // 16: airlock.v1.RunInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 17: airlock.v1.RunInfo.finished_at:type_name -> google.protobuf.Timestamp
-	72,  // 18: airlock.v1.AgentBuildInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 19: airlock.v1.AgentBuildInfo.finished_at:type_name -> google.protobuf.Timestamp
+	72,  // 14: airlock.v1.RunInfo.input_payload:type_name -> google.protobuf.Struct
+	74,  // 15: airlock.v1.RunInfo.actions:type_name -> google.protobuf.ListValue
+	73,  // 16: airlock.v1.RunInfo.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 17: airlock.v1.RunInfo.finished_at:type_name -> google.protobuf.Timestamp
+	73,  // 18: airlock.v1.AgentBuildInfo.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 19: airlock.v1.AgentBuildInfo.finished_at:type_name -> google.protobuf.Timestamp
 	34,  // 20: airlock.v1.AgentBuildInfo.todos:type_name -> airlock.v1.TodoItem
 	2,   // 21: airlock.v1.AgentBuildInfo.deployment_phase:type_name -> airlock.v1.AgentBuildDeploymentPhase
-	72,  // 22: airlock.v1.AgentBuildInfo.deployment_paused_at:type_name -> google.protobuf.Timestamp
-	72,  // 23: airlock.v1.AgentBuildInfo.deployment_drain_deadline:type_name -> google.protobuf.Timestamp
+	73,  // 22: airlock.v1.AgentBuildInfo.deployment_paused_at:type_name -> google.protobuf.Timestamp
+	73,  // 23: airlock.v1.AgentBuildInfo.deployment_drain_deadline:type_name -> google.protobuf.Timestamp
 	19,  // 24: airlock.v1.AgentBuildInfo.job_blockers:type_name -> airlock.v1.AgentBuildJobBlockerSummary
-	72,  // 25: airlock.v1.ConversationInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 26: airlock.v1.ConversationInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 25: airlock.v1.ConversationInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 26: airlock.v1.ConversationInfo.updated_at:type_name -> google.protobuf.Timestamp
 	3,   // 27: airlock.v1.HostEvent.kind:type_name -> airlock.v1.HostEventKind
 	4,   // 28: airlock.v1.HostEvent.status:type_name -> airlock.v1.HostEventStatus
 	23,  // 29: airlock.v1.HostEvent.approval:type_name -> airlock.v1.OperationApprovalNotice
 	5,   // 30: airlock.v1.OperationApprovalNotice.decision:type_name -> airlock.v1.OperationApprovalNotice.Decision
-	72,  // 31: airlock.v1.OperationApprovalNotice.grant_until:type_name -> google.protobuf.Timestamp
-	72,  // 32: airlock.v1.AgentMessageInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 31: airlock.v1.OperationApprovalNotice.grant_until:type_name -> google.protobuf.Timestamp
+	73,  // 32: airlock.v1.AgentMessageInfo.created_at:type_name -> google.protobuf.Timestamp
 	22,  // 33: airlock.v1.AgentMessageInfo.host_event:type_name -> airlock.v1.HostEvent
-	72,  // 34: airlock.v1.WebhookInfo.last_received_at:type_name -> google.protobuf.Timestamp
-	72,  // 35: airlock.v1.WebhookInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 36: airlock.v1.ScheduleInfo.last_fired_at:type_name -> google.protobuf.Timestamp
-	72,  // 37: airlock.v1.ScheduleInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 38: airlock.v1.ScheduleInfo.next_fire_at:type_name -> google.protobuf.Timestamp
-	72,  // 39: airlock.v1.ConnectionInfo.token_expires_at:type_name -> google.protobuf.Timestamp
-	8,   // 40: airlock.v1.BridgeInfo.owner:type_name -> airlock.v1.UserSummary
-	72,  // 41: airlock.v1.BridgeInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 42: airlock.v1.BridgeInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 43: airlock.v1.PlatformIdentityInfo.created_at:type_name -> google.protobuf.Timestamp
-	34,  // 44: airlock.v1.AgentBuildTodoEvent.todos:type_name -> airlock.v1.TodoItem
-	72,  // 45: airlock.v1.CreateManagedBotSessionResponse.expires_at:type_name -> google.protobuf.Timestamp
-	72,  // 46: airlock.v1.GitCredential.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 47: airlock.v1.GitCredential.last_used_at:type_name -> google.protobuf.Timestamp
-	72,  // 48: airlock.v1.Passkey.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 49: airlock.v1.Passkey.last_used_at:type_name -> google.protobuf.Timestamp
-	72,  // 50: airlock.v1.UserSession.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 51: airlock.v1.UserSession.last_used_at:type_name -> google.protobuf.Timestamp
-	72,  // 52: airlock.v1.UserSession.expires_at:type_name -> google.protobuf.Timestamp
-	72,  // 53: airlock.v1.MCPServerInfo.token_expires_at:type_name -> google.protobuf.Timestamp
-	72,  // 54: airlock.v1.MCPServerInfo.last_synced_at:type_name -> google.protobuf.Timestamp
-	72,  // 55: airlock.v1.EnvVarInfo.updated_at:type_name -> google.protobuf.Timestamp
-	70,  // 56: airlock.v1.ConnectorInfo.labels:type_name -> airlock.v1.ConnectorInfo.LabelsEntry
-	72,  // 57: airlock.v1.ConnectorInfo.last_seen_at:type_name -> google.protobuf.Timestamp
-	72,  // 58: airlock.v1.ConnectorInfo.last_ready_at:type_name -> google.protobuf.Timestamp
-	72,  // 59: airlock.v1.ConnectorInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 60: airlock.v1.ConnectorInfo.updated_at:type_name -> google.protobuf.Timestamp
-	52,  // 61: airlock.v1.ConnectorInfo.commands:type_name -> airlock.v1.ConnectorPublishedCommandInfo
-	53,  // 62: airlock.v1.ConnectorInfo.directories:type_name -> airlock.v1.ConnectorPublishedDirectoryInfo
-	72,  // 63: airlock.v1.ConnectorInfo.latest_artifact_created_at:type_name -> google.protobuf.Timestamp
-	72,  // 64: airlock.v1.HostInfo.last_seen_at:type_name -> google.protobuf.Timestamp
-	72,  // 65: airlock.v1.HostInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 66: airlock.v1.HostInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 67: airlock.v1.HostManagementEventInfo.event_time:type_name -> google.protobuf.Timestamp
-	72,  // 68: airlock.v1.HostManagementEventInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 69: airlock.v1.HostManagementJobInfo.deadline_at:type_name -> google.protobuf.Timestamp
-	72,  // 70: airlock.v1.HostManagementJobInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 71: airlock.v1.HostManagementJobInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 72: airlock.v1.HostManagementJobInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 73: airlock.v1.HostManagementJobInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 74: airlock.v1.HostManagementJobInfo.inventory_acknowledged_at:type_name -> google.protobuf.Timestamp
-	72,  // 75: airlock.v1.HostManagementJobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	72,  // 76: airlock.v1.HostManagementJobInfo.inventory_superseded_at:type_name -> google.protobuf.Timestamp
-	58,  // 77: airlock.v1.ConnectorArtifactSetInfo.files:type_name -> airlock.v1.ConnectorArtifactFileInfo
-	72,  // 78: airlock.v1.ConnectorArtifactSetInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 79: airlock.v1.ConnectorArtifactVersionInfo.created_at:type_name -> google.protobuf.Timestamp
-	71,  // 80: airlock.v1.ConnectorArtifactVersionInfo.interface:type_name -> google.protobuf.Struct
-	61,  // 81: airlock.v1.ConnectorArtifactVersionInfo.settings:type_name -> airlock.v1.ConnectorSettingInfo
-	60,  // 82: airlock.v1.ConnectorArtifactVersionInfo.targets:type_name -> airlock.v1.ConnectorArtifactTargetInfo
-	72,  // 83: airlock.v1.ConnectorTargetGroupInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 84: airlock.v1.ConnectorTargetGroupInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 85: airlock.v1.ConnectorJobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	72,  // 86: airlock.v1.ConnectorJobInfo.deadline_at:type_name -> google.protobuf.Timestamp
-	72,  // 87: airlock.v1.ConnectorJobInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 88: airlock.v1.ConnectorJobInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 89: airlock.v1.ConnectorJobInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 90: airlock.v1.ConnectorJobInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 91: airlock.v1.ConnectorOrchestrationInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	72,  // 92: airlock.v1.ConnectorOrchestrationInfo.deadline_at:type_name -> google.protobuf.Timestamp
-	72,  // 93: airlock.v1.ConnectorOrchestrationInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 94: airlock.v1.ConnectorOrchestrationInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 95: airlock.v1.ConnectorOrchestrationInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 96: airlock.v1.ConnectorOrchestrationInfo.updated_at:type_name -> google.protobuf.Timestamp
-	71,  // 97: airlock.v1.JobHandlerInfo.input_schema:type_name -> google.protobuf.Struct
-	71,  // 98: airlock.v1.JobHandlerInfo.output_schema:type_name -> google.protobuf.Struct
-	72,  // 99: airlock.v1.JobHandlerInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 100: airlock.v1.JobHandlerInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 101: airlock.v1.JobProgressInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 102: airlock.v1.JobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
-	72,  // 103: airlock.v1.JobInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 104: airlock.v1.JobInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 105: airlock.v1.JobInfo.created_at:type_name -> google.protobuf.Timestamp
-	72,  // 106: airlock.v1.JobInfo.updated_at:type_name -> google.protobuf.Timestamp
-	72,  // 107: airlock.v1.JobInfo.scheduled_at:type_name -> google.protobuf.Timestamp
-	67,  // 108: airlock.v1.JobInfo.progress:type_name -> airlock.v1.JobProgressInfo
-	72,  // 109: airlock.v1.JobInfo.next_attempt_at:type_name -> google.protobuf.Timestamp
-	72,  // 110: airlock.v1.JobAttemptInfo.leased_at:type_name -> google.protobuf.Timestamp
-	72,  // 111: airlock.v1.JobAttemptInfo.started_at:type_name -> google.protobuf.Timestamp
-	72,  // 112: airlock.v1.JobAttemptInfo.completed_at:type_name -> google.protobuf.Timestamp
-	72,  // 113: airlock.v1.JobAttemptInfo.lease_expires_at:type_name -> google.protobuf.Timestamp
-	114, // [114:114] is the sub-list for method output_type
-	114, // [114:114] is the sub-list for method input_type
-	114, // [114:114] is the sub-list for extension type_name
-	114, // [114:114] is the sub-list for extension extendee
-	0,   // [0:114] is the sub-list for field type_name
+	73,  // 34: airlock.v1.WebhookInfo.last_received_at:type_name -> google.protobuf.Timestamp
+	73,  // 35: airlock.v1.WebhookInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 36: airlock.v1.ScheduleInfo.last_fired_at:type_name -> google.protobuf.Timestamp
+	73,  // 37: airlock.v1.ScheduleInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 38: airlock.v1.ScheduleInfo.next_fire_at:type_name -> google.protobuf.Timestamp
+	73,  // 39: airlock.v1.ScheduleInfo.last_skipped_at:type_name -> google.protobuf.Timestamp
+	73,  // 40: airlock.v1.ScheduleInfo.last_skip_recorded_at:type_name -> google.protobuf.Timestamp
+	73,  // 41: airlock.v1.ConnectionInfo.token_expires_at:type_name -> google.protobuf.Timestamp
+	8,   // 42: airlock.v1.BridgeInfo.owner:type_name -> airlock.v1.UserSummary
+	73,  // 43: airlock.v1.BridgeInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 44: airlock.v1.BridgeInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 45: airlock.v1.PlatformIdentityInfo.created_at:type_name -> google.protobuf.Timestamp
+	34,  // 46: airlock.v1.AgentBuildTodoEvent.todos:type_name -> airlock.v1.TodoItem
+	73,  // 47: airlock.v1.CreateManagedBotSessionResponse.expires_at:type_name -> google.protobuf.Timestamp
+	73,  // 48: airlock.v1.GitCredential.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 49: airlock.v1.GitCredential.last_used_at:type_name -> google.protobuf.Timestamp
+	73,  // 50: airlock.v1.Passkey.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 51: airlock.v1.Passkey.last_used_at:type_name -> google.protobuf.Timestamp
+	73,  // 52: airlock.v1.UserSession.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 53: airlock.v1.UserSession.last_used_at:type_name -> google.protobuf.Timestamp
+	73,  // 54: airlock.v1.UserSession.expires_at:type_name -> google.protobuf.Timestamp
+	73,  // 55: airlock.v1.MCPServerInfo.token_expires_at:type_name -> google.protobuf.Timestamp
+	73,  // 56: airlock.v1.MCPServerInfo.last_synced_at:type_name -> google.protobuf.Timestamp
+	73,  // 57: airlock.v1.EnvVarInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 58: airlock.v1.ConnectorActivationObservation.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 59: airlock.v1.ConnectorActivationObservation.settled_at:type_name -> google.protobuf.Timestamp
+	71,  // 60: airlock.v1.ConnectorInfo.labels:type_name -> airlock.v1.ConnectorInfo.LabelsEntry
+	73,  // 61: airlock.v1.ConnectorInfo.last_seen_at:type_name -> google.protobuf.Timestamp
+	73,  // 62: airlock.v1.ConnectorInfo.last_ready_at:type_name -> google.protobuf.Timestamp
+	73,  // 63: airlock.v1.ConnectorInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 64: airlock.v1.ConnectorInfo.updated_at:type_name -> google.protobuf.Timestamp
+	52,  // 65: airlock.v1.ConnectorInfo.commands:type_name -> airlock.v1.ConnectorPublishedCommandInfo
+	53,  // 66: airlock.v1.ConnectorInfo.directories:type_name -> airlock.v1.ConnectorPublishedDirectoryInfo
+	73,  // 67: airlock.v1.ConnectorInfo.latest_artifact_created_at:type_name -> google.protobuf.Timestamp
+	54,  // 68: airlock.v1.ConnectorInfo.activation:type_name -> airlock.v1.ConnectorActivationObservation
+	73,  // 69: airlock.v1.HostInfo.last_seen_at:type_name -> google.protobuf.Timestamp
+	73,  // 70: airlock.v1.HostInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 71: airlock.v1.HostInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 72: airlock.v1.HostManagementEventInfo.event_time:type_name -> google.protobuf.Timestamp
+	73,  // 73: airlock.v1.HostManagementEventInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 74: airlock.v1.HostManagementJobInfo.deadline_at:type_name -> google.protobuf.Timestamp
+	73,  // 75: airlock.v1.HostManagementJobInfo.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 76: airlock.v1.HostManagementJobInfo.completed_at:type_name -> google.protobuf.Timestamp
+	73,  // 77: airlock.v1.HostManagementJobInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 78: airlock.v1.HostManagementJobInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 79: airlock.v1.HostManagementJobInfo.inventory_acknowledged_at:type_name -> google.protobuf.Timestamp
+	73,  // 80: airlock.v1.HostManagementJobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	73,  // 81: airlock.v1.HostManagementJobInfo.inventory_superseded_at:type_name -> google.protobuf.Timestamp
+	59,  // 82: airlock.v1.ConnectorArtifactSetInfo.files:type_name -> airlock.v1.ConnectorArtifactFileInfo
+	73,  // 83: airlock.v1.ConnectorArtifactSetInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 84: airlock.v1.ConnectorArtifactVersionInfo.created_at:type_name -> google.protobuf.Timestamp
+	72,  // 85: airlock.v1.ConnectorArtifactVersionInfo.interface:type_name -> google.protobuf.Struct
+	62,  // 86: airlock.v1.ConnectorArtifactVersionInfo.settings:type_name -> airlock.v1.ConnectorSettingInfo
+	61,  // 87: airlock.v1.ConnectorArtifactVersionInfo.targets:type_name -> airlock.v1.ConnectorArtifactTargetInfo
+	73,  // 88: airlock.v1.ConnectorTargetGroupInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 89: airlock.v1.ConnectorTargetGroupInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 90: airlock.v1.ConnectorJobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	73,  // 91: airlock.v1.ConnectorJobInfo.deadline_at:type_name -> google.protobuf.Timestamp
+	73,  // 92: airlock.v1.ConnectorJobInfo.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 93: airlock.v1.ConnectorJobInfo.completed_at:type_name -> google.protobuf.Timestamp
+	73,  // 94: airlock.v1.ConnectorJobInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 95: airlock.v1.ConnectorJobInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 96: airlock.v1.ConnectorOrchestrationInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	73,  // 97: airlock.v1.ConnectorOrchestrationInfo.deadline_at:type_name -> google.protobuf.Timestamp
+	73,  // 98: airlock.v1.ConnectorOrchestrationInfo.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 99: airlock.v1.ConnectorOrchestrationInfo.completed_at:type_name -> google.protobuf.Timestamp
+	73,  // 100: airlock.v1.ConnectorOrchestrationInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 101: airlock.v1.ConnectorOrchestrationInfo.updated_at:type_name -> google.protobuf.Timestamp
+	72,  // 102: airlock.v1.JobHandlerInfo.input_schema:type_name -> google.protobuf.Struct
+	72,  // 103: airlock.v1.JobHandlerInfo.output_schema:type_name -> google.protobuf.Struct
+	73,  // 104: airlock.v1.JobHandlerInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 105: airlock.v1.JobHandlerInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 106: airlock.v1.JobProgressInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 107: airlock.v1.JobInfo.cancel_requested_at:type_name -> google.protobuf.Timestamp
+	73,  // 108: airlock.v1.JobInfo.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 109: airlock.v1.JobInfo.completed_at:type_name -> google.protobuf.Timestamp
+	73,  // 110: airlock.v1.JobInfo.created_at:type_name -> google.protobuf.Timestamp
+	73,  // 111: airlock.v1.JobInfo.updated_at:type_name -> google.protobuf.Timestamp
+	73,  // 112: airlock.v1.JobInfo.scheduled_at:type_name -> google.protobuf.Timestamp
+	68,  // 113: airlock.v1.JobInfo.progress:type_name -> airlock.v1.JobProgressInfo
+	73,  // 114: airlock.v1.JobInfo.next_attempt_at:type_name -> google.protobuf.Timestamp
+	73,  // 115: airlock.v1.JobAttemptInfo.leased_at:type_name -> google.protobuf.Timestamp
+	73,  // 116: airlock.v1.JobAttemptInfo.started_at:type_name -> google.protobuf.Timestamp
+	73,  // 117: airlock.v1.JobAttemptInfo.completed_at:type_name -> google.protobuf.Timestamp
+	73,  // 118: airlock.v1.JobAttemptInfo.lease_expires_at:type_name -> google.protobuf.Timestamp
+	119, // [119:119] is the sub-list for method output_type
+	119, // [119:119] is the sub-list for method input_type
+	119, // [119:119] is the sub-list for extension type_name
+	119, // [119:119] is the sub-list for extension extendee
+	0,   // [0:119] is the sub-list for field type_name
 }
 
 func init() { file_airlock_v1_types_proto_init() }
@@ -9285,14 +9607,14 @@ func file_airlock_v1_types_proto_init() {
 	file_airlock_v1_types_proto_msgTypes[16].OneofWrappers = []any{}
 	file_airlock_v1_types_proto_msgTypes[34].OneofWrappers = []any{}
 	file_airlock_v1_types_proto_msgTypes[44].OneofWrappers = []any{}
-	file_airlock_v1_types_proto_msgTypes[51].OneofWrappers = []any{}
+	file_airlock_v1_types_proto_msgTypes[52].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_airlock_v1_types_proto_rawDesc), len(file_airlock_v1_types_proto_rawDesc)),
 			NumEnums:      6,
-			NumMessages:   65,
+			NumMessages:   66,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

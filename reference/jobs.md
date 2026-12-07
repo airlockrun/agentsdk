@@ -56,7 +56,7 @@ delayed jobs and is nil for immediate jobs.
 
 For each agent, Airlock permanently records the contract for each job name and
 version, including inactive versions. Input/output schema hashes, `Timeout`, and
-`MaxAttempts` are immutable. `Description` and `MaxConcurrency` may change.
+`MaxAttempts` are immutable. `Description`, `MaxConcurrency` and `OverlapPolicy` may change.
 Restore the recorded values for an accidental change; intentional contract
 changes require an explicit new version. Keep the original version registered
 with its original contract while queued or running jobs require it. A handler
@@ -138,13 +138,39 @@ Queue-full does not grant a replacement delivery or change the rule that ordinar
 handler errors are terminal. Existing jobs above the cap remain stored and drain;
 there are no reserved/exempt jobs or overflow queues.
 
-Recurring declarations preserve every scheduled occurrence. At capacity their
-cursor does not advance: pending jobs are bounded, but accumulated catch-up age
-and obligations are not discarded. Static cron input is copied unchanged;
+`Job.OverlapPolicy` controls automatic cron admission. Its zero value and
+`agentsdk.JobOverlapSkip` mean `skip`: when the same concrete runtime, handler
+name and version already has queued or running work, the due occurrence is
+consumed without creating a job. This includes manually accepted jobs, future
+queued work, retry backoff and cancellation-requested running jobs. A stale lease
+does not release the logical job's slot. Different definitions, versions and
+production/preview runtimes remain independent. Intentional overlap uses
+`OverlapPolicy: agentsdk.JobOverlapAllow` (`allow`); `MaxConcurrency` still limits
+delivery attempts. Unknown nonempty policies fail declaration validation.
+
+This is a cron-only policy: manual fire, `Enqueue`, `EnqueueAt` and explicit retry
+remain intentional requests, even when another job is active. Delivery remains
+at least once; this policy does not cancel previous work, change recovery, undo
+effects or make external operations exactly once. A handler that returns a
+connector task handle has completed its own work; detached connector tasks do not
+keep the parent job active. Wait for owned work in the handler when its lifetime
+must be protected by the job's cron admission policy.
+
+Cron processes missed occurrences individually. With `allow`, every due
+occurrence is accepted as capacity permits. With `skip`, due occurrences
+encountered while work is active are skipped rather than queued for replay.
+At capacity the cursor does not advance: pending jobs are bounded, but accumulated
+catch-up age and obligations are not discarded. Static cron input is copied unchanged;
 `JobContext.ScheduledAt` identifies the intended occurrence and `JobContext.ID`
 is the stable effect-deduplication key across its delivery attempts. Different
 occurrences have different IDs. Cron materialization takes durable fair turns
 across eligible non-full runtimes independently of job dispatch turns.
+
+Schedule inspection exposes `overlapPolicy`, `lastSkippedAt` (intended occurrence),
+`lastSkipRecordedAt`, `lastSkipReason` (`overlap_active`) and `lastSkipJobId`.
+These are bounded latest-skip diagnostics, not a complete occurrence history or
+a successful execution. `lastFiredAt` identifies actual job materialization and
+does not advance on a skip.
 
 Operators can inspect the read-only `GET /api/v1/agents/{runtimeID}/jobs?limit=1`
 response's `queue` object (and the dashboard Jobs tab). It reports the limit,

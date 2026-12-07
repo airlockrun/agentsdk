@@ -36,7 +36,7 @@ func TestChildFramesRoundTripAndRejectUnknownFields(t *testing.T) {
 }
 
 func TestHostAndChildProtocolVersions(t *testing.T) {
-	if HostProtocolVersion != 2 || ChildProtocolVersion != 2 {
+	if HostProtocolVersion != 3 || ChildProtocolVersion != 2 {
 		t.Fatalf("host = %d, child = %d", HostProtocolVersion, ChildProtocolVersion)
 	}
 	for _, test := range []struct {
@@ -44,10 +44,11 @@ func TestHostAndChildProtocolVersions(t *testing.T) {
 		version int
 		valid   bool
 	}{
-		{name: "management-v2", version: 2, valid: true},
+		{name: "management-v3", version: 3, valid: true},
+		{name: "unsupported-v2", version: 2},
 		{name: "unsupported-v1", version: 1},
 		{name: "missing", version: 0},
-		{name: "unknown", version: 3},
+		{name: "unknown", version: 4},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := validHostSyncRequest()

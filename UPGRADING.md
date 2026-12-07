@@ -7,6 +7,38 @@ complete final migration from earlier stable and prerelease SDKs. Apply only the
 instructions relevant to the application's source. An application already on
 v0.8.1 receives no instructions when rebuilding against v0.8.1.
 
+## v0.14.0
+
+Host-management integrations require matching management protocol 3, schema-4
+connectorhost and Airlock readers/writers. WSS remains `airlock.host.v2`; connector
+child protocol remains V2. Custom lifecycle callers must send immutable installed
+baselines and exact expected candidate manifests. Refresh and acknowledge actual
+per-installation inventory before update/adoption; never infer its revision from
+a global host counter. Failed selected transitions carry exact immutable inventory
+revisions too; acknowledgment reconciles failure and is not setup success.
+
+Use explicit `go tool air connectors update ... --adopt` only for an unverified
+installation, with the selected `--agent` and `--need`. Inspect matching CLI help
+in the app workspace before use. Omitted update settings preserve host-current
+settings at the fenced cutover. Contract matching does not guarantee data/settings
+compatibility. Recovery is authorized diagnosis/repair followed by deliberate
+digest-pinned `airlock-host connector start ID --sha256 EXPECTED` through the
+running daemon, not automatic rollback or effect replay. Hold and process cleanup
+evidence must be respected by custom management clients.
+
+## v0.13.1
+
+Review every recurring job's `OverlapPolicy`. Omission and `JobOverlapSkip`
+select `skip`: cron consumes due occurrences without creating additional jobs
+while that runtime's same handler name/version has queued or running work.
+Set `OverlapPolicy: agentsdk.JobOverlapAllow` where each occurrence must enqueue
+independently. The default applies to existing definitions as well as new ones;
+accepted jobs remain intact. Manual admission, delivery retries, capacity
+backpressure and attempt `MaxConcurrency` retain their contracts. The policy
+does not cancel work or extend through detached connector tasks. Unknown
+nonempty policy values fail validation. Deploy source changes through the normal
+manifest upgrade path; no source edit is necessary to select the default.
+
 ## v0.13.0
 
 Rebuild affected apps, connector binaries and Airlock together for connector
