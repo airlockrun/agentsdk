@@ -1302,8 +1302,10 @@ type AgentInfo struct {
 	// Caller-owned reusable development session presence on authorized app lists.
 	// Includes unattached sessions; this hint grants no development authority.
 	HasDevelopmentSession bool `protobuf:"varint,28,opt,name=has_development_session,json=hasDevelopmentSession,proto3" json:"has_development_session,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Runtime-only display state, independent of lifecycle: empty, restoring or recovery_required.
+	ImageRecoveryState string `protobuf:"bytes,29,opt,name=image_recovery_state,json=imageRecoveryState,proto3" json:"image_recovery_state,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AgentInfo) Reset() {
@@ -1523,6 +1525,13 @@ func (x *AgentInfo) GetHasDevelopmentSession() bool {
 		return x.HasDevelopmentSession
 	}
 	return false
+}
+
+func (x *AgentInfo) GetImageRecoveryState() string {
+	if x != nil {
+		return x.ImageRecoveryState
+	}
+	return ""
 }
 
 // Declaration eligibility only; browser consent and ancestor restrictions apply.
@@ -8483,7 +8492,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x12structured_outputs\x18\r \x01(\bR\x11structuredOutputs\x12'\n" +
 	"\x0fpricing_quality\x18\x0e \x01(\tR\x0epricingQualityB\r\n" +
 	"\v_cost_inputB\x0e\n" +
-	"\f_cost_output\"\xa1\b\n" +
+	"\f_cost_output\"\xd3\b\n" +
 	"\tAgentInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x12\n" +
@@ -8519,7 +8528,8 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x11suggested_prompts\x18\x18 \x03(\v2\x1b.airlock.v1.SuggestedPromptR\x10suggestedPrompts\x12)\n" +
 	"\x10restart_required\x18\x1a \x01(\bR\x0frestartRequired\x12R\n" +
 	"\x14browser_capabilities\x18\x1b \x01(\v2\x1f.airlock.v1.BrowserCapabilitiesR\x13browserCapabilities\x126\n" +
-	"\x17has_development_session\x18\x1c \x01(\bR\x15hasDevelopmentSessionJ\x04\b\x16\x10\x17R\vbuiltin_key\"\xe1\x01\n" +
+	"\x17has_development_session\x18\x1c \x01(\bR\x15hasDevelopmentSession\x120\n" +
+	"\x14image_recovery_state\x18\x1d \x01(\tR\x12imageRecoveryStateJ\x04\b\x16\x10\x17R\vbuiltin_key\"\xe1\x01\n" +
 	"\x13BrowserCapabilities\x12\x1e\n" +
 	"\n" +
 	"microphone\x18\x01 \x01(\bR\n" +
