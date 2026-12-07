@@ -18,8 +18,9 @@ func TestActivationObservationDistinguishesProofFromBestEffort(t *testing.T) {
 	}{
 		{"verified success", func(*ActivationObservation) {}, true},
 		{"unqualified old uncertainty", func(o *ActivationObservation) { o.OldProcess = "unknown" }, false},
-		{"best-effort cannot waive old uncertainty", func(o *ActivationObservation) { o.OldProcess = "unknown"; o.BestEffortCleanup = true }, false},
-		{"best-effort cannot claim verified success", func(o *ActivationObservation) { o.BestEffortCleanup = true }, false},
+		{"qualified best-effort success retains uncertainty", func(o *ActivationObservation) { o.OldProcess = "unknown"; o.BestEffortCleanup = true }, true},
+		{"best-effort first install with no old process", func(o *ActivationObservation) { o.BestEffortCleanup = true }, true},
+		{"best-effort cannot accept running old process", func(o *ActivationObservation) { o.OldProcess = "running"; o.BestEffortCleanup = true }, false},
 		{"success cannot retain hold", func(o *ActivationObservation) { o.RecoveryRequired = true }, false},
 		{"success cannot invent ready digest", func(o *ActivationObservation) { o.LastReadyDigest = strings.Repeat("b", 64) }, false},
 		{"held failed cleanup", func(o *ActivationObservation) {

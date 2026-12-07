@@ -61,7 +61,7 @@ func ValidateActivationObservation(observation ActivationObservation, selected s
 		if observation.SettledAt.IsZero() || observation.SettledAt.Before(observation.StartedAt) || observation.RecoveryRequired != (observation.Phase != "succeeded") {
 			return errors.New("connector protocol: invalid settled activation hold")
 		}
-		if observation.Phase == "succeeded" && (observation.LastReadyDigest != selected || observation.OldProcess != "stopped" || observation.BestEffortCleanup || observation.CandidateProcess != "running" || observation.Error != "") {
+		if observation.Phase == "succeeded" && (observation.LastReadyDigest != selected || (observation.OldProcess != "stopped" && !(observation.BestEffortCleanup && observation.OldProcess == "unknown")) || observation.CandidateProcess != "running" || observation.Error != "") {
 			return errors.New("connector protocol: invalid successful activation evidence")
 		}
 	default:
