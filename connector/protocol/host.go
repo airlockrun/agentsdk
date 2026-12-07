@@ -17,8 +17,8 @@ import (
 )
 
 // HostProtocolVersion identifies host enrollment, synchronization and management
-// with exact-attempt cancellation over the authenticated host transport.
-const HostProtocolVersion = 2
+// with durable activation holds and exact-attempt receipts over the host transport.
+const HostProtocolVersion = 3
 
 // ChildProtocolVersion identifies connector-child initialization and readiness
 // over the framed stdin/stdout protocol.
@@ -58,6 +58,7 @@ type HostInfo struct {
 }
 
 type HostedConnectorStatus struct {
+	Activation     *ActivationObservation  `json:"activation,omitempty"`
 	InstallationID string                  `json:"installationId"`
 	Manifest       HostedConnectorManifest `json:"manifest"`
 	Readiness      Readiness               `json:"readiness"`
@@ -145,6 +146,7 @@ type ObservedConnectorArtifact struct {
 // HostConnectorInventoryMutationRequest is one durable, monotonic mutation for
 // a physical connector installation. A remove mutation is a tombstone.
 type HostConnectorInventoryMutationRequest struct {
+	Activation        *ActivationObservation     `json:"activation,omitempty"`
 	ManagementAttempt *ActiveAttempt             `json:"managementAttempt,omitempty"`
 	InstallationID    string                     `json:"installationId"`
 	Revision          uint64                     `json:"revision"`
@@ -195,6 +197,14 @@ func ValidateHostSyncRequest(request HostSyncRequest) error {
 		if !validReadiness(connector.Readiness) {
 			return fmt.Errorf("connector protocol: invalid hosted connector readiness %q", connector.Readiness)
 		}
+		if connector.Activation != nil {
+			if err := ValidateActivationObservation(*connector.Activation, connector.Manifest.ArtifactDigest); err != nil {
+				return err
+			}
+			if connector.Activation.RecoveryRequired && (connector.Readiness == ReadinessReady || len(connector.ActiveAttempts) != 0) {
+				return errors.New("connector protocol: held installation cannot report readiness or active work")
+			}
+		}
 		if len(connector.ActiveAttempts) > MaxActiveAttempts {
 			return fmt.Errorf("connector protocol: installation %q exceeds %d active attempts", connector.InstallationID, MaxActiveAttempts)
 		}
@@ -237,13 +247,21 @@ func ValidateHostConnectorInventoryMutationRequest(request HostConnectorInventor
 		if err := validateObservedConnectorArtifact("active", *request.Active); err != nil {
 			return err
 		}
+		if request.Activation != nil {
+			if err := ValidateActivationObservation(*request.Activation, request.Active.MeasuredDigest); err != nil {
+				return err
+			}
+			if request.Activation.Phase == "activating" {
+				return errors.New("connector protocol: inventory requires a settled activation observation")
+			}
+		}
 		if request.Rollback != nil {
 			if err := validateObservedConnectorArtifact("rollback", *request.Rollback); err != nil {
 				return err
 			}
 		}
 	case HostConnectorMutationRemove:
-		if request.DisplayName != "" || request.Active != nil || request.Rollback != nil {
+		if request.DisplayName != "" || request.Active != nil || request.Rollback != nil || request.Activation != nil {
 			return errors.New("connector protocol: inventory removal tombstone cannot carry artifact fields")
 		}
 	default:
@@ -443,13 +461,15 @@ type ShellOutput struct {
 }
 
 type ConnectorArtifactInput struct {
-	InstallationID string          `json:"installationId,omitempty"`
-	URL            string          `json:"url"`
-	Filename       string          `json:"filename"`
-	SHA256         string          `json:"sha256"`
-	SizeBytes      int64           `json:"sizeBytes"`
-	Settings       json.RawMessage `json:"settings,omitempty"`
-	StorageOrigins []string        `json:"storageOrigins,omitempty"`
+	Baseline         *InstalledConnectorBaseline `json:"baseline,omitempty"`
+	ExpectedManifest *Manifest                   `json:"expectedManifest,omitempty"`
+	InstallationID   string                      `json:"installationId,omitempty"`
+	URL              string                      `json:"url"`
+	Filename         string                      `json:"filename"`
+	SHA256           string                      `json:"sha256"`
+	SizeBytes        int64                       `json:"sizeBytes"`
+	Settings         json.RawMessage             `json:"settings,omitempty"`
+	StorageOrigins   []string                    `json:"storageOrigins,omitempty"`
 }
 
 // ChildEncoder writes concurrency-safe, length-prefixed child protocol frames.

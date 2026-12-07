@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,8 +23,14 @@ func cmdConnectorManagement(args []string) error {
 	operation := args[0]
 	values := map[string]string{}
 	wait, jsonOutput := true, invocationOutput != nil
+	adopt := false
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
+		case "--adopt":
+			if operation != "update" || adopt {
+				return errors.New("--adopt is a single explicit update-only selection")
+			}
+			adopt = true
 		case "--no-wait":
 			wait = false
 		case "--wait":
@@ -132,6 +139,20 @@ func cmdConnectorManagement(args []string) error {
 		if current.Connector == nil || current.Connector.Id != values["--connector"] || current.Connector.HostId != values["--host"] {
 			return errors.New("connector does not belong to the exact requested host")
 		}
+		eligibility := &airlockv1.ConnectorUpdateEligibilityResponse{}
+		query := url.Values{"agentId": {values["--agent"]}, "needSlug": {values["--need"]}}
+		if err := doProto(ctx, baseURL, http.MethodGet, "/api/v1/connectors/"+values["--connector"]+"/update-eligibility?"+query.Encode(), token, nil, eligibility); err != nil {
+			return err
+		}
+		if eligibility.Blocker != "" || !slices.Contains(eligibility.ArtifactFileIds, values["--artifact"]) {
+			return fmt.Errorf("selected artifact is not eligible for this installation: %s", eligibility.Blocker)
+		}
+		if eligibility.AdoptionRequired != adopt {
+			return errors.New("unverified publisher lineage requires explicit --adopt with the selected app/need; verified lineage uses ordinary update without --adopt")
+		}
+		if adopt {
+			fmt.Fprintln(os.Stderr, "Publisher lineage cannot be verified. Contract-compatible replacement does not guarantee settings/data compatibility. Failure leaves the connector held for repair; no automatic rollback. Unverified previous bytes remain local-only; remote rollback is unavailable.")
+		}
 	}
 	var request proto.Message
 	path := "/api/v1/hosts/" + values["--host"] + "/connectors"
@@ -139,7 +160,11 @@ func cmdConnectorManagement(args []string) error {
 		request = &airlockv1.RequestConnectorInstallRequest{RequestId: requestID, AgentId: values["--agent"], NeedSlug: values["--need"], ArtifactFileId: values["--artifact"], DisplayName: values["--name"], SettingsJson: settings, TimeoutSeconds: int32(timeout / time.Second)}
 	} else {
 		path = "/api/v1/connectors/" + values["--connector"] + "/update"
-		request = &airlockv1.RequestConnectorUpdateRequest{RequestId: requestID, ArtifactFileId: values["--artifact"], SettingsJson: settings, TimeoutSeconds: int32(timeout / time.Second)}
+		update := &airlockv1.RequestConnectorUpdateRequest{RequestId: requestID, ArtifactFileId: values["--artifact"], SettingsJson: settings, TimeoutSeconds: int32(timeout / time.Second), Adopt: adopt}
+		if adopt {
+			update.AgentId, update.NeedSlug = values["--agent"], values["--need"]
+		}
+		request = update
 	}
 	response := &airlockv1.GetHostManagementJobResponse{}
 	fmt.Fprintf(os.Stderr, "Remote admission request %s; preserve this ID and exact arguments after an uncertain response.\n", requestID)
