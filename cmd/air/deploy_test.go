@@ -3,7 +3,6 @@ package main
 import (
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
@@ -28,7 +27,7 @@ func TestCreateDraftAgentSlugIntent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				var request airlockv1.CreateAgentRequest
 				body, err := io.ReadAll(r.Body)
 				if err != nil {

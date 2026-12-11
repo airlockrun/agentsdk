@@ -221,6 +221,20 @@ func deployToTarget(f deployFlags) error {
 		if errors.As(err, &stale) {
 			return fmt.Errorf("source conflict for remote %s target %s: reconcile with this target and retest before deploying; --force only refreshes metadata, not source: %w", s.remoteName, f.target, err)
 		}
+		var sourceConflict *httpStatusError
+		if errors.As(err, &sourceConflict) && sourceConflict.Code == "source_base_conflict" && sourceConflict.SourceBaseConflict != nil {
+			if invocationOutput != nil {
+				raw, marshalErr := protoMarshal.Marshal(sourceConflict.SourceBaseConflict)
+				if marshalErr != nil {
+					return fmt.Errorf("encode rejected source identity: %w", marshalErr)
+				}
+				setResult(map[string]any{"sourceConflict": json.RawMessage(raw)}, "failed")
+				action := selectedAction(s, "pull", "Preserve source and reconcile the exact conflicting target; test and publish only in a separate later command", "--merge")
+				action.Kind = "reconcile"
+				invocationOutput.Guidance = []cliAction{action}
+			}
+			return fmt.Errorf("source incorporation was rejected; use pull --merge, resolve any conflicts and retest before a separate publication: %w", err)
+		}
 		return fmt.Errorf("source submission was not confirmed; inspect before resubmitting: %s: %w", shellCommand(selectedAction(s, "inspect", "")), err)
 	}
 	s.expectedRevision = ""

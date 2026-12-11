@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,13 +11,95 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/airlockrun/agentsdk"
+	"github.com/airlockrun/agentsdk/internal/launcher"
+
 	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
+	"github.com/airlockrun/agentsdk/sourcebundle"
 )
 
 type commandCall struct {
 	dir  string
 	name string
 	args []string
+}
+
+func TestLauncherInfoLocalExactProtocol(t *testing.T) {
+	var calls []commandCall
+	stubLauncher(t, &calls)
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if err := os.WriteFile("go.mod", []byte("not a module"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdout
+	os.Stdout = writer
+	err = run([]string{launcher.Command})
+	os.Stdout = previous
+	writer.Close()
+	out, readErr := io.ReadAll(reader)
+	reader.Close()
+	if err != nil || readErr != nil {
+		t.Fatal(err, readErr)
+	}
+	want := "{\"protocol\":\"airlock-launcher.v1\",\"version\":\"v" + agentsdk.Version + "\",\"recoveryProtocol\":\"airlock-source-recovery.v1\"}\n"
+	if string(out) != want {
+		t.Fatalf("probe output %q", out)
+	}
+	for _, args := range [][]string{{launcher.Command, "deploy"}, {launcher.Command, "--json"}} {
+		if err := run(args); err == nil {
+			t.Fatal("probe accepted ordinary args")
+		}
+	}
+	if len(calls) != 0 {
+		t.Fatal("probe delegated", calls)
+	}
+}
+
+func TestBootstrapLauncherRefusalBeforeEffects(t *testing.T) {
+	for _, minimum := range []string{"v0.16.0", "", "bad"} {
+		t.Run(minimum, func(t *testing.T) {
+			var calls []commandCall
+			stubLauncher(t, &calls)
+			loadInfo = func(context.Context, string) (*airlockv1.GetAgentSDKInfoResponse, error) {
+				return &airlockv1.GetAgentSDKInfoResponse{Version: "0.15.0", MinimumLauncherVersion: &minimum}, nil
+			}
+			root := filepath.Join(t.TempDir(), "new")
+			if err := prepareTool(root, "https://example.com"); err == nil {
+				t.Fatal("bootstrap admitted incompatible minimum")
+			}
+			if len(calls) != 0 {
+				t.Fatal("bootstrap ran go get")
+			}
+			if _, err := os.Stat(root); !os.IsNotExist(err) {
+				t.Fatalf("bootstrap mutated destination: %v", err)
+			}
+		})
+	}
+}
+
+func TestBootstrapToolSelectionUsesSourceWriterLock(t *testing.T) {
+	dir := t.TempDir()
+	writer, err := sourcebundle.OpenSourceSync(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	var calls []commandCall
+	stubLauncher(t, &calls)
+	if err := prepareTool(dir, "https://airlock.example.com"); err == nil || !strings.Contains(err.Error(), "owns this directory") {
+		t.Fatalf("bootstrap bypassed source writer: %v", err)
+	}
+	if len(calls) != 0 {
+		t.Fatal("bootstrap executed go get while another writer held the lock", calls)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); !os.IsNotExist(err) {
+		t.Fatal("bootstrap changed module before acquiring lock", err)
+	}
 }
 
 func TestInitBootstrapsSelectedTool(t *testing.T) {
@@ -82,6 +165,47 @@ func TestDelegateUsesRepositoryTool(t *testing.T) {
 	want := []commandCall{{dir: dir, name: "go", args: []string{"tool", "air", "build"}}}
 	if !reflect.DeepEqual(calls, want) {
 		t.Fatalf("calls = %#v, want %#v", calls, want)
+	}
+}
+
+func TestDelegateStopsAtRecoveryAndRepositoryBoundary(t *testing.T) {
+	for _, state := range []string{"pending", "missing", "malformed"} {
+		t.Run(state, func(t *testing.T) {
+			parent := t.TempDir()
+			if err := os.WriteFile(filepath.Join(parent, "go.mod"), []byte("module enclosing\n\ntool github.com/airlockrun/agentsdk/cmd/air\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			root := filepath.Join(parent, "workspace")
+			if err := os.MkdirAll(filepath.Join(root, ".airlock/local/source-sync"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if state == "pending" {
+				if err := os.WriteFile(filepath.Join(root, ".airlock/local/source-sync/journal.json"), []byte(`{"broken":"receipt"}`), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if state == "malformed" {
+				if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("invalid module {"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			t.Chdir(root)
+			var calls []commandCall
+			stubLauncher(t, &calls)
+			err := run([]string{"status"})
+			want := "go.mod"
+			if state == "pending" {
+				want = "recover"
+			}
+			if err == nil || !strings.Contains(err.Error(), want) || len(calls) != 0 {
+				t.Fatalf("boundary %s: %v calls=%v", state, err, calls)
+			}
+			if state == "pending" {
+				if err := run([]string{"recover"}); err == nil || len(calls) != 0 {
+					t.Fatal("invalid journal dispatched executable", err)
+				}
+			}
+		})
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,7 +23,7 @@ const testAccessToken = "e30.eyJleHAiOjQxMDI0NDQ4MDAsImNsaWVudF9raW5kIjoiY2xpIn0
 func TestCmdLoginValidAccessToken(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var beginCalls, meCalls int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/me":
 			meCalls++
@@ -81,7 +80,7 @@ func TestCmdLoginValidAccessToken(t *testing.T) {
 func TestCmdLoginRefreshesBeforeValidation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var paths []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
 		switch r.URL.Path {
 		case "/auth/refresh":
@@ -137,7 +136,7 @@ func TestCmdLoginRejectedAuthStartsDeviceLogin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			var beginCalls int
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case tt.rejectedPath:
 					writeTestJSONStatus(w, tt.status, `{"error":"rejected","detail":"`+tt.detail+`"}`)
@@ -203,7 +202,7 @@ func TestCmdLoginFailureDoesNotBeginDeviceLogin(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			var beginCalls int
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case tt.failurePath:
 					writeTestJSONStatus(w, tt.status, tt.body)
@@ -244,7 +243,7 @@ func TestCmdLoginFailureDoesNotBeginDeviceLogin(t *testing.T) {
 func TestCmdLoginReauthenticateBypassesValidationAndPreservesSession(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var beginCalls int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/device/begin":
 			beginCalls++
@@ -302,7 +301,7 @@ func TestCmdLoginFlagConflicts(t *testing.T) {
 func TestCmdLoginCheckPollsBeforeSessionValidation(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var pollCalls int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/device/poll":
 			pollCalls++
@@ -411,7 +410,7 @@ func TestDeviceLoginApprovalDoesNotOverwriteNewerPendingFlow(t *testing.T) {
 func TestCmdLogoutRevokesAndClearsSession(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	var sawLogout bool
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/auth/logout" {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
@@ -444,7 +443,7 @@ func TestCmdLogoutUsesLatestRotatedCredential(t *testing.T) {
 	releaseRefresh := make(chan struct{})
 	logoutToken := make(chan string, 1)
 	fresh := testJWT(time.Now().Add(10 * time.Minute))
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/refresh":
 			close(refreshStarted)
@@ -488,7 +487,7 @@ func TestCmdLogoutUsesLatestRotatedCredential(t *testing.T) {
 
 func TestCmdLogoutClearsLocalLoginWhenServerRevokeFails(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeTestJSONStatus(w, http.StatusServiceUnavailable, `{"error":"unavailable"}`)
 	}))
 	defer srv.Close()
@@ -510,7 +509,7 @@ func TestCmdLogoutClearsLocalLoginWhenServerRevokeFails(t *testing.T) {
 
 func TestAccessTokenClearsExpiredLogin(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/auth/refresh" {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
@@ -525,7 +524,7 @@ func TestAccessTokenClearsExpiredLogin(t *testing.T) {
 	if err == nil {
 		t.Fatal("accessTokenForURL returned nil error")
 	}
-	if want := "login expired for " + normalizeBaseURL(srv.URL) + "; run go tool air login " + normalizeBaseURL(srv.URL); err.Error() != want {
+	if want := "login expired for " + normalizeBaseURL(srv.URL) + "; run airlock login " + normalizeBaseURL(srv.URL); err.Error() != want {
 		t.Fatalf("error = %q, want %q", err.Error(), want)
 	}
 	creds, err := loadCredentials()
@@ -565,7 +564,7 @@ func TestAccessTokenRefreshIsSerializedAcrossProcesses(t *testing.T) {
 	if fresh, reason := locallyFreshAccessToken(refreshed, time.Now()); !fresh {
 		t.Fatalf("test JWT is not fresh: %s", reason)
 	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/auth/refresh" {
 			http.NotFound(w, r)
 			return
@@ -684,7 +683,7 @@ func TestRefreshErrorCredentialRetention(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				writeTestJSONStatus(w, http.StatusUnauthorized, `{"error":"refresh rejected","detail":"`+code+`"}`)
 			}))
 			defer srv.Close()
@@ -719,7 +718,7 @@ func TestMalformedAccessTokensAreRefreshed(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			var calls int
 			fresh := testJWT(time.Now().Add(10 * time.Minute))
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				writeTestJSON(w, fmt.Sprintf(`{"accessToken":%q,"refreshToken":"rotated"}`, fresh))
 			}))
@@ -740,7 +739,7 @@ func TestAuthenticatedRequestRetriesOneUnauthorized(t *testing.T) {
 	initial := testJWT(time.Now().Add(10 * time.Minute))
 	refreshed := testJWT(time.Now().Add(20 * time.Minute))
 	var resourceCalls, refreshCalls int
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/auth/refresh":
 			refreshCalls++
@@ -815,16 +814,9 @@ func TestCredentialAliasMigrationAndModes(t *testing.T) {
 		t.Fatalf("sessions = %#v", creds.Sessions)
 	}
 	for name, target := range map[string]string{"directory": filepath.Dir(path), "file": path} {
-		info, err := os.Stat(target)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := os.FileMode(0o700)
-		if name == "file" {
-			want = 0o600
-		}
-		if got := info.Mode().Perm(); got != want {
-			t.Fatalf("%s mode = %o, want %o", name, got, want)
+		secure, err := credentialPathPrivate(target, name == "directory")
+		if err != nil || !secure {
+			t.Fatalf("%s credential permissions are not private: %v", name, err)
 		}
 	}
 }
@@ -849,12 +841,12 @@ func TestCredentialAliasConflictIsExplicit(t *testing.T) {
 
 func TestAuthenticatedRedirectDoesNotLeakToken(t *testing.T) {
 	var targetAuthorization string
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	target := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		targetAuthorization = r.Header.Get("Authorization")
 		writeTestJSON(w, `{}`)
 	}))
 	defer target.Close()
-	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	source := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, target.URL+"/api/v1/me", http.StatusTemporaryRedirect)
 	}))
 	defer source.Close()

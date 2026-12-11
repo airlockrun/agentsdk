@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -33,7 +33,18 @@ func TestOperationNotApprovedRequiresStructuredCode(t *testing.T) {
 
 func TestOperationChallengeUsesMachineChannel(t *testing.T) {
 	id := "11111111-1111-4111-8111-111111111111"
-	socket := filepath.Join(t.TempDir(), "control.sock")
+	// AF_UNIX pathname limits apply on Windows and Unix; test names must not
+	// consume the socket address budget.
+	dir, err := os.MkdirTemp("", "oc-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
+	socket := filepath.Join(dir, "control.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -57,7 +68,7 @@ func TestOperationChallengeUsesMachineChannel(t *testing.T) {
 		reported <- signal.ID
 		_ = json.NewEncoder(conn).Encode(map[string]bool{"accepted": true})
 	}()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Airlock-Operation-Challenge", id)
 		w.WriteHeader(428)
 	}))
@@ -80,7 +91,7 @@ func TestOperationChallengeUsesMachineChannel(t *testing.T) {
 
 func TestStandaloneOperationChallengeDoesNotWaitForHuman(t *testing.T) {
 	t.Setenv("SOL_COMMAND_CONTROL_SOCKET", "")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Airlock-Operation-Challenge", "11111111-1111-4111-8111-111111111111")
 		w.WriteHeader(428)
 	}))

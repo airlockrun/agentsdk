@@ -1,8 +1,8 @@
 # Remote app development
 
 The employee workflow needs Go and the pinned generation tools, not Docker.
-`go tool air build` generates SQLC/templ/Tailwind output, runs deterministic local
-tests and compiles the app/connectors. `go tool air test` runs local unit tests.
+`airlock build` generates SQLC/templ/Tailwind output, runs deterministic local
+tests and compiles the app/connectors. `airlock test` runs local unit tests.
 Neither command provisions a database or host. Default app source/test imports
 of `localruntime`, `agenttest` or testcontainers fail explicitly. Direct domain
 tests use typed fixtures, `goai/testutil` model mocks and `agentsdk/testutil`
@@ -33,13 +33,13 @@ checks decide whether selection is allowed; selecting never transfers ownership.
 Normal preview creation/resume needs no manually chosen target name.
 
 ```sh
-go tool air login https://airlock.example
-go tool air init my-app --url https://airlock.example
-go tool air preview my-app --create --name my-app -m "Initial app" --wait
-go tool air preview my-app -m "Try new report" --wait
-go tool air status my-app --target preview --json
-go tool air deploy list my-app --target preview
-go tool air deploy status my-app --target preview --wait --timeout 10m --logs
+airlock init my-app --url https://airlock.example
+airlock -C my-app login https://airlock.example
+airlock -C my-app preview --create --name my-app -m "Initial app" --wait
+airlock -C my-app preview -m "Try new report" --wait
+airlock -C my-app status --target preview --json
+airlock -C my-app deploy list --target preview
+airlock -C my-app deploy status --target preview --wait --timeout 10m --logs
 ```
 
 `air preview` creates or updates the saved preview. `air deploy --target preview`
@@ -131,19 +131,19 @@ active running image, and configuration readiness are distinct observations.
 ## Operate the real app
 
 ```sh
-go tool air request GET / --target preview
-go tool air tools list --target preview
-go tool air tools invoke report --input '{"period":"week"}' --target preview
-go tool air agent start summarize --input '{"path":"/input.csv"}' --target preview
-go tool air agent get summarize <run-id> --target preview
-go tool air agent list summarize --target preview
-go tool air agent wait summarize <run-id> --target preview --timeout 120s
-go tool air agent cancel summarize <run-id> --target preview
-go tool air agent continue summarize <session-id> --prompt 'Summarize the next input' --target preview
-go tool air logs <run-id> --target preview
-go tool air stop --target preview
-go tool air start --target preview --wait
-go tool air restart --target preview --wait
+airlock request GET / --target preview
+airlock tools list --target preview
+airlock tools invoke report --input '{"period":"week"}' --target preview
+airlock agent start summarize --input '{"path":"/input.csv"}' --target preview
+airlock agent get summarize <run-id> --target preview
+airlock agent list summarize --target preview
+airlock agent wait summarize <run-id> --target preview --timeout 120s
+airlock agent cancel summarize <run-id> --target preview
+airlock agent continue summarize <session-id> --prompt 'Summarize the next input' --target preview
+airlock logs <run-id> --target preview
+airlock stop --target preview
+airlock start --target preview --wait
+airlock restart --target preview --wait
 ```
 
 Stop retains target DB/files/bindings; it is not deletion. Deleting a laptop checkout
@@ -189,7 +189,7 @@ workspace, commands default to the injected preview. Host injection includes
 host authorization; conflicting app/remote/origin coordinates are rejected.
 The client receives user credentials, never native app tokens or caller assertions.
 
-`go tool air preview -m "Describe changes" --launch --wait --json` also starts an existing
+`airlock preview -m "Describe changes" --launch --wait --json` also starts an existing
 stopped/suspended image. An unchanged-source response completes without a new
 build task. Hosted UI launch queues `go tool air preview -m "Preview workspace"
 --launch` after the active turn's final checkpoint, using a durable workspace
@@ -214,15 +214,15 @@ browser automation is not a hosted developer capability.
 ## Resources: direct user use and target binding
 
 ```sh
-go tool air resources list --remote corp
-go tool air resources inspect /personal_api --remote corp
-go tool air resources request /personal_api --path /v1/items --remote corp
-go tool air resources mcp-tools /personal_mcp --remote corp
-go tool air resources mcp-call /personal_mcp --tool list --data '{}' --remote corp
-go tool air resources bindings --target preview
-go tool air resources bind preview/crm --resource /personal_api
-go tool air resources fixture preview/crm --fixture canned-crm --revision <candidate-revision>
-go tool air resources unbind preview/crm
+airlock resources list --remote corp
+airlock resources inspect /personal_api --remote corp
+airlock resources request /personal_api --path /v1/items --remote corp
+airlock resources mcp-tools /personal_mcp --remote corp
+airlock resources mcp-call /personal_mcp --tool list --data '{}' --remote corp
+airlock resources bindings --target preview
+airlock resources bind preview/crm --resource /personal_api
+airlock resources fixture preview/crm --fixture canned-crm --revision <candidate-revision>
+airlock resources unbind preview/crm
 ```
 
 Direct-resource commands select only user+remote; an app/target is neither needed

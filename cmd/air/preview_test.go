@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -52,7 +51,7 @@ func TestPreviewUploadsCompleteCandidateAndScopesSource(t *testing.T) {
 	appURL := "https://exact-preview.server-selected.example.test"
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/preview"
 	concretePrefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.Method+" "+r.URL.Path)
 		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Errorf("wrong credential")
@@ -166,7 +165,7 @@ func TestHostedPreviewUsesAdmittedContextWithoutRemoteOrLogin(t *testing.T) {
 	mustWrite(t, filepath.Join(dir, "go.mod"), "module candidate\n")
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
 	var paths []string
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.Method+" "+r.URL.Path)
 		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Error("request did not use the admitted token")
@@ -226,7 +225,7 @@ func TestDeployForcePreservesActualWorkspaceBase(t *testing.T) {
 	base := workspaceSourceBase{RuntimeID: previewRuntimeID, RevisionID: previewWorkspaceID}
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
 	uploads := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/agents/" + testBuildAgentID:
 			fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"provenance"}}`, testBuildAgentID)
@@ -310,7 +309,7 @@ func TestHostedPreviewLaunchSourceAdmissionBeforeStart(t *testing.T) {
 			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
 			starts, uploads, observations := 0, 0, 0
 			built := false
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 					t.Error("missing admitted credential")
 				}
@@ -441,7 +440,7 @@ func TestDirectResourcesDoNotRequireAnApp(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/resources" || r.Method != "GET" {
 			t.Errorf("unexpected path %s", r.URL)
 			http.NotFound(w, r)
@@ -490,7 +489,7 @@ func TestFixtureBindingIsRevisionScopedAndServerStored(t *testing.T) {
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 	concretePrefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
 	var puts int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/agents/" + testBuildAgentID:
 			fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"app"}}`, testBuildAgentID)
@@ -545,7 +544,7 @@ func TestPreviewCandidateConfigurationUsesPendingRevision(t *testing.T) {
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 	var methods []string
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Error("unexpected credentials")
 		}

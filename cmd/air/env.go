@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"google.golang.org/protobuf/encoding/protojson"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 
 	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
@@ -16,7 +19,7 @@ import (
 
 func cmdEnv(args []string) error {
 	if len(args) == 0 {
-		return errors.New("env requires: list, get <slug>, set <slug> <value>, or clear <slug>")
+		return errors.New("env requires list, get, set, configure or clear; use configure for secret entry in the UI")
 	}
 	command := args[0]
 	flags, positional, err := parseEnvArgs(args[1:])
@@ -28,7 +31,7 @@ func cmdEnv(args []string) error {
 		if len(positional) != 0 {
 			return errors.New("env list takes no arguments")
 		}
-	case "get", "clear":
+	case "get", "clear", "configure":
 		if len(positional) != 1 {
 			return fmt.Errorf("env %s requires exactly one argument: <slug>", command)
 		}
@@ -37,7 +40,7 @@ func cmdEnv(args []string) error {
 			return errors.New("env set requires exactly two arguments: <slug> <value>")
 		}
 	default:
-		return fmt.Errorf("unknown env subcommand %q", command)
+		return errors.New("unknown env subcommand")
 	}
 	if os.Getenv("AIRLOCK_INTEGRATION_TOKEN") != "" {
 		return errors.New("env is unavailable with a codegen integration token; operator authentication is required")
@@ -79,6 +82,16 @@ func cmdEnv(args []string) error {
 	if err != nil {
 		return err
 	}
+	if command == "configure" {
+		selector := target.info.Id
+		if target.info.Kind == "production" {
+			selector = "production"
+		}
+		return emitActionLink(ctx, target.baseURL, target.token, &airlockv1.UIActionLinkRequest{Action: airlockv1.UIAction_UI_ACTION_APPS_SETTINGS_OPEN, Parameters: &airlockv1.UIActionLinkRequest_AppSettings{AppSettings: &airlockv1.AppSettingsActionParameters{App: target.info.AppId, Target: selector, Section: "environment", Slug: slug}}})
+	}
+	if envVar.IsSecret && command == "set" {
+		return errors.New("secret environment values are not accepted by the CLI; use go tool air env configure SLUG")
+	}
 	if envVar.IsSecret && command == "get" {
 		return fmt.Errorf("env var %q is secret; env %s only supports non-secret vars", slug, command)
 	}
@@ -110,9 +123,6 @@ func cmdEnv(args []string) error {
 		}
 		if err := doProto(ctx, target.baseURL, http.MethodPost, path, target.token, &airlockv1.SetEnvVarValueRequest{Value: value}, nil); err != nil {
 			err = admissionFailure(err)
-			if envVar.IsSecret {
-				err = &redactedCLIError{cause: err, secret: value}
-			}
 			return fmt.Errorf("environment change for %q was not confirmed; inspect without replaying it: %s: %w", slug, shellCommand(selectedAction(target, "inspect", "")), err)
 		}
 		if invocationOutput != nil {
@@ -140,25 +150,28 @@ func cmdEnv(args []string) error {
 }
 
 func envSettingsURL(target selectedDeployment) string {
-	return workspaceSettingsURL(target, "environment")
+	return validatedSettingsURL(target.info.EnvironmentSettingsUrl)
+}
+
+func validatedSettingsURL(value string) string {
+	link, err := url.Parse(value)
+	if err != nil || link.Host == "" || link.User != nil || (link.Scheme != "https" && link.Scheme != "http") || !strings.HasSuffix(link.Path, "/actions/v1/apps.settings.open") {
+		return ""
+	}
+	return safeTableCell(value)
 }
 
 func workspaceSettingsURL(target selectedDeployment, section string) string {
-	if target.info.WorkspaceUrl != "" {
-		link, err := url.Parse(target.info.WorkspaceUrl)
-		if err == nil && link.Host != "" && (link.Scheme == "https" || link.Scheme == "http") && link.User == nil {
-			query := link.Query()
-			query.Set("settings", section)
-			selector := target.info.Id
-			if target.info.Kind == "production" {
-				selector = "production"
-			}
-			query.Set("target", selector)
-			link.RawQuery = query.Encode()
-			return safeTableCell(link.String())
-		}
+	switch section {
+	case "main":
+		return validatedSettingsURL(target.info.SettingsUrl)
+	case "environment":
+		return validatedSettingsURL(target.info.EnvironmentSettingsUrl)
+	case "resources":
+		return validatedSettingsURL(target.info.ResourceSettingsUrl)
+	default:
+		panic("unknown workspace settings section")
 	}
-	return ""
 }
 
 func parseEnvArgs(args []string) (integrationTargetFlags, []string, error) {
@@ -171,16 +184,17 @@ func parseEnvArgs(args []string) (integrationTargetFlags, []string, error) {
 			continue
 		}
 		if options {
+			option := args[i]
 			handled, err := consumeIntegrationTargetFlag(args, &i, &flags)
 			if err != nil {
-				return integrationTargetFlags{}, nil, err
+				return integrationTargetFlags{}, nil, fmt.Errorf("invalid value for environment selection option %s", option)
 			}
 			if handled {
 				continue
 			}
 		}
 		if options && len(args[i]) >= 2 && args[i][:2] == "--" {
-			return integrationTargetFlags{}, nil, fmt.Errorf("unknown env flag %q", args[i])
+			return integrationTargetFlags{}, nil, errors.New("unsupported environment option; run 'air help env'")
 		}
 		positional = append(positional, args[i])
 	}
@@ -188,9 +202,29 @@ func parseEnvArgs(args []string) (integrationTargetFlags, []string, error) {
 }
 
 func listEnvVars(ctx context.Context, target selectedDeployment) ([]*airlockv1.EnvVarInfo, error) {
-	var resp airlockv1.ListEnvVarsResponse
-	if err := doProto(ctx, target.baseURL, http.MethodGet, envVarsPath(target), target.token, nil, &resp); err != nil {
+	var raw json.RawMessage
+	if err := doJSON(ctx, target.baseURL, http.MethodGet, envVarsPath(target), target.token, nil, &raw); err != nil {
 		return nil, err
+	}
+	var metadata struct {
+		EnvVars []struct {
+			IsSecret *bool `json:"isSecret"`
+		} `json:"envVars"`
+	}
+	if err := json.Unmarshal(raw, &metadata); err != nil {
+		return nil, errors.New("invalid environment declaration metadata")
+	}
+	for _, row := range metadata.EnvVars {
+		if row.IsSecret == nil {
+			return nil, errors.New("environment declaration omits secret classification; refusing configuration")
+		}
+	}
+	var resp airlockv1.ListEnvVarsResponse
+	if err := protojson.Unmarshal(raw, &resp); err != nil {
+		return nil, err
+	}
+	if len(resp.EnvVars) != len(metadata.EnvVars) {
+		return nil, errors.New("environment declaration lacks canonical secret classification; refusing configuration")
 	}
 	return resp.EnvVars, nil
 }
@@ -205,7 +239,7 @@ func declaredEnvVar(envVars []*airlockv1.EnvVarInfo, slug string) (*airlockv1.En
 			return envVar, nil
 		}
 	}
-	return nil, fmt.Errorf("env var %q is not declared by the agent", slug)
+	return nil, errors.New("requested environment variable is not declared by the agent")
 }
 
 func printEnvVars(envVars []*airlockv1.EnvVarInfo) error {

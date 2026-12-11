@@ -21,10 +21,10 @@ func cmdConnectors(args []string) error {
 		return cmdConnectorManagement(args)
 	}
 	if len(args) > 0 && args[0] == "list" {
-		return errors.New("unknown connectors command \"list\"; use 'go tool air resources list' for global discovery or 'go tool air resources list preview' for app slots; connectors manages installations")
+		return errors.New("unknown connectors command \"list\"; use 'airlock resources list' for global discovery or 'airlock resources list preview' for app slots; connectors manages installations")
 	}
 	if len(args) == 0 || args[0] != "inspect" {
-		return errors.New("connectors requires install, update or inspect; discover resources with 'go tool air resources list'")
+		return errors.New("connectors requires install, update or inspect; discover resources with 'airlock resources list'")
 	}
 	command := args[0]
 	identifier, baseURL, jsonOutput := "", "", invocationOutput != nil
@@ -138,7 +138,7 @@ func connectorOperatorURL(explicit string) (string, error) {
 			return normalizeBaseURL(remote.AirlockURL), nil
 		}
 	}
-	credentials, err := loadCredentials()
+	credentials, err := readCredentialsForSelection()
 	if err != nil {
 		return "", err
 	}

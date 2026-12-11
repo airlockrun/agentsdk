@@ -1,6 +1,6 @@
 # App development rules
 
-> **Managed by the scaffold — do not edit.** Airlock builds and `go tool air
+> **Managed by the scaffold — do not edit.** Airlock builds and `airlock
 > update` regenerate this file. Put app-specific decisions in `NOTES.md`; tooling
 > never overwrites it. Keep that log short and current.
 
@@ -16,7 +16,7 @@
   imports the other. Apply the same caller authorization and data scoping in
   the service, not only in the UI.
 - Before declaring completion, check the canonical manifest for the intended
-  tools and schemas. `go tool air build` warns when no tools are registered;
+  tools and schemas. `airlock build` warns when no tools are registered;
   zero tools is acceptable only when the requested app is intentionally UI-only
   or otherwise has no chat operations. Never add a dummy tool to silence it.
 - Register 1–3 useful app-specific suggested prompts for supported workflows.
@@ -32,8 +32,8 @@ Use the SDK version installed for this app, not guessed APIs or online examples.
 Manifests, sync and invocation require `airlock.app-runtime.v4`; rebuild with a
 compatible SDK rather than bypassing protocol checks or fabricating declarations.
 In a checkout, start at `.airlock/toolchain/skills/agentsdk/SKILL.md`; its
-`reference/` companions contain the guides below. `go tool air update` refreshes
-the entry points; `go tool air toolchain install` installs the toolchain directly.
+`reference/` companions contain the guides below. `airlock update` refreshes
+the entry points; `airlock toolchain install` installs the toolchain directly.
 In the Airlock toolserver, read `/libs/agentsdk/REFERENCE.md` and its sibling
 `reference/` guides; load UI skills through the `skill` tool.
 
@@ -41,7 +41,7 @@ In the Airlock toolserver, read `/libs/agentsdk/REFERENCE.md` and its sibling
 | --- | --- |
 | SDK declarations, typed tools, dependency wiring, system setup | SDK reference |
 | Local build, generated files, importing a non-Go app | `reference/local-development.md` |
-| Preview selection, CLI operations, build logs, resource bindings | `reference/remote-development.md` and `go tool air help` |
+| Preview selection, CLI operations, build logs, resource bindings | `reference/remote-development.md` and `airlock help` |
 | Deterministic tests and real-host integration | `reference/testing.md` |
 | Caller identity, access, origin, caller test fixtures | `reference/caller.md` |
 | Pages, MVC, assets, themes, embedded UI, live updates | `reference/html-ui.md` |
@@ -94,9 +94,9 @@ attribute and event APIs. Procedural examples belong in those references, not he
 - Use the app's pinned tools: `go tool templ generate`,
   `.airlock/toolchain/bin/sqlc generate`, and `.airlock/toolchain/bin/tailwindcss`.
   A missing bare command on `PATH` does not establish that the tool is absent.
-- Repair a missing local toolchain with `go tool air toolchain install`; do not
+- Repair a missing local toolchain with `airlock toolchain install`; do not
   install arbitrary global tool versions.
-- Run `go tool air build` after changes to Go, queries, `.templ` or CSS, and
+- Run `airlock build` after changes to Go, queries, `.templ` or CSS, and
   before declaring completion. It generates code/assets, runs deterministic
   tests, compiles app/connectors and inspects the offline app manifest.
 - No database or host runtime is provisioned locally. Do not import SDK

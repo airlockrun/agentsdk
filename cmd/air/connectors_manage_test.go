@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -28,7 +27,7 @@ func TestConnectorManagementSeparationJourneys(t *testing.T) {
 					posts := 0
 					digest := strings.Repeat("a", 64)
 					revision := int64(8)
-					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 						if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 							t.Error("lost developer credential")
 						}
@@ -148,7 +147,7 @@ func TestConnectorManagementWaitsForVerifiedInventory(t *testing.T) {
 			digest := strings.Repeat("a", 64)
 			revision := int64(8)
 			posts, reads, polls := 0, 0, 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 					t.Error("missing normal login")
 				}
@@ -222,7 +221,7 @@ func TestConnectorManagementRejectsForeignJob(t *testing.T) {
 func TestConnectorUpdateCrossHostPreflightDeniesBeforeEffects(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	posts := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPost {
 			posts++
 			t.Error("cross-host update submitted")

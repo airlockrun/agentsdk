@@ -4,15 +4,15 @@ Employees author app source using their preferred laptop editor/Codex/Claude or
 the Airlock web developer. The laptop needs Go and pinned generation tools,
 not Docker, PostgreSQL or a local host runtime.
 
-* `go tool air toolchain install` installs the pinned build tools and references.
-* `go tool air build` generates assets/schema code, runs deterministic unit tests
+* `airlock toolchain install` installs the pinned build tools and references.
+* `airlock build` generates assets/schema code, runs deterministic unit tests
   and compiles. It inspects the compiled app's canonical manifest offline, warning
   on stderr if no tools are registered. That warning does not fail intentional
   UI-only apps; manifest inspection errors do fail the build. It does not start
   test infrastructure or the app runtime.
-* `go tool air test` runs deterministic tests. Runtime simulator/testcontainers
+* `airlock test` runs deterministic tests. Runtime simulator/testcontainers
   imports in the default app source/test selection are rejected explicitly.
-* `go tool air preview -m "Describe the candidate" --wait` uploads all candidate
+* `airlock preview -m "Describe the candidate" --wait` uploads all candidate
   source/tests/fixtures to the selected real Airlock and starts your personal app.
 * App HTTP, registered tool/agent execution, DB, files, migrations, sync, OnStart,
   job scheduling and Deno integration execute through real Airlock services.
@@ -35,7 +35,7 @@ the platform's compose/host tools. This is separate from SDK employee defaults.
 
 ## Build inputs and generated files
 
-Run `go tool air build` after changing Go source, queries, `.templ` or
+Run `airlock build` after changing Go source, queries, `.templ` or
 `styles/app.css`. The chain removes generated sqlc files, runs `go mod tidy`,
 generates sqlc when `db/queries/*.sql` exists, runs templ and Tailwind, runs
 `go test -p=1 -count=1 ./...`, then compiles and inspects the app manifest.

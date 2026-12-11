@@ -3,6 +3,7 @@ package buildconfig
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -30,11 +31,61 @@ func TestLoadAndStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o755 {
-		t.Fatalf("main.py mode = %o, want 755", info.Mode().Perm())
+	sourceInfo, err := os.Stat(filepath.Join(root, "python-app", "main.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && sourceInfo.Mode().Perm() != 0o755 {
+		t.Fatalf("source main.py mode = %o, want 755", sourceInfo.Mode().Perm())
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm() != sourceInfo.Mode().Perm() {
+		t.Fatalf("staged main.py mode = %v, want regular file with source permissions %o", info.Mode(), sourceInfo.Mode().Perm())
 	}
 	if _, err := os.Stat(filepath.Join(dst, "python-app", "secret.env")); !os.IsNotExist(err) {
 		t.Fatalf("ignored secret was staged: %v", err)
+	}
+}
+
+func TestStageFilePermissions(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		mode os.FileMode
+	}{
+		{name: "executable", mode: 0o755},
+		{name: "writable", mode: 0o644},
+		{name: "read-only", mode: 0o444},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, root, "airlock.toml", "[build]\nruntime_files = [\"payload\"]\n", 0o644)
+			writeFile(t, root, "payload", "runtime payload\n", tt.mode)
+			source, err := os.Stat(filepath.Join(root, "payload"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Windows exposes read-only/writable state, not POSIX execute bits.
+			if runtime.GOOS != "windows" && source.Mode().Perm() != tt.mode {
+				t.Fatalf("source permissions = %o, want %o", source.Mode().Perm(), tt.mode)
+			}
+			if got, want := source.Mode().Perm()&0o200 != 0, tt.mode&0o200 != 0; got != want {
+				t.Fatalf("source writable = %v, want %v", got, want)
+			}
+			dst := filepath.Join(t.TempDir(), "runtime")
+			if err := Stage(root, dst); err != nil {
+				t.Fatal(err)
+			}
+			staged, err := os.Stat(filepath.Join(dst, "payload"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !staged.Mode().IsRegular() || staged.Mode().Perm() != source.Mode().Perm() {
+				t.Fatalf("staged mode = %v, want regular file with source permissions %o", staged.Mode(), source.Mode().Perm())
+			}
+			body, err := os.ReadFile(filepath.Join(dst, "payload"))
+			if err != nil || string(body) != "runtime payload\n" {
+				t.Fatalf("staged content = %q, %v", body, err)
+			}
+		})
 	}
 }
 

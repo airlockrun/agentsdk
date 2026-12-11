@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -38,7 +37,7 @@ func captureStatusGuidanceJourneys(t *testing.T) []reviewReceipt {
 				stateScenario := strings.TrimPrefix(scenario, "hosted ")
 				reads, mutations := 0, 0
 				prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/"
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method != http.MethodGet && r.Method != http.MethodHead {
 						mutations++
 						t.Errorf("observation mutated: %s %s", r.Method, r.URL)
@@ -252,7 +251,7 @@ func TestStatusGuidanceProgressAndTerminalStates(t *testing.T) {
 		if wantWait && (!strings.Contains(receipt.Stdout, "--remote corp --target preview --wait") || strings.Contains(receipt.Stdout, testBuildAgentID) || strings.Contains(receipt.Stdout, previewName)) {
 			t.Fatalf("unfriendly wait: %+v", receipt)
 		}
-		if scenario == "custom timeout and directory" && (!strings.Contains(receipt.Stdout, "go -C '") || !strings.Contains(receipt.Stdout, "--timeout 3m0s")) {
+		if scenario == "custom timeout and directory" && (!strings.Contains(receipt.Stdout, "airlock -C '") || !strings.Contains(receipt.Stdout, "--timeout 3m0s")) {
 			t.Fatalf("lost directory/timeout: %+v", receipt)
 		}
 		if (scenario == "building" || scenario == "queued") && !strings.Contains(receipt.Stdout, "current version is still running") {
@@ -296,7 +295,7 @@ func TestTargetWaitRequiresActiveRunningImage(t *testing.T) {
 		{"not running", "active", "verified-image", false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet {
 					t.Error("wait mutated target")
 				}
@@ -320,7 +319,7 @@ func TestLifecycleWaitObservesRuntimeNotHistoricalBuildFailure(t *testing.T) {
 	dir := t.TempDir()
 	posts := 0
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Error("lifecycle lost ordinary authorization")
 		}
@@ -381,7 +380,7 @@ func TestRestartPreservesTargetAndApproval(t *testing.T) {
 			if tc.target == "production" {
 				runtimeID, kind = testBuildAgentID, "production"
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 					t.Error("restart lost authentication")
 				}
@@ -460,7 +459,7 @@ func TestHostedRestartUsesOneExplicitLifecycleRequest(t *testing.T) {
 			t.Setenv("AIRLOCK_TOKEN", testAccessToken)
 			posts := 0
 			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 					t.Error("lost execution credential")
 				}
@@ -503,7 +502,7 @@ func TestHostedDeploymentUsesInjectedConcreteIdentity(t *testing.T) {
 	owner, runtime := previewWorkspaceID, previewRuntimeID
 	denyProduction := false
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests++
 		if r.Method != "GET" || r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Errorf("incorrect hosted request: %s %s", r.Method, r.URL)
@@ -662,7 +661,7 @@ func TestHostedStatusUsesServerAppURL(t *testing.T) {
 	t.Setenv("AIRLOCK_DEPLOYMENT_TARGET", previewName)
 	t.Setenv("AIRLOCK_TOKEN", testAccessToken)
 	workspaceURL := "https://public.example.test/prefix%20name/chat/22222222-2222-4222-8222-222222222222"
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+testAccessToken || r.URL.Path != "/api/v1/agents/"+testBuildAgentID+"/deployments/"+previewName {
 			t.Errorf("incorrect authenticated target: %s %s", r.Method, r.URL)
 		}

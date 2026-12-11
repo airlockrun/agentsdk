@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/airlockrun/agentsdk/wire"
@@ -16,7 +15,7 @@ func TestOperatorCommandsPinResolvedPreviewAndRevision(t *testing.T) {
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/"
 	invocations := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Error("unexpected operator credentials")
 		}

@@ -136,8 +136,11 @@ func TestRestoreBootstrapFilesRemovesPartialClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 || entries[0].Name() != "go.mod" || entries[1].Name() != "go.sum" {
+	if len(entries) != 3 || entries[0].Name() != ".airlock" || entries[1].Name() != "go.mod" || entries[2].Name() != "go.sum" {
 		t.Fatalf("restored entries = %v", entries)
+	}
+	if body, err := os.ReadFile(filepath.Join(dir, ".airlock/local/agent.toml")); err != nil || string(body) != "partial\n" {
+		t.Fatal("unexplained metadata was removed", err)
 	}
 	for name, want := range files {
 		body, err := os.ReadFile(name)
@@ -147,7 +150,7 @@ func TestRestoreBootstrapFilesRemovesPartialClone(t *testing.T) {
 	}
 }
 
-func TestCmdCloneRemovesCreatedDestinationOnInvalidState(t *testing.T) {
+func TestCmdCloneRetainsStableLockOnInvalidState(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	const agentID = "11111111-1111-1111-1111-111111111111"
 	source := t.TempDir()
@@ -162,8 +165,11 @@ func TestCmdCloneRemovesCreatedDestinationOnInvalidState(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "response declared sha256:wrong") {
 		t.Fatalf("cmdClone error = %v", err)
 	}
-	if _, err := os.Stat(dst); !os.IsNotExist(err) {
-		t.Fatalf("failed clone destination remains: %v", err)
+	if files, err := sourcebundle.Files(dst); err != nil || len(files) != 0 {
+		t.Fatalf("failed clone retained source: %v %v", files, err)
+	}
+	if info, err := os.Lstat(filepath.Join(dst, ".airlock/local/source-sync/lock")); err != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+		t.Fatal("stable lock missing", err)
 	}
 }
 
@@ -196,7 +202,7 @@ func TestCmdPullRefusesTwoSidedChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	err = cmdPull([]string{dir, "--target", "production"})
-	if err == nil || !strings.Contains(err.Error(), "local and remote source both changed") || !strings.Contains(err.Error(), "clone --target") {
+	if err == nil || !strings.Contains(err.Error(), "local and remote source both changed") || !strings.Contains(err.Error(), "pull --merge --target") {
 		t.Fatalf("cmdPull error = %v", err)
 	}
 	if body, err := os.ReadFile(filepath.Join(dir, "local.txt")); err != nil || string(body) != "local change" {
@@ -230,7 +236,7 @@ func TestUploadSourceSendsPrecondition(t *testing.T) {
 	}
 	version := wire.SourceVersion{Revision: testSourceRevision, Generation: 4}
 	var gotMatch, gotMessage, gotBaseRuntime, gotBaseRevision string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotMatch = r.Header.Get("If-Match")
 		gotMessage = r.Header.Get("X-Airlock-Commit-Message")
 		gotBaseRuntime, gotBaseRevision = r.Header.Get(wire.SourceBaseRuntimeHeader), r.Header.Get(wire.SourceBaseRevisionHeader)

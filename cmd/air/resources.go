@@ -18,9 +18,12 @@ import (
 // require app+target; neither operation establishes a developer session.
 func cmdResources(args []string) error {
 	if len(args) == 0 {
-		return errors.New("resources requires list, inspect, request, mcp-tools, mcp-call, mcp-probe, bindings, candidates, bind, fixture or unbind")
+		return errors.New("resources requires a subcommand; run go tool air help resources")
 	}
 	command := args[0]
+	if command == "create" || command == "configure" || command == "rename" || command == "delete" || command == "test" {
+		return cmdResourceManagement(args)
+	}
 	if command == "mcp-probe" {
 		if len(args) != 2 {
 			return errors.New("resources mcp-probe requires one HTTP(S) URL")

@@ -10,6 +10,10 @@ import (
 )
 
 func doJSON(ctx context.Context, baseURL, method, path, token string, in, out any) error {
+	observation, checkErr := checkLauncher(ctx, baseURL)
+	if checkErr != nil {
+		return checkErr
+	}
 	var body []byte
 	var err error
 	if in != nil {
@@ -33,6 +37,7 @@ func doJSON(ctx context.Context, baseURL, method, path, token string, in, out an
 		if token != "" {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
+		observation.Headers(req.Header)
 		resp, err := requestClient(req, token).Do(req)
 		if err != nil {
 			return err

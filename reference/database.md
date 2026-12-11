@@ -11,7 +11,7 @@ If the agent needs its own database tables:
 
 1. Migration files in `db/migrations/` (e.g. `00001_init.sql`)
 2. Query files in `db/queries/` (e.g. `queries.sql`)
-3. `go tool air build` — conditionally runs pinned sqlc and produces Go code
+3. `airlock build` — conditionally runs pinned sqlc and produces Go code
    in `internal/db/`
 4. Import `internal/db` in your code
 
@@ -103,7 +103,7 @@ psql "$TEST_DB_PSQL" -c "SET search_path TO $TEST_DB_SCHEMA; SELECT table_name F
 ```
 
 The standalone goose CLI cannot register numbered Go migrations. If any `.go`
-migration exists, use `go tool air build` for source verification. Airlock then
+migration exists, use `airlock build` for source verification. Airlock then
 runs the compiled image through up, down, and up before deployment, which
 validates SQL and registered database-only Go migrations together.
 

@@ -478,10 +478,14 @@ func TestCleanupRetainsDeliveryMarginAndInflightUnknownOutcome(t *testing.T) {
 func TestRequestStorageCapacityAndLongTaskIsolation(t *testing.T) {
 	for _, mode := range []protocol.CommandMode{protocol.CommandModeUnary, protocol.CommandModeJob} {
 		t.Run(string(mode), func(t *testing.T) {
-			runtime, job := requestRuntime(t), requestJob()
-			job.Mode = mode
+			runtime := requestRuntime(t)
+			stored := requestJob()
+			stored.Mode = mode
+			// Capacity fixtures stay live throughout durable setup. The admission
+			// requests get their own one-minute budgets after all fixture fsyncs.
+			stored.Deadline = time.Now().Add(24 * time.Hour)
+			setupStarted := time.Now()
 			for i := 0; i < maxIdempotencyRecords; i++ {
-				stored := job
 				stored.IdempotencyID = fmt.Sprintf("stored-%d", i)
 				hash, err := idempotencyRequestHash(stored)
 				if err != nil {
@@ -491,9 +495,31 @@ func TestRequestStorageCapacityAndLongTaskIsolation(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			t.Logf("durably seeded %d records in %s", maxIdempotencyRecords, time.Since(setupStarted))
+			for _, state := range []string{"canceled", "expired"} {
+				t.Run(state, func(t *testing.T) {
+					job := requestJob()
+					job.Mode = mode
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					want := context.Canceled
+					if state == "canceled" {
+						cancel()
+					} else {
+						job.Deadline = time.Now().Add(-time.Nanosecond)
+						want = context.DeadlineExceeded
+					}
+					if _, err := runtime.executeOnce(ctx, job, func() (json.RawMessage, error) { t.Fatal("canceled or expired request executed"); return nil, nil }); !errors.Is(err, want) {
+						t.Fatalf("admission = %v, want %v", err, want)
+					}
+				})
+			}
+			job := requestJob()
+			job.Mode = mode
 			if _, err := runtime.executeOnce(t.Context(), job, func() (json.RawMessage, error) { t.Fatal("full storage executed"); return nil, nil }); err == nil || !strings.Contains(err.Error(), "full") {
 				t.Fatalf("admission = %v", err)
 			}
+			job = requestJob()
 			if mode == protocol.CommandModeUnary {
 				job.Mode = protocol.CommandModeJob
 			} else {

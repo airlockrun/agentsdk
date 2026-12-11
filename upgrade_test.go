@@ -83,7 +83,7 @@ func TestConsolidatedStableUpgradeInstructions(t *testing.T) {
 				t.Fatal("source version did not receive the complete consolidated migration")
 			}
 			for _, required := range []string{
-				"EnvVarHandle.Refresh()", "go tool air resources", "agentsdk.Config.Icon", "LoggingNormal", "agentsdk.CapabilityQueryDB",
+				"EnvVarHandle.Refresh()", "airlock resources", "agentsdk.Config.Icon", "LoggingNormal", "agentsdk.CapabilityQueryDB",
 				"RegisterDirectory", "AccessInternal", "hx-ignore", "hx-disabled-elt", "event.detail.ctx.response.status",
 				"goai/testutil.NewMockModel", "MockConfig.Stream", "agentsdk/testutil.WithCaller", "remote.TestClientFromEnvironment()",
 				"AgentDefinition.Review", "checkpoint version 2", "SaveCheckpoint", "executable identity",

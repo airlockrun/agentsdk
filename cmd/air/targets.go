@@ -71,7 +71,10 @@ func (s selectedDeployment) path(suffix string) string {
 	return "/api/v1/agents/" + url.PathEscape(s.app.AgentID) + "/deployments/" + url.PathEscape(selector) + suffix
 }
 
-func resolveDeployment(ctx context.Context, f targetFlags, ensure bool) (selectedDeployment, error) {
+// selectDeployment resolves only local coordinates. It performs no credential
+// migration, locking, network access or source/binding writes, so admission and
+// execution share exactly the same origin and hosted/ordinary selection rules.
+func selectDeployment(f targetFlags) (selectedDeployment, error) {
 	f.target = defaultTarget(f.target)
 	s := selectedDeployment{flags: f, expectedRevision: f.revision}
 	if err := requireTarget(f.target); err != nil {
@@ -79,13 +82,6 @@ func resolveDeployment(ctx context.Context, f targetFlags, ensure bool) (selecte
 	}
 	if os.Getenv("AIRLOCK_INTEGRATION_TOKEN") != "" {
 		return s, errors.New("deployment targets require user authentication, not a codegen integration token")
-	}
-	if f.target == "preview" && ensure && os.Getenv("AIRLOCK_DEVELOPMENT_SESSION") == "" {
-		release, err := lockPreviewSelection(ctx, f.dir)
-		if err != nil {
-			return s, err
-		}
-		defer release()
 	}
 	// Hosted work must carry logical identity explicitly. AIRLOCK_AGENT_ID is
 	// a concrete runtime identity and cannot select a logical application.
@@ -127,28 +123,6 @@ func resolveDeployment(ctx context.Context, f targetFlags, ensure bool) (selecte
 		if injected {
 			s.selector = target
 		}
-		s.token, err = accessTokenForURL(ctx, baseURL)
-		if err != nil {
-			return s, err
-		}
-		if f.agent != "" && f.agent != appID {
-			app, err := resolveAgentTarget(ctx, baseURL, s.token, f.agent, remoteName, agentRemoteBinding{})
-			if err != nil {
-				return s, err
-			}
-			if app.AgentID != appID {
-				return s, errors.New("selected app conflicts with the admitted hosted app")
-			}
-		}
-		if err := s.refresh(ctx, http.MethodGet); err != nil {
-			return s, err
-		}
-		if injected && s.info.Id != runtimeID {
-			return s, errors.New("resolved target does not match the admitted hosted runtime")
-		}
-		if injected && s.info.OwnerWorkspaceId != workspaceID {
-			return s, errors.New("hosted target ownership does not match injected workspace")
-		}
 		return s, nil
 	}
 	binding, _, err := loadAgentBinding(f.dir)
@@ -177,6 +151,55 @@ func resolveDeployment(ctx context.Context, f targetFlags, ensure bool) (selecte
 	if _, err := canonicalAuthOrigin(s.baseURL); err != nil {
 		return s, err
 	}
+	return s, nil
+}
+
+func resolveDeployment(ctx context.Context, f targetFlags, ensure bool) (selectedDeployment, error) {
+	s, err := selectDeployment(f)
+	if err != nil {
+		return s, err
+	}
+	f = s.flags
+	if _, err := checkLauncher(ctx, s.baseURL); err != nil {
+		return s, err
+	}
+	if f.target == "preview" && ensure && s.workspaceID == "" {
+		release, err := lockPreviewSelection(ctx, f.dir)
+		if err != nil {
+			return s, err
+		}
+		defer release()
+	}
+	if s.workspaceID != "" {
+		appID := s.app.AgentID
+		runtimeID := strings.TrimSpace(os.Getenv("AIRLOCK_AGENT_ID"))
+		target := strings.TrimSpace(os.Getenv("AIRLOCK_DEPLOYMENT_TARGET"))
+		injected := f.target == "preview" || f.target == target || f.target == runtimeID
+		s.token, err = accessTokenForURL(ctx, s.baseURL)
+		if err != nil {
+			return s, err
+		}
+		if f.agent != "" && f.agent != appID {
+			app, err := resolveAgentTarget(ctx, s.baseURL, s.token, f.agent, s.remoteName, agentRemoteBinding{})
+			if err != nil {
+				return s, err
+			}
+			if app.AgentID != appID {
+				return s, errors.New("selected app conflicts with the admitted hosted app")
+			}
+		}
+		if err := s.refresh(ctx, http.MethodGet); err != nil {
+			return s, err
+		}
+		if injected && s.info.Id != runtimeID {
+			return s, errors.New("resolved target does not match the admitted hosted runtime")
+		}
+		if injected && s.info.OwnerWorkspaceId != s.workspaceID {
+			return s, errors.New("hosted target ownership does not match injected workspace")
+		}
+		return s, nil
+	}
+	bound, _ := s.binding.remote(s.remoteName)
 	s.token, err = accessTokenForURL(ctx, s.baseURL)
 	if err != nil {
 		return s, err

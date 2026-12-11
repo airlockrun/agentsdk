@@ -69,7 +69,7 @@ Read the relevant companion at its build-container path:
 After writing code, run the SDK-owned build chain:
 
 ```bash
-go tool air build
+airlock build
 ```
 
 This reconciles module sums, conditionally generates sqlc output when
@@ -554,7 +554,7 @@ their MCP inventory through `MCPHandle` values. See
 **`AuthMode`:** `MCPAuthOAuthDiscovery` (RFC 9728/8414 discovery with host-managed
 registered credentials, advertised CIMD, or DCR), `MCPAuthOAuth` (manual
 URLs/client), `MCPAuthToken`, `MCPAuthNone`. Run
-`go tool air resources mcp-probe <url>` first. Its passive DCR assessment does
+`airlock resources mcp-probe <url>` first. Its passive DCR assessment does
 not determine CIMD availability. `unknown` does not mean no auth.
 See **`/libs/agentsdk/reference/integrations.md`**.
 

@@ -131,7 +131,7 @@ func TestResolveIntegrationTargetRejectsCodegenSelectors(t *testing.T) {
 }
 
 func TestConnectionRequestCodegen(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/codegen/integrations/" {
 			_, _ = w.Write([]byte(`{"integrations":[{"type":"connection","slug":"home","configured":true}]}`))
 			return

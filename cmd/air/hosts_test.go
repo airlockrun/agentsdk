@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -20,7 +19,7 @@ func TestHostsExecNormalLoginExactRequest(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
 	posts := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/hosts/"+fixtureHostID+"/shell" {
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)
@@ -61,7 +60,7 @@ func TestHostsExecDenialNeverResubmits(t *testing.T) {
 			t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "workspace")
 			t.Setenv("AIRLOCK_TOKEN", "developer-token")
 			calls := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				calls++
 				w.WriteHeader(status)
 				_, _ = w.Write([]byte(`{"error":"denied"}`))
@@ -78,7 +77,7 @@ func TestHostsExecDenialNeverResubmits(t *testing.T) {
 
 func TestHostsExecJSONReportsRemoteExit(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeConnectorProto(t, w, &airlockv1.HostManagementJobResponse{Job: &airlockv1.HostManagementJobInfo{RequestId: fixtureJobID, Id: fixtureJobID, HostId: fixtureHostID, Kind: "shell", Status: "succeeded", OutputJson: `{"exitCode":23}`}})
 	}))
 	defer server.Close()
@@ -119,7 +118,7 @@ func TestHostsRejectsInvalidTargetsAndOptions(t *testing.T) {
 func TestHostsExecPollsExistingJobWithoutResubmission(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	posts, gets := 0, 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		job := &airlockv1.HostManagementJobInfo{RequestId: fixtureJobID, Id: fixtureJobID, HostId: fixtureHostID, Kind: "shell", Status: "queued"}
 		if r.Method == http.MethodPost {
 			posts++
@@ -148,7 +147,7 @@ func TestHostsExecPollsExistingJobWithoutResubmission(t *testing.T) {
 func TestHostsCancelUsesCanonicalAuthorizedEndpoint(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	deletes := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodDelete || r.URL.Path != "/api/v1/host-management-jobs/"+fixtureJobID || r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Errorf("unexpected cancel %s %s", r.Method, r.URL.Path)
 		}
@@ -168,7 +167,7 @@ func TestHostsCancelUsesCanonicalAuthorizedEndpoint(t *testing.T) {
 func TestHostsRequestRecoversOnlyExactAdmission(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	calls := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/hosts/"+fixtureHostID+"/management-requests/"+fixtureJobID {
 			t.Errorf("recovery path %s %s", r.Method, r.URL.Path)

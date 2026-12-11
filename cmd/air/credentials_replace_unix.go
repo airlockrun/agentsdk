@@ -17,10 +17,28 @@ func syncCredentialDirectory(path string) error {
 	return dir.Sync()
 }
 
-func credentialFileModeSecure(path string) bool {
+func secureCredentialDirectory(path string) error { return os.Chmod(path, 0700) }
+func secureCredentialFile(file *os.File) error    { return file.Chmod(0600) }
+
+func credentialFileSecure(path string) (bool, error) {
 	info, err := os.Stat(path)
 	if os.IsNotExist(err) {
-		return true
+		return true, nil
 	}
-	return err == nil && info.Mode().Perm() == 0o600
+	if err != nil {
+		return false, err
+	}
+	return info.Mode().Perm() == 0600, nil
+}
+
+func credentialPathPrivate(path string, directory bool) (bool, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return false, err
+	}
+	want := os.FileMode(0600)
+	if directory {
+		want = 0700
+	}
+	return info.IsDir() == directory && info.Mode().Perm() == want, nil
 }

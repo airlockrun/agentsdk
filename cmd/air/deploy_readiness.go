@@ -75,7 +75,7 @@ func reportDeploymentReadiness(ctx context.Context, target selectedDeployment, r
 		if link := envSettingsURL(target); link != "" {
 			fmt.Fprintf(os.Stderr, "Environment settings: %s\n", link)
 		}
-		if link := workspaceSettingsURL(target, "main"); link != "" {
+		if link := workspaceSettingsURL(target, "resources"); link != "" {
 			fmt.Fprintf(os.Stderr, "Resource settings: %s\n", link)
 		}
 	}

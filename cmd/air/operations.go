@@ -23,7 +23,12 @@ func (s selectedDeployment) client(revision string) (*remote.Client, error) {
 		revision = s.info.SourceRevisionId
 	}
 	return remote.New(remote.Config{URL: s.baseURL, AppID: s.app.AgentID, Target: s.info.Name, Revision: revision, HTTPClient: apiClient,
-		Token: func(ctx context.Context) (string, error) { return accessTokenForURL(ctx, s.baseURL) }})
+		Token: func(ctx context.Context) (string, error) {
+			if _, err := checkLauncher(ctx, s.baseURL); err != nil {
+				return "", err
+			}
+			return accessTokenForURL(ctx, s.baseURL)
+		}})
 }
 
 func cmdOperation(command string, args []string) error {

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
 	"github.com/airlockrun/agentsdk/internal/bootstrap"
@@ -26,11 +27,15 @@ type sourceMetadata struct {
 }
 
 type sourceFlags struct {
-	url    string
-	remote string
-	agent  string
-	force  bool
-	target string
+	url     string
+	remote  string
+	agent   string
+	force   bool
+	merge   bool
+	resolve bool
+	restart bool
+	timeout time.Duration
+	target  string
 }
 
 func cmdClone(args []string) (retErr error) {
@@ -91,6 +96,17 @@ func cmdClone(args []string) (retErr error) {
 	if err != nil {
 		return err
 	}
+	writer, err := lockSourceWriter(dst)
+	if err != nil {
+		return err
+	}
+	defer writer.Close()
+	// Revalidate after taking the shared lock; a cooperating initializer can
+	// have completed between the initial destination check and lock admission.
+	isBootstrap, err = bootstrap.EnsureDir(dst)
+	if err != nil {
+		return err
+	}
 	var bootstrapFiles map[string][]byte
 	if isBootstrap {
 		bootstrapFiles, err = snapshotBootstrapFiles(dst)
@@ -108,7 +124,7 @@ func cmdClone(args []string) (retErr error) {
 		case isBootstrap:
 			cleanupErr = restoreBootstrapFiles(dst, bootstrapFiles)
 		case createdDst:
-			cleanupErr = os.RemoveAll(dst)
+			cleanupErr = restoreBootstrapFiles(dst, nil)
 		}
 		if cleanupErr != nil {
 			retErr = errors.Join(retErr, fmt.Errorf("restore clone destination: %w", cleanupErr))
@@ -160,6 +176,11 @@ func restoreBootstrapFiles(dir string, files map[string][]byte) error {
 		return err
 	}
 	for _, entry := range entries {
+		// Keep the stable lock inode and any unexpected metadata. Removing a
+		// held lock permits a successor to create a different unlocked inode.
+		if entry.Name() == ".airlock" {
+			continue
+		}
 		if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
 			return err
 		}
@@ -187,8 +208,23 @@ func cmdPull(args []string) error {
 	if len(positional) == 1 {
 		dir = positional[0]
 	}
+	if f.merge {
+		return cmdPullMerge(dir, f)
+	}
+	selected, err := selectDeployment(targetFlags{dir: dir, url: f.url, remote: f.remote, agent: f.agent, target: f.target})
+	if err != nil {
+		return err
+	}
+	if _, err := checkLauncher(context.Background(), selected.baseURL); err != nil {
+		return err
+	}
+	sync, err := lockSourceWriter(dir)
+	if err != nil {
+		return err
+	}
+	defer sync.Close()
 	ctx := context.Background()
-	selected, err := resolveDeployment(ctx, targetFlags{dir: dir, url: f.url, remote: f.remote, agent: f.agent, target: f.target}, false)
+	selected, err = resolveDeployment(ctx, targetFlags{dir: dir, url: f.url, remote: f.remote, agent: f.agent, target: f.target}, false)
 	if err != nil {
 		return err
 	}
@@ -242,7 +278,7 @@ func cmdPull(args []string) error {
 		return nil
 	}
 	if !f.force && (baseState == "" || localState != baseState) {
-		return fmt.Errorf("local and remote source both changed for target %s; use a separate clone --target %s or explicitly pull --force", f.target, f.target)
+		return fmt.Errorf("local and remote source both changed for target %s; use pull --merge --target %s to preserve both histories, or explicitly pull --force to discard synchronized local edits", f.target, f.target)
 	}
 	if err := sourcebundle.Mirror(tmp, dir); err != nil {
 		return fmt.Errorf("update local source: %w", err)
@@ -268,9 +304,23 @@ func cmdPull(args []string) error {
 }
 
 func parseSourceFlags(args []string, allowForce bool) (sourceFlags, []string, error) {
-	var f sourceFlags
+	f := sourceFlags{timeout: 10 * time.Minute}
+	timeoutSet := false
 	var positional []string
 	for i := 0; i < len(args); i++ {
+		if args[i] == "--merge" || args[i] == "--resolve" || args[i] == "--restart" {
+			if !allowForce {
+				return sourceFlags{}, nil, errors.New("clone does not support source reconciliation flags")
+			}
+			if args[i] == "--merge" {
+				f.merge = true
+			} else if args[i] == "--resolve" {
+				f.resolve = true
+			} else {
+				f.restart = true
+			}
+			continue
+		}
 		if args[i] == "--force" {
 			if !allowForce {
 				return sourceFlags{}, nil, errors.New("clone does not support --force")
@@ -288,6 +338,15 @@ func parseSourceFlags(args []string, allowForce bool) (sourceFlags, []string, er
 		key, value := strings.TrimPrefix(args[i], "--"), args[i+1]
 		i++
 		switch key {
+		case "timeout":
+			if !allowForce {
+				return sourceFlags{}, nil, errors.New("clone does not support --timeout")
+			}
+			parsed, err := time.ParseDuration(value)
+			if err != nil || parsed <= 0 || parsed > 10*time.Minute {
+				return sourceFlags{}, nil, errors.New("source reconciliation timeout must be greater than zero and at most 10m")
+			}
+			f.timeout, timeoutSet = parsed, true
 		case "url":
 			f.url = value
 		case "remote":
@@ -305,6 +364,15 @@ func parseSourceFlags(args []string, allowForce bool) (sourceFlags, []string, er
 	}
 	if f.remote != "" && !validRemoteName(f.remote) {
 		return sourceFlags{}, nil, fmt.Errorf("invalid remote %q: use letters, digits, dashes, and underscores", f.remote)
+	}
+	if f.merge && f.force || f.resolve && !f.merge {
+		return sourceFlags{}, nil, errors.New("use pull --merge [--resolve] without --force; force is replacement, not reconciliation")
+	}
+	if f.restart && !f.merge {
+		return sourceFlags{}, nil, errors.New("pull --restart requires --merge; partial applies cannot be reset")
+	}
+	if timeoutSet && !f.merge {
+		return sourceFlags{}, nil, errors.New("pull --timeout requires explicit --merge")
 	}
 	return f, positional, nil
 }
@@ -339,7 +407,7 @@ func resolveSourceAirlock(dir string, f sourceFlags, requireRemoteMatch bool) (s
 		}
 	}
 	if baseURL == "" {
-		creds, err := loadCredentials()
+		creds, err := readCredentialsForSelection()
 		if err != nil {
 			return "", "", err
 		}
@@ -348,7 +416,7 @@ func resolveSourceAirlock(dir string, f sourceFlags, requireRemoteMatch bool) (s
 				baseURL = url
 			}
 		} else if len(creds.Sessions) == 0 {
-			return "", "", errors.New("source command needs an Airlock URL: pass --url after running go tool air login")
+			return "", "", errors.New("source command needs an Airlock URL: pass --url after running airlock login")
 		} else {
 			var urls []string
 			for url := range creds.Sessions {
@@ -411,10 +479,6 @@ func downloadSource(ctx context.Context, baseURL, token, sourcePath string) (str
 		return "", sourceMetadata{}, fmt.Errorf("downloaded source state %s, response declared %s", got, metadata.State)
 	}
 	return tmp, metadata, nil
-}
-
-func sourceConflictError(target agentRemoteBinding, baseURL, remoteName string) error {
-	return fmt.Errorf("local and Airlock source both changed since the last sync.\n\nClone the current source into another directory:\n  airlock clone %s ../%s-airlock --remote %s --url %s\n\nMerge your changes into that directory, then deploy from there", target.AgentID, target.Slug, remoteName, baseURL)
 }
 
 func quoteETag(state string) string {

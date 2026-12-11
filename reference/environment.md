@@ -21,11 +21,17 @@ ready replacement with the desired revision. Stopped targets use saved values on
 their next start. An edit during startup remains pending; unsuccessful startup
 does not advance the applied revision.
 
-`go tool air env list` includes declared secrets as set/unset metadata only.
-`env get` reads ordinary values only; `env set` and `env clear` save declared
-slots and explain restart requirements. `go tool air status --json` exposes
+`airlock env list` includes declared secrets as set/unset metadata only.
+`env get` reads ordinary values only; `env set` accepts declared non-secret values
+only. `airlock env configure SLUG` returns a server-generated action link for
+human entry in the existing editor, including laptop and named targets. Do not
+put secrets in command arguments, stdin, files or JSON payloads. Missing secret
+classification is an error, not permission to write. `env clear` explicitly
+clears a configured slot without accepting a value. `airlock status --json` exposes
 desired/applied environment revisions and configuration state without values.
 Hosted production mutations retain the server's operation-approval gates.
+Developer execution origins cannot write secret values through alternate HTTP
+clients either. Ordinary authorized human API/UI writes retain their app gates.
 
 The host and apps require matching `airlock.env-config.v1` support. Rebuild apps
 with the compatible SDK; loaded-revision status is unknown until a compatible

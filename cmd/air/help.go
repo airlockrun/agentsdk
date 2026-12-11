@@ -38,7 +38,11 @@ var optionDefinitions = map[string]optionDefinition{
 	"--timeout":          {"DURATION", "Bound this command's execution/observation; stopping observation does not cancel remote work."},
 	"--agentsdk-version": {"VERSION", "Published SDK version to pin in the new repository."},
 	"--slug":             {"SLUG", "Application slug for --create (2–27 lowercase letters, digits and single dashes)."},
-	"--name":             {"NAME", "Display name for the created application or connector."},
+	"--name":             {"NAME", "Display name for an application, resource or connector."},
+	"--base-url":         {"URL", "Non-secret HTTP connection endpoint without userinfo, query or fragment."},
+	"--endpoint":         {"URL", "Non-secret MCP endpoint without userinfo, query or fragment."},
+	"--auth":             {"MODE", "Explicit authentication shape; credentials and OAuth consent are entered in the UI."},
+	"--direct-runtime":   {"on|off", "Change ordinary direct-use eligibility under resource Manage; does not grant Use."},
 	"--description":      {"TEXT", "Application description; requires --create."},
 	"--message":          {"MESSAGE", "Nonblank single-line source submission message; alias: -m."},
 	"-m":                 {"MESSAGE", "Nonblank single-line source submission message; alias: --message."},
@@ -76,6 +80,9 @@ var optionDefinitions = map[string]optionDefinition{
 	"--no-wait":          {"", "Submit without waiting for completion."},
 	"--create":           {"", "Create and bind a new application before uploading; use for the first preview in an unbound repository. Cannot combine with --agent."},
 	"--force":            {"", "Deploy: refresh the target ETag without changing the actual workspace source base; stale source still requires reconciliation/retesting. DANGER: pull --force discards local changes. Never an automatic retry."},
+	"--merge":            {"", "Explicitly reconcile local and current target source through native server Git; retain conflicts and recovery data without building or deploying."},
+	"--resolve":          {"", "With pull --merge, explicitly finalize the edited files for every retained conflict; no publication is submitted."},
+	"--restart":          {"", "Retain a terminal pre-apply receipt, or a fully applied unbound conflict and edited files, before preparing fresh input from the unchanged source base. With --resolve, retire only the terminal child receipt. Never resets a partial apply."},
 	"--logs":             {"", "Include logs for the observed build."},
 	"--reauthenticate":   {"", "Start a fresh browser authorization instead of using saved credentials."},
 	"--no-browser":       {"", "Print the approval URL/code without opening a browser."},
@@ -110,7 +117,7 @@ var publicCommands = []commandHelp{
 	{"remote default", "remote default NAME", "Select the local default remote.", "", "local selection"},
 	{"remote unbind", "remote unbind NAME", "Clear only the local app binding; retain the remote URL.", "", "local selection"},
 	{"clone", "clone APP DIR", "Download selected application source.", "--url URL, --remote NAME, --target NAME", "local files"},
-	{"pull", "pull [DIR]", "Fast-forward local source from the selected target.", remoteHelp + ", --force", "local files; --force discards local changes"},
+	{"pull", "pull [DIR]", "Update source from the selected target; --merge explicitly reconciles two-sided changes.", remoteHelp + ", --force, --merge, --resolve, --restart, --timeout DURATION", "local files and source recovery data; no build/deployment; --force discards local changes"},
 	{"preview", "preview [DIR] -m MESSAGE", "Submit to the saved preview. Acceptance is not readiness.", submitHelp + ", --launch", "source admission, optional app creation and local preview/source selection"},
 	{"preview select", "preview select TARGET", "Explicitly select an existing preview.", selectionNoTargetHelp, "local preview selection"},
 	{"preview configuration", "preview configuration REVISION", "Inspect or set pending candidate selections.", selectionNoTargetHelp + ", --bind [TYPE:]SLOT=UUID[@FINGERPRINT], --fixture [TYPE:]SLOT=NAME", "read; selection flags change candidate configuration"},
@@ -128,7 +135,8 @@ var publicCommands = []commandHelp{
 	{"locks developer", "locks developer LOCK_UUID", "Open an authorized developer conversation for the exact lock.", remoteHelp, "developer admission"},
 	{"locks recover", "locks recover LOCK_UUID", "Admit a preview-gated rebuild for the exact platform lock; acceptance does not resolve it.", remoteHelp, "recovery admission"},
 	{"env get", "env get SLUG", "Print a declared non-secret value.", remoteHelp, "read"},
-	{"env set", "env set SLUG VALUE", "Save a declared value; inspect the target for activation and restart requirements.", remoteHelp, "target configuration"},
+	{"env set", "env set SLUG VALUE", "Save a declared non-secret value. Secret input is refused; use env configure SLUG for human entry.", remoteHelp, "target configuration"},
+	{"env configure", "env configure SLUG", "Return a human UI action link for a declared value; never accepts a value.", remoteHelp, "navigation metadata"},
 	{"env clear", "env clear SLUG", "Clear a declared value; inspect the target for activation and restart requirements.", remoteHelp, "target configuration"},
 	{"request", "request METHOD /PATH", "Request authenticated HTTP; stdout is raw body by default.", selectionHelp + ", --data BODY, --header NAME:VALUE, --revision UUID", "application HTTP execution"},
 	{"tools list", "tools list", "List app tools.", selectionHelp + ", --revision UUID", "read"},
@@ -144,6 +152,11 @@ var publicCommands = []commandHelp{
 	{"logs build", "logs build BUILD_ID", "Read one exact build's codegen and image-build output without waiting or resubmitting.", selectionHelp, "read"},
 	{"logs runtime", "logs runtime --target TARGET --build BUILD_ID [--attempt ATTEMPT_ID]", "List retained failed-startup attempts; select an exact attempt to read its bounded stdout/stderr. No live stream.", selectionHelp + ", --build UUID, --attempt UUID", "read"},
 	{"resources list", "resources list [TARGET]", "Discover all resource types, including connectors; with TARGET, list declared app slots instead.", selectionHelp, "read"},
+	{"resources create", "resources create TYPE --name NAME --auth MODE", "Create a permitted no-auth connection/MCP resource, or return an unsaved UI form for credential/consent setup. TYPE is connection or mcp_server.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --name NAME, --base-url URL, --endpoint URL, --auth MODE", "resource creation or navigation metadata"},
+	{"resources configure", "resources configure /ADDRESS", "Open the authorized credential/configuration editor; optional direct-runtime changes require ordinary operator Manage.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --direct-runtime on|off", "resource configuration or navigation metadata"},
+	{"resources rename", "resources rename /ADDRESS", "Rename a resource under Manage; hosted development returns a UI link.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --name NAME, --slug SLUG", "resource configuration"},
+	{"resources delete", "resources delete /ADDRESS", "Explicitly delete a resource under existing domain gates; hosted development returns a UI link. Deletion affects consumers.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION", "destructive resource deletion"},
+	{"resources test", "resources test /ADDRESS", "Perform an explicit HTTP GET (--path required) or authorized MCP tool discovery. Existing execution gates apply.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --path /PATH", "resource execution"},
 	{"resources inspect", "resources inspect ADDRESS", "Inspect /global-name, /UUID or TARGET/SLOT.", selectionHelp + ", --type TYPE", "read"},
 	{"resources status", "resources status TARGET/SLOT", "Inspect known resource eligibility without executing tools.", selectionHelp + ", --type TYPE", "read"},
 	{"resources changes", "resources changes TARGET/SLOT", "Inspect exact interface changes, pending assessments and upgrade outcomes.", selectionHelp + ", --type TYPE", "read"},
@@ -251,6 +264,23 @@ func describeFlag(command, name, value string) flagHelp {
 	if command == "resources fixture" && (name == "--revision" || name == "--fixture") {
 		f.Required = true
 	}
+	if command == "resources create" {
+		if name == "--name" || name == "--auth" {
+			f.Required = true
+		}
+		if name == "--base-url" {
+			f.RequiredWhen = "TYPE is connection"
+		}
+		if name == "--endpoint" {
+			f.RequiredWhen = "TYPE is mcp_server"
+		}
+	}
+	if command == "resources rename" && name == "--name" {
+		f.Required = true
+	}
+	if command == "resources rename" && name == "--slug" {
+		f.Description = "Optional callable resource name; lowercase letter followed by lowercase letters, digits or underscores."
+	}
 	if strings.HasPrefix(command, "connectors") && name == "--agent" {
 		f.Description = "Exact application UUID declaring the connector need."
 	}
@@ -264,11 +294,25 @@ func describeFlag(command, name, value string) flagHelp {
 		f.Required = true
 		f.Default = ""
 	}
+	if command == "resources test" && name == "--path" {
+		f.Required = false
+		f.RequiredWhen = "resource type is connection; MCP uses authorized tool discovery"
+	}
 	return f
 }
 
 func helpConstraints(command string) []string {
 	switch command {
+	case "pull":
+		return []string{"--merge prepares source only, never builds or deploys. A pending journal directs explicit airlock recover [DIR]; use airlock recover --resolve after editing conflicts. Recovery does not depend on go.mod or guess a CLI version.", "The hidden source-sync area keeps at most one exact executable plus source snapshots/backups. Matching restarts reuse it; verified completion removes it. Unresolved/retired local user data never auto-expires or gets purged for size. Inspect airlock recover --status.", "Server reconciliation receipt API lifetime is 30 days; temporary source pins last 31 days, followed by independent existing pack-GC grace. Canonical/deployed source and local originals are not expired by these limits. Expiry preserves files and never silently restarts an operation."}
+	case "resources create":
+		return []string{"TYPE is connection (--base-url) or mcp_server (--endpoint); --name and explicit --auth are required. Connection auth is none|token|oauth; MCP also accepts oauth_discovery.", "Ordinary authenticated no-auth creation uses existing ResourceCreate. Credential/OAuth modes and hosted development return an unsaved UI action link, not a resource ID. No resource is created by opening that link.", "No token/client-secret/API-key flags, raw JSON/stdin/file input or URL userinfo/query/fragment are accepted. Enter credentials and consent in the authenticated UI. The returned canonical action URL comes from the server."}
+	case "resources configure", "resources rename", "resources delete":
+		return []string{"Use a global /name or /UUID, not an app target. Existing resource Manage and type-specific domain gates apply independently of app administration and resource Use.", "Hosted development does not acquire resource administration; it returns human UI navigation. Configuration accepts only the existing non-secret runtime switch; credential and OAuth edits use authenticated UI forms. Explicit deletion affects every resource consumer and is not automatically retried."}
+	case "resources test":
+		return []string{"HTTP tests require an explicit --path and perform a real GET through the existing resource gateway. MCP tests discover tools through that gateway. Use, direct-runtime/developer approval and live-origin gates remain mandatory; this is not metadata-only status."}
+	case "env configure":
+		return []string{"Select a declared variable and target. The server supplies a stable action link to the existing editor, including laptop/named previews; no value is accepted and opening the link performs no mutation."}
 	case "logs runtime":
 		return []string{"Explicit --target and --build are required. Without --attempt, list references only; select one exact attempt to read stdout/stderr. No latest-build, current-process or live-stream fallback.", "Runtime logs are bounded retained failed-startup artifacts. Expired, purged, quota-evicted, partial and unavailable output are distinct from an empty successful capture. Hosted production reads require current production-operation approval."}
 	case "resources mcp-probe":
@@ -318,7 +362,10 @@ func validateCommandFlags(command commandHelp, args []string) error {
 		}
 		flag, ok := allowed[arg]
 		if !ok {
-			return fmt.Errorf("unknown %s flag %q; run 'air help %s'", command.Command, arg, command.Command)
+			if strings.HasPrefix(command.Command, "env ") || strings.HasPrefix(command.Command, "resources ") {
+				return fmt.Errorf("unsupported %s option; run 'airlock help %s'", command.Command, command.Command)
+			}
+			return fmt.Errorf("unknown %s flag %q; run 'airlock help %s'", command.Command, arg, command.Command)
 		}
 		if flag.TakesValue {
 			if i+1 >= len(args) {
@@ -413,12 +460,12 @@ func printHelp(w io.Writer, path string, machine bool) error {
 	}
 	if path == "" {
 		fmt.Fprintf(w, "air v%s — build and operate Airlock applications\n\n", agentsdk.Version)
-		fmt.Fprintln(w, "Local:     init · update · toolchain install · build · test\nAccount:   login · logout · remote · clone · pull\nDeploy:    preview · deploy · status · inspect · start · stop · restart · suspend\nApp:       env · request · tools · agent · logs\nResources: resources · connectors · hosts\n\nUsage: air help COMMAND [SUBCOMMAND]\n       air COMMAND --help")
+		fmt.Fprintln(w, "Local:     init · update · toolchain install · build · test\nAccount:   login · logout · remote · clone · pull\nDeploy:    preview · deploy · status · inspect · start · stop · restart · suspend\nApp:       env · request · tools · agent · logs\nResources: resources · connectors · hosts\n\nUsage: airlock help COMMAND [SUBCOMMAND]\n       airlock COMMAND --help\nRecovery: airlock recover [DIR] [--status] (explicit; independent of go.mod)")
 		fmt.Fprintln(w, "Output: add --json for one machine-readable result, including errors.")
 		return nil
 	}
 	for _, item := range matches {
-		fmt.Fprintf(w, "Usage: air %s\n%s\n", item.Usage, item.Summary)
+		fmt.Fprintf(w, "Usage: airlock %s\n%s\n", item.Usage, item.Summary)
 		if item.Command == path {
 			for _, group := range []string{"common", "advanced"} {
 				printed := false
@@ -458,13 +505,13 @@ func printHelp(w io.Writer, path string, machine bool) error {
 	fmt.Fprintln(w, "Output: --json emits one schemaVersion:1 result document, including errors; diagnostics use stderr. Value flags accept --flag=value. Payload arguments after -- are unchanged.")
 	switch path {
 	case "preview":
-		fmt.Fprintln(w, "First preview (after login and choosing a remote/API origin):\n  go tool air preview --create --url https://api.example.test -m 'First preview' --launch\nExisting app:\n  go tool air preview -m 'Describe changes' --launch\nObserve readiness separately with status --target preview --wait; --launch is not --wait.")
+		fmt.Fprintln(w, "First preview (after login and choosing a remote/API origin):\n  airlock preview --create --url https://api.example.test -m 'First preview' --launch\nExisting app:\n  airlock preview -m 'Describe changes' --launch\nObserve readiness separately with status --target preview --wait; --launch is not --wait.")
 	case "status":
-		fmt.Fprintln(w, "Example: go tool air status --target preview --wait --timeout 10m")
+		fmt.Fprintln(w, "Example: airlock status --target preview --wait --timeout 10m")
 	case "deploy status":
-		fmt.Fprintln(w, "Example: go tool air deploy status --target preview --wait --timeout 10m --logs")
+		fmt.Fprintln(w, "Example: airlock deploy status --target preview --wait --timeout 10m --logs")
 	case "resources":
-		fmt.Fprintln(w, "Example: go tool air resources list\n         go tool air resources inspect /personal_api")
+		fmt.Fprintln(w, "Example: airlock resources list\n         airlock resources inspect /personal_api")
 	}
 	for _, constraint := range helpConstraints(path) {
 		fmt.Fprintln(w, constraint)

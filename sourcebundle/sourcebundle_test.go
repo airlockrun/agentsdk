@@ -11,6 +11,36 @@ import (
 	"testing"
 )
 
+func TestExtractArchiveStateBounded(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "a", "123")
+	writeTestFile(t, root, "b", "456")
+	var archive bytes.Buffer
+	want, err := WriteArchive(&archive, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name  string
+		files int
+		bytes int64
+		valid bool
+	}{
+		{"exact", 2, 6, true}, {"file count", 1, 6, false}, {"expanded bytes", 2, 5, false}, {"missing limit", 0, 6, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := ExtractArchiveStateBounded(bytes.NewReader(archive.Bytes()), t.TempDir(), test.files, test.bytes)
+			if test.valid {
+				if err != nil || got != want {
+					t.Fatal(got, err)
+				}
+			} else if err == nil {
+				t.Fatal("unbounded archive accepted")
+			}
+		})
+	}
+}
+
 func TestExtractArchiveStatePreservesExecutableMetadata(t *testing.T) {
 	source := t.TempDir()
 	writeTestFile(t, source, "go.mod", "module test\n")

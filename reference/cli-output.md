@@ -1,7 +1,7 @@
 # CLI output and observation
 
-Use `go tool air help`, `go tool air help COMMAND SUBCOMMAND`, or
-`go tool air COMMAND --help`. Help and version need no login or network.
+Use `airlock help`, `airlock help COMMAND SUBCOMMAND`, or
+`airlock COMMAND --help`. Help and version need no login or network.
 `--json` on help returns the public command inventory, usage, supported flags
 with `name`, `description`, `takesValue`, `required`, optional `valueSyntax`,
 `default` and conditional `requiredWhen`, and side effects. Human command help
@@ -16,10 +16,10 @@ such as `./status` when a directory name matches a subcommand.
 
 ## Log snapshots
 
-`go tool air logs run RUN_ID --target TARGET` reads recorded execution output.
-`go tool air logs build BUILD_ID --target TARGET` reads codegen and image-build
+`airlock logs run RUN_ID --target TARGET` reads recorded execution output.
+`airlock logs build BUILD_ID --target TARGET` reads codegen and image-build
 output for exactly that build, without admitting or waiting on work.
-`go tool air logs runtime --target TARGET --build BUILD_ID` lists bounded retained
+`airlock logs runtime --target TARGET --build BUILD_ID` lists bounded retained
 failed-startup attempts; add `--attempt ATTEMPT_ID` to explicitly read one
 stdout/stderr payload and its observed exit/OOM metadata. Runtime logs require
 explicit target/build identity and do not follow the current container or select
@@ -28,7 +28,7 @@ the latest build. No live/follow mode is provided. JSON data contains typed
 purged, partial and quota-evicted output remain distinct from captured empty output.
 Hosted production reads use production-operation approval and live access checks.
 
-`go tool air logs RUN_ID` is the run-output shorthand. `deploy status --build UUID
+`airlock logs RUN_ID` is the run-output shorthand. `deploy status --build UUID
 --logs [--wait]` retains its existing build-observation behavior. None of these
 commands substitutes runtime readiness for build completion or silently retries
 application startup. Runtime payloads are bounded private PostgreSQL diagnostics with
@@ -46,6 +46,27 @@ display a full snapshot reset when a retained tail rotates; the Sol/Docker field
 and existing build observation commands remain available.
 
 ## Version 1 result document
+
+`resources create connection|mcp_server` accepts bounded non-secret endpoint,
+name and explicit auth mode flags. Ordinary operator no-auth creation uses the
+existing create API. Credential/OAuth modes and hosted resource administration
+return an unsaved authenticated UI action. `resources configure /NAME` opens the
+existing editor; ordinary operators can also configure `--direct-runtime on|off`
+under Manage. `resources rename /NAME --name NAME [--slug SLUG]` and explicit
+`resources delete /NAME` retain domain type/capability gates. `resources test`
+performs a real HTTP GET with an explicit `--path`, or authorized MCP tool
+discovery; it does not bypass execution approval or runtime eligibility.
+
+A successfully generated link has status `completed` and
+`data.requiresHumanAction:true`, `data.actionUrl`. It has no admitted mutation
+operation or newly created resource identity. Share the canonical URL unchanged;
+opening it only navigates/prefills after the clicking user's login and live
+permission checks. Neither the link nor its requester supplies authority.
+There is no secret/raw JSON/stdin/file configuration input, callback URL or
+automatic consent/binding. `help --json` describes every supported flag locally.
+Direct resource mutations retain `operation.resourceId` when known and ordinary
+accepted/blocked/unknown admission semantics. An uncertain create/delete/configure
+is never automatically retried; inspect inventory before issuing fresh intent.
 
 `resources list` discovers global resources of all types, including connector
 readiness, host/artifact metadata and capabilities. `resources list preview`
