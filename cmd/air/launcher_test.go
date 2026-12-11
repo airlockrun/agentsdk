@@ -196,7 +196,9 @@ func TestActualGoToolAndLauncherAdmission(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(workspace, "go.mod"), []byte("module launcher-process-fixture\n\ngo 1.26.12\n\nrequire github.com/airlockrun/agentsdk v0.14.0\n\ntool github.com/airlockrun/agentsdk/cmd/air\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	work := fmt.Sprintf("go 1.26.12\n\nuse (\n %q\n %q\n %q\n %q\n)\n", workspace, moduleDir, filepath.Join(filepath.Dir(moduleDir), "sol"), filepath.Join(filepath.Dir(moduleDir), "goai"))
+	// Exercise this SDK source with its published dependency requirements, without
+	// depending on companion repository checkouts.
+	work := fmt.Sprintf("go 1.26.12\n\nuse (\n %q\n %q\n)\n", workspace, moduleDir)
 	workPath := filepath.Join(workspace, "go.work")
 	if err := os.WriteFile(workPath, []byte(work), 0600); err != nil {
 		t.Fatal(err)
