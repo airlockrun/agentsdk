@@ -63,9 +63,9 @@ with its original contract while queued or running jobs require it. A handler
 that rejects work still needs to preserve that contract; ordinary handler errors
 are terminal, regardless of `MaxAttempts`.
 
-`go tool air build` validates deterministic local source/domain tests without a
+`airlock build` validates deterministic local source/domain tests without a
 host or database. A passing local build is not a deployment compatibility check.
-`go tool air deploy --target <name>` uploads
+`airlock deploy --target <name>` uploads
 source; Airlock checks the built candidate against its persisted history before
 cutover. Offline validation cannot establish compatibility with that history.
 

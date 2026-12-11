@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -17,7 +16,7 @@ func TestDeploymentReadinessIsInformationalAndTargetSpecific(t *testing.T) {
 		status     int
 		want       []string
 	}{
-		{"candidate", `{"deployment":{"id":"runtime","appId":"app","runtimeAgentId":"runtime","configurationReadiness":{"candidateDeclarationsAvailable":true,"unboundResources":["connection/crm"],"unsetEnvVars":["REGION"],"unsetSecrets":["API_KEY"]}}}`, 200, []string{"Candidate", "Unbound resources: connection/crm", "Unset required environment values: REGION", "Unset required secrets: API_KEY", "settings=environment", "settings=main", "target=production"}},
+		{"candidate", `{"deployment":{"id":"runtime","appId":"app","runtimeAgentId":"runtime","configurationReadiness":{"candidateDeclarationsAvailable":true,"unboundResources":["connection/crm"],"unsetEnvVars":["REGION"],"unsetSecrets":["API_KEY"]}}}`, 200, []string{"Candidate", "Unbound resources: connection/crm", "Unset required environment values: REGION", "Unset required secrets: API_KEY", "section=environment", "section=resources", "target=production"}},
 		{"current declarations", `{"deployment":{"id":"runtime","appId":"app","runtimeAgentId":"runtime","configurationReadiness":{}}}`, 200, nil},
 		{"current missing configuration", `{"deployment":{"id":"runtime","appId":"app","runtimeAgentId":"runtime","configurationReadiness":{"unboundResources":["connection/current-crm"]}}}`, 200, []string{"Current target (candidate declarations unavailable)", "connection/current-crm"}},
 		{"unavailable host", `{"deployment":{"id":"runtime","appId":"app","runtimeAgentId":"runtime"}}`, 200, nil},
@@ -26,7 +25,7 @@ func TestDeploymentReadinessIsInformationalAndTargetSpecific(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			requests := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests++
 				if r.Method != http.MethodGet || r.URL.Path != "/api/v1/agents/app/deployments/production" || r.URL.Query().Get("candidate_revision_id") != "candidate" {
 					t.Errorf("unexpected diagnostic request: %s %s", r.Method, r.URL)
@@ -36,6 +35,8 @@ func TestDeploymentReadinessIsInformationalAndTargetSpecific(t *testing.T) {
 			}))
 			defer server.Close()
 			target := selectedDeployment{baseURL: server.URL, remoteName: "corp", app: agentRemoteBinding{AgentID: "app"}, flags: targetFlags{dir: ".", target: "production"}, info: &airlockv1.DeploymentInfo{Id: "runtime", Name: "production", Kind: "production", WorkspaceUrl: server.URL + "/chat?app=app"}}
+			target.info.EnvironmentSettingsUrl = "https://public.example/actions/v1/apps.settings.open?section=environment&target=production"
+			target.info.ResourceSettingsUrl = "https://public.example/actions/v1/apps.settings.open?section=resources&target=production"
 			output := captureCommandStderr(t, func() error { reportDeploymentReadiness(context.Background(), target, "candidate"); return nil })
 			for _, want := range tt.want {
 				if !strings.Contains(output, want) {

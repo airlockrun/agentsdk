@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -14,7 +13,7 @@ import (
 
 func TestConnectorInspectReportsReadinessAndManagementFailure(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get("Authorization"); got != "Bearer "+testAccessToken {
 			t.Errorf("Authorization = %q", got)
 		}
@@ -60,7 +59,7 @@ func TestConnectorInspectManagementDiagnosticsProjection(t *testing.T) {
 				t.Chdir(t.TempDir())
 				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 				t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					switch r.URL.Path {
 					case "/api/v1/connectors/" + fixtureJobID:
 						writeConnectorProto(t, w, &airlockv1.GetConnectorResponse{Connector: &airlockv1.ConnectorInfo{Id: fixtureJobID, HostId: fixtureHostID, ArtifactVersion: "1.2.3"}})

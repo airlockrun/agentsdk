@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -17,7 +16,7 @@ func TestRemoteSuiteCommandUsesExistingCandidate(t *testing.T) {
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewRuntimeID
 	concretePrefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
 	var posts int
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Error("unexpected test credentials")
 		}
@@ -77,7 +76,7 @@ func TestRemoteTestJSONSnapshotAdmissionAndWait(t *testing.T) {
 			dir := t.TempDir()
 			posts, cancels := 0, 0
 			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 					t.Error("test lost admitted user credentials")
 				}

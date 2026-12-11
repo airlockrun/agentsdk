@@ -60,6 +60,25 @@ func canonicalAuthOrigin(raw string) (string, error) {
 	return (&url.URL{Scheme: scheme, Host: host}).String(), nil
 }
 
+// readCredentialsForSelection reads an atomic credential-file snapshot and
+// canonicalizes only that in-memory copy. Discovery creates no directories or
+// locks and changes neither stored bytes nor permissions. After admission the
+// normal locked credential path re-reads, validates and persists migrations.
+func readCredentialsForSelection() (credentialsFile, error) {
+	path, err := credentialsPath()
+	if err != nil {
+		return credentialsFile{}, err
+	}
+	creds, err := readCredentialsUnlocked(path)
+	if err != nil {
+		return credentialsFile{}, err
+	}
+	if _, err := canonicalizeCredentials(&creds); err != nil {
+		return credentialsFile{}, err
+	}
+	return creds, nil
+}
+
 func loadCredentials() (credentialsFile, error) {
 	var creds credentialsFile
 	err := withCredentialsLock(context.Background(), func(path string) error {
@@ -72,7 +91,11 @@ func loadCredentials() (credentialsFile, error) {
 		if err != nil {
 			return err
 		}
-		if changed || !credentialFileModeSecure(path) {
+		secure, err := credentialFileSecure(path)
+		if err != nil {
+			return err
+		}
+		if changed || !secure {
 			return writeCredentialsUnlocked(path, creds)
 		}
 		return nil
@@ -105,7 +128,7 @@ func withCredentialsLock(ctx context.Context, fn func(path string) error) (retEr
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("create credential directory: %w", err)
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := secureCredentialDirectory(dir); err != nil {
 		return fmt.Errorf("secure credential directory: %w", err)
 	}
 	lockCtx, cancel := context.WithTimeout(ctx, credentialsLockTimeout)
@@ -196,7 +219,7 @@ func writeCredentialsUnlocked(path string, creds credentialsFile) error {
 	}
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath)
-	if err := tmp.Chmod(0o600); err != nil {
+	if err := secureCredentialFile(tmp); err != nil {
 		tmp.Close()
 		return err
 	}

@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -151,6 +151,9 @@ func TestCLIHumanActionsUseOnlyValidatedFriendlySelection(t *testing.T) {
 			s := selectedDeployment{flags: targetFlags{dir: dir}, baseURL: "https://api.example.test", remoteName: "corp", app: agentRemoteBinding{AgentID: testBuildAgentID, Slug: "maxframe"}, info: &airlockv1.DeploymentInfo{Id: previewRuntimeID, Name: previewName, Kind: "personal_preview"}}
 			human := shellCommand(humanSelectedAction(s, "status", "--wait"))
 			machine := shellCommand(selectedAction(s, "status", "", "--wait"))
+			if !strings.HasPrefix(human, "airlock ") || !strings.HasPrefix(machine, "go ") {
+				t.Fatalf("human/native command contracts: %s / %s", human, machine)
+			}
 			if !strings.Contains(machine, testBuildAgentID) || !strings.Contains(machine, previewName) || !strings.Contains(human, dir) {
 				t.Fatalf("lost identity/context: %s / %s", human, machine)
 			}
@@ -180,7 +183,20 @@ func TestCLIHelpLauncherSurvivesGoToolInvocation(t *testing.T) {
 		t.Fatalf("invented outside-module launcher: %+v", action)
 	}
 	installed := filepath.Join(outside, "air")
-	mustWrite(t, installed, "installed executable fixture")
+	if runtime.GOOS == "windows" {
+		installed += ".exe"
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(installed, image, 0755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Chmod(installed, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +259,7 @@ func TestCLIStatusJourneys(t *testing.T) {
 			t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 			dir := t.TempDir()
 			mutations, reads := 0, 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet {
 					mutations++
 					t.Errorf("observation mutation: %s", r.Method)
@@ -365,6 +381,7 @@ func TestCLIOutputFlagsPreserveValuesAndPayloads(t *testing.T) {
 }
 
 func TestCLIDiscoveryFlagsAndReservedRouting(t *testing.T) {
+	t.Chdir(t.TempDir())
 	for _, command := range publicCommands {
 		for _, flag := range declaredFlags(command) {
 			if flag.Name == "" || flag.TakesValue != (flag.ValueSyntax != "") {
@@ -438,7 +455,7 @@ func TestCLIPreviewAcceptedAndFailedWaitDoNotReplay(t *testing.T) {
 			mustWrite(t, filepath.Join(dir, "go.mod"), "module candidate\n")
 			uploads := 0
 			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/"
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/api/v1/agents/" + testBuildAgentID:
 					fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"maxframe","name":"MaxFrame"}}`, testBuildAgentID)
@@ -571,7 +588,7 @@ func TestCLIDeploymentNotApprovedDoesNotCreateOrReplayApproval(t *testing.T) {
 			mustWrite(t, filepath.Join(dir, "go.mod"), "module candidate\n")
 			uploads := 0
 			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/api/v1/agents/" + testBuildAgentID:
 					fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"candidate"}}`, testBuildAgentID)
@@ -626,7 +643,7 @@ func TestCLILoginPendingJSONOmitsCredentials(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("AIRLOCK_TOKEN", "")
 	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/auth/device/begin" {
 			t.Errorf("unexpected login request: %s", r.URL)
 		}
@@ -651,7 +668,7 @@ func TestCLIHostJSONRetainsRecoveryAndExit(t *testing.T) {
 			t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
 			t.Setenv("SOL_COMMAND_CONTROL_SOCKET", "")
 			posts := 0
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/hosts/"+fixtureHostID+"/shell" {
 					t.Errorf("unexpected request %s %s", r.Method, r.URL)
 				}
@@ -700,7 +717,7 @@ func TestCLIReadinessWaitPinsTaskWithoutRebasingSource(t *testing.T) {
 			dir := t.TempDir()
 			runtimeReads, mutations := 0, 0
 			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet {
 					mutations++
 				}
@@ -763,7 +780,7 @@ func TestCLIServingRevisionGuardDoesNotReconcileOrMutate(t *testing.T) {
 				t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 				t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
 				dir := t.TempDir()
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method != http.MethodGet {
 						t.Errorf("observation mutated: %s %s", r.Method, r.URL)
 					}
@@ -821,7 +838,7 @@ func TestCLIBuildWaitJSONOneDocument(t *testing.T) {
 			dir := t.TempDir()
 			observations, mutations := 0, 0
 			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet {
 					mutations++
 				}
@@ -881,7 +898,7 @@ func TestCLIRequestRawAndJSONBody(t *testing.T) {
 	body := "\xff\x00binary-body"
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
 	requests := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/agents/" + testBuildAgentID:
 			fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"maxframe","name":"MaxFrame"}}`, testBuildAgentID)
@@ -930,7 +947,7 @@ func TestCLIToolInvocationHumanAndJSON(t *testing.T) {
 	dir := t.TempDir()
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
 	posts := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/agents/" + testBuildAgentID:
 			fmt.Fprintf(w, `{"agent":{"id":%q,"name":"MaxFrame","slug":"maxframe"}}`, testBuildAgentID)
@@ -977,7 +994,7 @@ func TestCLIResourceToolsHumanAndMalformedJSON(t *testing.T) {
 			t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
 			t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 			dir := t.TempDir()
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != http.MethodGet {
 					t.Error("resource discovery mutated state")
 				}

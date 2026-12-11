@@ -69,8 +69,12 @@ type DeploymentInfo struct {
 	// Owner-authenticated gateway to this private preview with an anonymous app caller.
 	AnonymousViewUrl string             `protobuf:"bytes,31,opt,name=anonymous_view_url,json=anonymousViewUrl,proto3" json:"anonymous_view_url,omitempty"`
 	ImageRecovery    *ImageRecoveryInfo `protobuf:"bytes,32,opt,name=image_recovery,json=imageRecovery,proto3" json:"image_recovery,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Stable human navigation, available independently of a hosted conversation.
+	EnvironmentSettingsUrl string `protobuf:"bytes,33,opt,name=environment_settings_url,json=environmentSettingsUrl,proto3" json:"environment_settings_url,omitempty"`
+	ResourceSettingsUrl    string `protobuf:"bytes,34,opt,name=resource_settings_url,json=resourceSettingsUrl,proto3" json:"resource_settings_url,omitempty"`
+	SettingsUrl            string `protobuf:"bytes,35,opt,name=settings_url,json=settingsUrl,proto3" json:"settings_url,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *DeploymentInfo) Reset() {
@@ -325,6 +329,27 @@ func (x *DeploymentInfo) GetImageRecovery() *ImageRecoveryInfo {
 		return x.ImageRecovery
 	}
 	return nil
+}
+
+func (x *DeploymentInfo) GetEnvironmentSettingsUrl() string {
+	if x != nil {
+		return x.EnvironmentSettingsUrl
+	}
+	return ""
+}
+
+func (x *DeploymentInfo) GetResourceSettingsUrl() string {
+	if x != nil {
+		return x.ResourceSettingsUrl
+	}
+	return ""
+}
+
+func (x *DeploymentInfo) GetSettingsUrl() string {
+	if x != nil {
+		return x.SettingsUrl
+	}
+	return ""
 }
 
 type ImageRecoveryInfo struct {
@@ -1349,7 +1374,7 @@ var File_airlock_v1_deployments_proto protoreflect.FileDescriptor
 const file_airlock_v1_deployments_proto_rawDesc = "" +
 	"\n" +
 	"\x1cairlock/v1/deployments.proto\x12\n" +
-	"airlock.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x16airlock/v1/types.proto\"\xe9\v\n" +
+	"airlock.v1\x1a\x1cgoogle/protobuf/struct.proto\x1a\x16airlock/v1/types.proto\"\xfa\f\n" +
 	"\x0eDeploymentInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x15\n" +
 	"\x06app_id\x18\x02 \x01(\tR\x05appId\x12\x12\n" +
@@ -1386,7 +1411,10 @@ const file_airlock_v1_deployments_proto_rawDesc = "" +
 	"\x1dpending_candidate_revision_id\x18\x1d \x01(\tR\x1apendingCandidateRevisionId\x12R\n" +
 	"\x14browser_capabilities\x18\x1e \x01(\v2\x1f.airlock.v1.BrowserCapabilitiesR\x13browserCapabilities\x12,\n" +
 	"\x12anonymous_view_url\x18\x1f \x01(\tR\x10anonymousViewUrl\x12D\n" +
-	"\x0eimage_recovery\x18  \x01(\v2\x1d.airlock.v1.ImageRecoveryInfoR\rimageRecoveryB\n" +
+	"\x0eimage_recovery\x18  \x01(\v2\x1d.airlock.v1.ImageRecoveryInfoR\rimageRecovery\x128\n" +
+	"\x18environment_settings_url\x18! \x01(\tR\x16environmentSettingsUrl\x122\n" +
+	"\x15resource_settings_url\x18\" \x01(\tR\x13resourceSettingsUrl\x12!\n" +
+	"\fsettings_url\x18# \x01(\tR\vsettingsUrlB\n" +
 	"\n" +
 	"\b_runningB\x17\n" +
 	"\x15_applied_env_revisionB\x19\n" +

@@ -29,7 +29,7 @@ torrent/service.go
 ```
 
 Keep shared definitions in a non-`main` package so the agent and connector use
-the same Go values. `go tool air build` discovers immediate children, inspects
+the same Go values. `airlock build` discovers immediate children, inspects
 each native manifest, and cross-compiles every declared target with
 `CGO_ENABLED=0`.
 

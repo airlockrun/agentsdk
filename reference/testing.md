@@ -2,7 +2,7 @@
 
 ## Local unit tests
 
-`go tool air test` runs `go test -p=1 -count=1 ./...` without starting a database,
+`airlock test` runs `go test -p=1 -count=1 ./...` without starting a database,
 Docker, Deno or model. `air build` includes the same deterministic test step after
 generation. Default app source/tests cannot import SDK `agenttest`, `localruntime`
 or testcontainers: those imports fail before toolchain/build/test execution.

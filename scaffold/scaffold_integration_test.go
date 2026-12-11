@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/airlockrun/agentsdk/wire"
@@ -49,6 +50,9 @@ tool github.com/a-h/templ/cmd/templ
 	}
 	env := append(os.Environ(), "GOWORK=off", "DOCKER_HOST=unix:///nonexistent", "AIRLOCK_API_URL=", "AIRLOCK_AGENT_ID=", "AIRLOCK_AGENT_TOKEN=", "AIRLOCK_DB_URL=", "TEST_DB_URL=")
 	binary := filepath.Join(dir, "app")
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
 	sqlc := exec.Command("go", "run", "github.com/sqlc-dev/sqlc/cmd/sqlc@v"+SQLCVersion, "generate")
 	sqlc.Dir, sqlc.Env = dir, env
 	if output, err := sqlc.CombinedOutput(); err != nil {

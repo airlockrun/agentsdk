@@ -108,6 +108,9 @@ func validateExistingLogin(ctx context.Context, baseURL string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if _, err := checkLauncher(ctx, baseURL); err != nil {
+		return false, err
+	}
 	creds, err := loadCredentials()
 	if err != nil {
 		return false, err
@@ -181,7 +184,7 @@ func loginWithDeviceCode(ctx context.Context, baseURL string, openBrowser, wait 
 		}
 	}
 	if !wait {
-		fmt.Printf("After approving, run: go tool air login %s --check\n", baseURL)
+		fmt.Printf("After approving, run: airlock login %s --check\n", baseURL)
 		return nil
 	}
 	fmt.Println("Waiting for approval...")
@@ -220,13 +223,16 @@ func checkDeviceLogin(ctx context.Context, baseURL string) error {
 	if err != nil {
 		return err
 	}
+	if _, err := checkLauncher(ctx, baseURL); err != nil {
+		return err
+	}
 	creds, err := loadCredentials()
 	if err != nil {
 		return err
 	}
 	pending, ok := creds.PendingDeviceLogins[baseURL]
 	if !ok || pending.DeviceCode == "" {
-		return fmt.Errorf("no pending device login for %s; run go tool air login %s --no-wait", baseURL, baseURL)
+		return fmt.Errorf("no pending device login for %s; run airlock login %s --no-wait", baseURL, baseURL)
 	}
 	if time.Now().After(pending.ExpiresAt) {
 		if err := clearPendingDeviceLoginIfMatch(baseURL, pending.DeviceCode); err != nil {
@@ -307,6 +313,9 @@ func cmdLogout(args []string) error {
 	}
 	baseURL, err := canonicalAuthOrigin(args[0])
 	if err != nil {
+		return err
+	}
+	if _, err := checkLauncher(context.Background(), baseURL); err != nil {
 		return err
 	}
 	var hadSession bool
@@ -448,7 +457,7 @@ func saveLoginCredentialsForPending(baseURL, deviceCode, email, accessToken, ref
 	return mutateCredentials(context.Background(), func(creds *credentialsFile) error {
 		pending, ok := creds.PendingDeviceLogins[baseURL]
 		if !ok || pending.DeviceCode != deviceCode {
-			return fmt.Errorf("pending device login for %s changed while approval was being checked; run go tool air login %s --check", baseURL, baseURL)
+			return fmt.Errorf("pending device login for %s changed while approval was being checked; run airlock login %s --check", baseURL, baseURL)
 		}
 		creds.Sessions[baseURL] = credentialSession{Email: email, AccessToken: accessToken, RefreshToken: refreshToken}
 		delete(creds.PendingDeviceLogins, baseURL)
@@ -485,7 +494,7 @@ var errTokenNotManaged = errors.New("access token is not managed by the credenti
 var errRefreshUnavailable = errors.New("saved login has no refresh token")
 
 func (e *loginExpiredError) Error() string {
-	return fmt.Sprintf("login expired for %s; run go tool air login %s", e.baseURL, e.baseURL)
+	return fmt.Sprintf("login expired for %s; run airlock login %s", e.baseURL, e.baseURL)
 }
 
 func accessTokenForURL(ctx context.Context, baseURL string) (string, error) {
@@ -515,6 +524,9 @@ func accessTokenForURLAfterRejection(ctx context.Context, baseURL, rejectedAcces
 		}
 		return injectedToken, nil
 	}
+	if _, err := checkLauncher(ctx, baseURL); err != nil {
+		return "", err
+	}
 	opCtx, cancel := context.WithTimeout(ctx, authMutationTimeout)
 	defer cancel()
 	err = withCredentialsLock(opCtx, func(path string) error {
@@ -526,7 +538,11 @@ func accessTokenForURLAfterRejection(ctx context.Context, baseURL, rejectedAcces
 		if err != nil {
 			return err
 		}
-		if migrated {
+		secure, err := credentialFileSecure(path)
+		if err != nil {
+			return err
+		}
+		if migrated || !secure {
 			if err := writeCredentialsUnlocked(path, creds); err != nil {
 				return err
 			}
@@ -536,7 +552,7 @@ func accessTokenForURLAfterRejection(ctx context.Context, baseURL, rejectedAcces
 			if rejectedAccessToken != "" {
 				return errTokenNotManaged
 			}
-			return fmt.Errorf("not logged in to %s; run go tool air login %s", baseURL, baseURL)
+			return fmt.Errorf("not logged in to %s; run airlock login %s", baseURL, baseURL)
 		}
 		if rejectedAccessToken != "" && sess.AccessToken != rejectedAccessToken {
 			token = sess.AccessToken
@@ -551,7 +567,7 @@ func accessTokenForURLAfterRejection(ctx context.Context, baseURL, rejectedAcces
 			if rejectedAccessToken != "" {
 				return errRefreshUnavailable
 			}
-			return fmt.Errorf("saved login for %s cannot refresh its %s access token; run go tool air login %s --reauthenticate", baseURL, reason, baseURL)
+			return fmt.Errorf("saved login for %s cannot refresh its %s access token; run airlock login %s --reauthenticate", baseURL, reason, baseURL)
 		}
 		requestCtx, requestCancel := context.WithTimeout(opCtx, authRequestTimeout)
 		var resp airlockv1.RefreshResponse

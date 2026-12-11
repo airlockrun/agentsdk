@@ -1,6 +1,9 @@
 package agentsdk
 
-import "testing"
+import (
+	"mime"
+	"testing"
+)
 
 func TestAuthRequiredError(t *testing.T) {
 	err := &AuthRequiredError{
@@ -23,11 +26,12 @@ func TestResolveDisplayPart(t *testing.T) {
 	pngHeader := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 
 	tests := []struct {
-		name     string
-		input    DisplayPart
-		wantType DisplayPartType
-		wantMime string
-		wantFile string
+		name             string
+		input            DisplayPart
+		wantType         DisplayPartType
+		wantMime         string
+		wantFile         string
+		registryFilename bool
 	}{
 		{
 			name:     "png bytes infers image/png",
@@ -44,18 +48,32 @@ func TestResolveDisplayPart(t *testing.T) {
 			wantFile: "file.bin",
 		},
 		{
-			name:     "explicit mimeType infers type",
-			input:    DisplayPart{MimeType: "audio/mpeg"},
-			wantType: DisplayPartTypeAudio,
-			wantMime: "audio/mpeg",
-			wantFile: "audio.mp3",
+			name:             "explicit mimeType infers type",
+			input:            DisplayPart{MimeType: "audio/mpeg"},
+			wantType:         DisplayPartTypeAudio,
+			wantMime:         "audio/mpeg",
+			registryFilename: true,
 		},
 		{
-			name:     "explicit mimeType video",
-			input:    DisplayPart{MimeType: "video/mp4"},
+			name:             "explicit mimeType video",
+			input:            DisplayPart{MimeType: "video/mp4"},
+			wantType:         DisplayPartTypeVideo,
+			wantMime:         "video/mp4",
+			registryFilename: true,
+		},
+		{
+			name:     "explicit audio filename is independent of the MIME registry",
+			input:    DisplayPart{MimeType: "audio/mpeg", Filename: "recording.mp3"},
+			wantType: DisplayPartTypeAudio,
+			wantMime: "audio/mpeg",
+			wantFile: "recording.mp3",
+		},
+		{
+			name:     "source video filename is independent of the MIME registry",
+			input:    DisplayPart{MimeType: "video/mp4", Source: "clips/recording.mp4"},
 			wantType: DisplayPartTypeVideo,
 			wantMime: "video/mp4",
-			wantFile: "video.f4v", // mime.ExtensionsByType returns alphabetically
+			wantFile: "recording.mp4",
 		},
 		{
 			name:     "text-only part gets type text",
@@ -103,6 +121,19 @@ func TestResolveDisplayPart(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if tt.registryFilename {
+				// Synthesized names use the host registry's first extension,
+				// which must map back to this exact media type.
+				extensions, err := mime.ExtensionsByType(tt.wantMime)
+				if err != nil || len(extensions) == 0 {
+					t.Fatalf("MIME extensions for %q: %v, %v", tt.wantMime, extensions, err)
+				}
+				mediaType, _, err := mime.ParseMediaType(mime.TypeByExtension(extensions[0]))
+				if err != nil || mediaType != tt.wantMime {
+					t.Fatalf("extension %q maps to %q (%v), want %q", extensions[0], mediaType, err, tt.wantMime)
+				}
+				tt.wantFile = string(tt.wantType) + extensions[0]
+			}
 			p := tt.input
 			resolveDisplayPart(&p)
 			if p.Type != tt.wantType {
@@ -113,6 +144,10 @@ func TestResolveDisplayPart(t *testing.T) {
 			}
 			if p.Filename != tt.wantFile {
 				t.Errorf("Filename = %q, want %q", p.Filename, tt.wantFile)
+			}
+			resolveDisplayPart(&p)
+			if p.Type != tt.wantType || p.MimeType != tt.wantMime || p.Filename != tt.wantFile {
+				t.Errorf("repeated resolution changed type, MIME or filename: %+v", p)
 			}
 		})
 	}

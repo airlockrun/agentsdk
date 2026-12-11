@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -19,7 +18,7 @@ func TestPreviewSelectionIsolationCopyAndDefaults(t *testing.T) {
 	created := 0
 	targets := map[string]string{}
 	apps := map[string]string{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Error("unexpected credentials")
 		}
@@ -170,7 +169,7 @@ func TestOrdinaryCommandsResolveProductionWithoutTarget(t *testing.T) {
 	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 	resolved := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/v1/agents/" + testBuildAgentID:
 			fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"app"}}`, testBuildAgentID)

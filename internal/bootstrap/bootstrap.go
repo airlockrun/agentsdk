@@ -19,8 +19,9 @@ const (
 	goVersion  = "1.26.0"
 )
 
-// EnsureDir creates an absent directory and accepts only an empty directory or
-// an exact Airlock bootstrap module. It reports whether bootstrap files exist.
+// EnsureDir accepts an empty directory or exact Airlock bootstrap module, with
+// optional lock-only source coordination metadata. No other metadata is accepted.
+// It reports whether bootstrap module files exist.
 func EnsureDir(dir string) (bool, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -32,6 +33,17 @@ func EnsureDir(dir string) (bool, error) {
 		}
 		return false, fmt.Errorf("read %s: %w", dir, err)
 	}
+	filtered := entries[:0]
+	for _, entry := range entries {
+		if entry.Name() == ".airlock" {
+			if err := validateCoordinationDir(dir); err != nil {
+				return false, err
+			}
+			continue
+		}
+		filtered = append(filtered, entry)
+	}
+	entries = filtered
 	if len(entries) == 0 {
 		return false, nil
 	}
@@ -79,6 +91,53 @@ func EnsureDir(dir string) (bool, error) {
 		return false, fmt.Errorf("target directory %s is not empty: bootstrap go.mod does not require the Agent SDK", dir)
 	}
 	return true, nil
+}
+
+func validateCoordinationDir(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, path := range []string{".airlock", ".airlock/local", ".airlock/local/source-sync"} {
+		info, err := root.Lstat(path)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("bootstrap coordination path is not a directory: %s", path)
+		}
+		f, err := root.Open(path)
+		if err != nil {
+			return err
+		}
+		entries, readErr := f.ReadDir(-1)
+		closeErr := f.Close()
+		if readErr != nil {
+			return readErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+		want := "local"
+		if path == ".airlock/local" {
+			want = "source-sync"
+		}
+		if path == ".airlock/local/source-sync" {
+			want = "lock"
+		}
+		if len(entries) != 1 || entries[0].Name() != want {
+			return fmt.Errorf("target directory %s contains recovery or unexplained metadata; inspect it without deleting source", dir)
+		}
+	}
+	info, err := root.Lstat(".airlock/local/source-sync/lock")
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() != 0 {
+		return fmt.Errorf("target directory %s has an invalid source coordination lock", dir)
+	}
+	return nil
 }
 
 // InitializeDir writes a complete bootstrap go.mod into an empty directory.

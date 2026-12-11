@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -180,6 +181,19 @@ func ExtractArchive(r io.Reader, dst string) error {
 // state from archive metadata keeps verification portable to filesystems that
 // cannot represent Unix executable bits, including Windows.
 func ExtractArchiveState(r io.Reader, dst string) (string, error) {
+	return extractArchiveState(r, dst, math.MaxInt, math.MaxInt64)
+}
+
+// ExtractArchiveStateBounded verifies a canonical archive while bounding its
+// expanded regular-file count and bytes. Limits must both be positive.
+func ExtractArchiveStateBounded(r io.Reader, dst string, maxFiles int, maxBytes int64) (string, error) {
+	if maxFiles <= 0 || maxBytes <= 0 {
+		return "", fmt.Errorf("source extraction requires positive file and byte limits")
+	}
+	return extractArchiveState(r, dst, maxFiles, maxBytes)
+}
+
+func extractArchiveState(r io.Reader, dst string, maxFiles int, maxBytes int64) (string, error) {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return "", fmt.Errorf("open gzip: %w", err)
@@ -191,6 +205,7 @@ func ExtractArchiveState(r io.Reader, dst string) (string, error) {
 	tr := tar.NewReader(gz)
 	h := sha256.New()
 	previous := ""
+	files, total := 0, int64(0)
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -200,12 +215,17 @@ func ExtractArchiveState(r io.Reader, dst string) (string, error) {
 			return "", fmt.Errorf("read tar: %w", err)
 		}
 		rel := filepath.ToSlash(filepath.Clean(hdr.Name))
-		if rel == "." || rel == "" || strings.HasPrefix(rel, "/") || rel == ".." || strings.HasPrefix(rel, "../") || fixedExcluded(rel) {
+		if rel == "." || rel == "" || strings.HasPrefix(rel, "/") || rel == ".." || strings.HasPrefix(rel, "../") || !filepath.IsLocal(filepath.FromSlash(rel)) || strings.Contains(rel, "\\") || fixedExcluded(rel) {
 			return "", fmt.Errorf("source archive contains invalid path %q", hdr.Name)
 		}
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
 			return "", fmt.Errorf("source archive contains unsupported entry %s", rel)
 		}
+		files++
+		if files > maxFiles || hdr.Size < 0 || hdr.Size > maxBytes-total {
+			return "", fmt.Errorf("source archive exceeds expanded file or byte limits")
+		}
+		total += hdr.Size
 		if previous != "" && rel <= previous {
 			return "", fmt.Errorf("source archive entries are not in canonical order: %q after %q", rel, previous)
 		}

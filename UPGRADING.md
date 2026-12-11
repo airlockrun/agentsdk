@@ -17,7 +17,7 @@ per-installation inventory before update/adoption; never infer its revision from
 a global host counter. Failed selected transitions carry exact immutable inventory
 revisions too; acknowledgment reconciles failure and is not setup success.
 
-Use explicit `go tool air connectors update ... --adopt` only for an unverified
+Use explicit `airlock connectors update ... --adopt` only for an unverified
 installation, with the selected `--agent` and `--need`. Inspect matching CLI help
 in the app workspace before use. Omitted update settings preserve host-current
 settings at the fenced cutover. Contract matching does not guarantee data/settings
@@ -213,7 +213,7 @@ manifests require `envConfigProtocol: airlock.env-config.v1` under
 declared environment slots before startup hooks run. See
 [`reference/environment.md`](reference/environment.md).
 
-Use the unified `go tool air resources` CLI in scripts and developer instructions.
+Use the unified `airlock resources` CLI in scripts and developer instructions.
 Global resource addresses are `/name` or `/UUID`; app bindings use `target/slot`.
 Use `resources list [target]`, `resources inspect ADDRESS`, `resources request
 ADDRESS --path /path`, `resources mcp-tools ADDRESS`, `resources mcp-call ADDRESS

@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -103,9 +104,16 @@ func TestDiscoverConnectorsRejectsSymlinks(t *testing.T) {
 func TestInspectConnectorManifestBoundsStreams(t *testing.T) {
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "manifest")
-	script := "#!/bin/sh\nprintf '%*s' " + strconv.Itoa(protocol.MaxManifestBytes+1) + " ''\n"
-	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
+	if runtime.GOOS == "windows" {
+		binary += ".exe"
+	}
+	source := "package main\nimport (\"os\"; \"strings\")\nfunc main(){os.Stdout.WriteString(strings.Repeat(\" \", " + strconv.Itoa(protocol.MaxManifestBytes+1) + "))}\n"
+	main := filepath.Join(dir, "main.go")
+	if err := os.WriteFile(main, []byte(source), 0600); err != nil {
 		t.Fatal(err)
+	}
+	if output, err := exec.Command("go", "build", "-o", binary, main).CombinedOutput(); err != nil {
+		t.Fatalf("build native manifest fixture: %v %s", err, output)
 	}
 	if _, err := inspectConnectorManifest(dir, binary); err == nil || !strings.Contains(err.Error(), "exceeds") {
 		t.Fatalf("error = %v", err)

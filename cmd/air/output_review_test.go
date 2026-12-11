@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -99,7 +98,7 @@ func captureCLIReviewJourneys(t *testing.T) []reviewReceipt {
 				archiveState := ""
 				runtimeReads := 0
 				prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/"
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method != "GET" && r.Method != "HEAD" {
 						mutations++
 					}
@@ -182,7 +181,7 @@ func captureCLIReviewJourneys(t *testing.T) []reviewReceipt {
 						admitted = true
 						fmt.Fprint(w, `{}`)
 					case prefix + "production/env-vars":
-						fmt.Fprint(w, `{"envVars":[{"slug":"REGION","configured":true,"value":"eu","required":true}]}`)
+						fmt.Fprint(w, `{"envVars":[{"slug":"REGION","isSecret":false,"configured":true,"value":"eu","required":true}]}`)
 					case prefix + "production/env-vars/REGION":
 						fmt.Fprint(w, `{}`)
 					case prefix + "production/tools/report/invoke":

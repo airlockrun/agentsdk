@@ -16,15 +16,15 @@ const envTestAgentID = "11111111-1111-1111-1111-111111111111"
 
 func TestWorkspaceSettingsLinksUseBrowserURLOnly(t *testing.T) {
 	for _, test := range []struct{ name, workspace, kind, want string }{
-		{"environment", "https://public.example.test/chat/session?app=app", "production", "https://public.example.test/chat/session?app=app&settings=environment&target=production"},
-		{"preview", "https://public.example.test/chat/session?app=app", "personal_preview", "https://public.example.test/chat/session?app=app&settings=environment&target=runtime"},
+		{"environment", "https://public.example.test/actions/v1/apps.settings.open?section=environment", "production", "https://public.example.test/actions/v1/apps.settings.open?section=environment"},
+		{"preview", "https://public.example.test/actions/v1/apps.settings.open?section=environment", "personal_preview", "https://public.example.test/actions/v1/apps.settings.open?section=environment"},
 		{"absent", "", "production", ""},
 		{"relative", "/chat/session", "production", ""},
 		{"unsafe", "javascript:alert(1)", "production", ""},
 		{"userinfo", "https://secret:password@public.example.test/chat", "production", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			target := selectedDeployment{baseURL: "http://internal-api:8080", info: &airlockv1.DeploymentInfo{Id: "runtime", Kind: test.kind, WorkspaceUrl: test.workspace}}
+			target := selectedDeployment{baseURL: "http://internal-api:8080", info: &airlockv1.DeploymentInfo{Id: "runtime", Kind: test.kind, EnvironmentSettingsUrl: test.workspace}}
 			if got := envSettingsURL(target); got != test.want || strings.Contains(got, "internal-api") {
 				t.Fatalf("browser link: %q, want %q", got, test.want)
 			}
@@ -61,17 +61,17 @@ func TestEnvJSONMutationDoesNotGuessActivationOrReplay(t *testing.T) {
 			posts := 0
 			server := setupEnvCommand(t, func(w http.ResponseWriter, r *http.Request) {
 				if r.Method == http.MethodGet {
-					writeEnvVarList(t, w, &airlockv1.EnvVarInfo{Slug: "API_KEY", IsSecret: true})
+					writeEnvVarList(t, w, &airlockv1.EnvVarInfo{Slug: "REGION", IsSecret: false})
 					return
 				}
 				posts++
 				w.WriteHeader(status)
 				if status != http.StatusNoContent {
-					_, _ = w.Write([]byte(`{"error":"fixture failure with current-private-value"}`))
+					_, _ = w.Write([]byte(`{"error":"fixture failure"}`))
 				}
 			})
 			defer server.Close()
-			output, err := invokeFixture(t, "env", "set", "API_KEY", "current-private-value", "--json")
+			output, err := invokeFixture(t, "env", "set", "REGION", "current-private-value", "--json")
 			result := decodeResult(t, output)
 			if posts != 1 || strings.Contains(output, "current-private-value") || strings.Contains(output, testAccessToken) {
 				t.Fatalf("replayed configuration or leaked secret: %s", output)
@@ -82,10 +82,10 @@ func TestEnvJSONMutationDoesNotGuessActivationOrReplay(t *testing.T) {
 					t.Fatalf("guessed runtime activation: %v %s", err, output)
 				}
 			} else if status == http.StatusForbidden {
-				if err == nil || result.Error.Code != "permission_denied" || result.Operation.Admission != "blocked" || !strings.Contains(output, "[redacted]") {
+				if err == nil || result.Error.Code != "permission_denied" || result.Operation.Admission != "blocked" {
 					t.Fatalf("redaction lost permission denial: %v %s", err, output)
 				}
-			} else if err == nil || result.Error.Code != "effect_unknown" || result.Operation.Admission != "unknown" || !strings.Contains(output, "[redacted]") {
+			} else if err == nil || result.Error.Code != "effect_unknown" || result.Operation.Admission != "unknown" {
 				t.Fatalf("uncertain configuration contract: %v %s", err, output)
 			}
 			t.Logf("JSON stdout:\n%s", output)
@@ -156,14 +156,13 @@ func TestCmdEnvSecretMutationsDoNotPrintValues(t *testing.T) {
 		w.WriteHeader(http.StatusNoContent)
 	})
 	defer server.Close()
-	for _, args := range [][]string{{"set", "API_KEY", "do-not-print-this", "--target", "production"}, {"clear", "API_KEY", "--target", "production"}} {
-		output := captureCommandStdout(t, func() error { return cmdEnv(args) })
-		if strings.Contains(output, "do-not-print-this") || !strings.Contains(output, "to check whether a restart is needed") {
-			t.Fatalf("unsafe mutation output: %s", output)
-		}
+	output, err := captureCommandStdoutResult(t, func() error { return cmdEnv([]string{"set", "API_KEY", "do-not-print-this", "--target", "production"}) })
+	if err == nil || strings.Contains(output+err.Error(), "do-not-print-this") || mutations.Load() != 0 {
+		t.Fatalf("secret input accepted or reflected: %q, %v", output, err)
 	}
-	if mutations.Load() != 2 {
-		t.Fatal("secret set/clear did not reach the server")
+	output = captureCommandStdout(t, func() error { return cmdEnv([]string{"clear", "API_KEY", "--target", "production"}) })
+	if !strings.Contains(output, "to check whether a restart is needed") || mutations.Load() != 1 {
+		t.Fatal("explicit credential-free clear did not reach server")
 	}
 }
 
@@ -354,7 +353,7 @@ func setupEnvCommand(t *testing.T, envHandler http.HandlerFunc) *httptest.Server
 
 func writeEnvVarList(t *testing.T, w http.ResponseWriter, envVars ...*airlockv1.EnvVarInfo) {
 	t.Helper()
-	encoded, err := protojson.Marshal(&airlockv1.ListEnvVarsResponse{EnvVars: envVars})
+	encoded, err := (protojson.MarshalOptions{EmitUnpopulated: true}).Marshal(&airlockv1.ListEnvVarsResponse{EnvVars: envVars})
 	if err != nil {
 		t.Fatal(err)
 	}

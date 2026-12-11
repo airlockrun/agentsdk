@@ -17,16 +17,16 @@ Read the [Airlock documentation](https://airlock.run/docs/) for platform guides 
 go get github.com/airlockrun/agentsdk
 ```
 
-Requires Go 1.26+.
+Requires Go 1.26.12+.
 
 ## Air CLI
 
-`go tool air build` and `go tool air test` run deterministic generation/domain
-tests without provisioning Docker or a database. `go tool air preview` uploads
+`airlock build` and `airlock test` run deterministic generation/domain
+tests without provisioning Docker or a database. `airlock preview` uploads
 the complete source candidate and fixtures and starts your personal real Airlock
 app. General operations default to production; `--target preview` selects the
-saved preview per app/remote. `air preview` never changes that default. `--remote` selects the
-instance independently. `air run --local` is unsupported. Read
+saved preview per app/remote. `airlock preview` never changes that default. `--remote` selects the
+instance independently. `airlock run --local` is unsupported. Read
 [remote development](reference/remote-development.md) for commands, resource
 authority, fixture support and the current remote-suite boundary.
 
@@ -47,14 +47,14 @@ airlock clone existing-app --url https://airlock.example.com my-app
 Inside an agent repository, use the pinned tool for authoring and deployment:
 
 ```bash
-go tool air toolchain install
-go tool air build
-go tool air deploy -m "Describe this deployment"
-go tool air deploy list --limit 10
-go tool air deploy status --wait --timeout 10m --logs
-go tool air status --wait --timeout 10m
-go tool air inspect
-go tool air help preview
+airlock toolchain install
+airlock build
+airlock deploy -m "Describe this deployment"
+airlock deploy list --limit 10
+airlock deploy status --wait --timeout 10m --logs
+airlock status --wait --timeout 10m
+airlock inspect
+airlock help preview
 ```
 
 `deploy list [dir]` shows the newest builds with full build IDs, type, status,
@@ -65,8 +65,8 @@ conflict checks as source deployment, and use the saved login for that URL.
 They do not upload source, start builds, or check SDK compatibility. When a
 deployment accepted by this checkout finishes, status refreshes the canonical
 source ETag in `.airlock/local/agent.toml` without changing source files. Login
-refresh can update credentials outside the repository. `go tool air status`
-shows runtime readiness; `go tool air inspect` exposes detailed deployment identities.
+refresh can update credentials outside the repository. `airlock status`
+shows runtime readiness; `airlock inspect` exposes detailed deployment identities.
 
 Status shows build lifecycle, deployment phase, timestamps, source ref, errors,
 and job blockers. `--logs` adds persisted Docker and Sol logs. `--wait` polls
@@ -89,14 +89,14 @@ for directories with those names. Unknown and inapplicable flags are rejected.
 Direct resources use the same CLI locally and in hosted development:
 
 ```bash
-go tool air resources list
-go tool air resources inspect /personal_api
-go tool air resources request /personal_api --path /v1/items
-go tool air resources mcp-tools /personal_mcp
-go tool air resources mcp-call /personal_mcp --tool search --data '{"query":"airlock"}'
-go tool air resources list preview
-go tool air resources bind preview/api --resource /personal_api
-go tool air resources request production/api --path /v1/items
+airlock resources list
+airlock resources inspect /personal_api
+airlock resources request /personal_api --path /v1/items
+airlock resources mcp-tools /personal_mcp
+airlock resources mcp-call /personal_mcp --tool search --data '{"query":"airlock"}'
+airlock resources list preview
+airlock resources bind preview/api --resource /personal_api
+airlock resources request production/api --path /v1/items
 ```
 
 `request` calls an existing connection through Airlock's credential transport;
@@ -124,6 +124,59 @@ normal service authorization.
 
 Running `airlock` inside an agent repository delegates non-bootstrap commands
 to `go tool air`; the repository's `go.mod` remains the version source of truth.
+
+`airlock launcher-info` reports the local launcher version and retained-recovery
+protocol as one JSON object, without Go or a usable module. If a server advertises
+`minimumLauncherVersion`, connected commands verify both the installed PATH
+launcher and any separately invoking launcher before effects. The CLI reports
+these versions as compatibility hints, not identity or authorization. Missing or
+incompatible launchers receive an exact manual install command; no auto-update
+occurs. A server without a declared minimum imposes no launcher floor, including
+for ordinary direct `go tool air` calls. Deployment's workspace SDK compatibility
+check remains independent. Local help, version and retained recovery are not
+blocked by a server's launcher upgrade.
+
+For divergent source, explicitly use `airlock pull --merge`; resolve listed
+conflicts with `airlock recover --resolve`, test, then publish separately.
+One hidden `.airlock/local/source-sync` area retains one exact executable plus
+original source backups while work is unresolved. This temporarily costs the
+binary's size plus the original/result source snapshots. Restart reuses that
+binary, never copies one per receipt. Successful verified cleanup removes it.
+Local unresolved edits and retired receipts never auto-expire or get purged to
+enforce a size cap; inspect `airlock recover --status` when recovery is pending.
+
+An interrupted sync takes precedence over ordinary commands. Explicit
+`airlock recover [DIR]` runs only the journal-bound, checksum-verified executable,
+even if `go.mod` is absent or malformed. It does not repair the module, guess or
+download a version, automatically replay publication, or select an enclosing
+repository. Without pending recovery, fix malformed `go.mod` before ordinary
+commands; a missing module requires an agent repository. Executable cleanup has
+a launcher-after-child-exit path for Windows running-file restrictions. Native
+Windows directory-durability support remains a platform validation constraint;
+unsupported synchronization is an error, never a silently skipped durability gate.
+Use a global launcher release that includes `recover`; selecting a repository
+tool version does not upgrade the installed launcher. Upgrade that same launcher
+through the normal `go install .../cmd/airlock@VERSION` distribution before using
+source reconciliation. Recovery itself never downloads or replaces it.
+`pull --merge` verifies the recovery protocol before any source-sync mutations
+even when the server does not declare a launcher minimum. The designated combined
+launcher/recovery release is v0.15.0; install its exact tag only after publication
+is confirmed. A server requiring it must not ship before that publication and a
+clean-consumer install/recovery validation receipt.
+
+Source/binding writers, including ordinary pull and init/clone bootstrap tool
+selection, share the source-sync lock. The stable empty lock file is never
+deleted by failed initialization cleanup: its small lock-only directory remains
+safe to reuse. Bootstrap accepts exactly that coordination layout alongside an
+empty destination or valid bootstrap module. Recovery receipts, extra metadata,
+symlinks and user-modified lock bytes are not silently accepted or removed.
+
+Server reconciliation receipts are available for up to 30 days; their source
+revision pins last 31 days so recovery has a margin. Existing pack GC then adds
+its independent 24-hour grace. These limits apply to temporary reconciliation
+artifacts, not canonical/deployed source or local backups. Authorization changes
+and owner teardown still apply. An expired operation fails explicitly while
+preserving local files; it never silently restarts or publishes.
 
 For package-level SDK details and runtime contracts, read the
 [agentsdk reference](REFERENCE.md). Its focused companions cover
@@ -170,7 +223,7 @@ In a real agent you'd also call `RegisterTool`, `RegisterWebhook`, `RegisterJob`
 
 Agent repositories may also contain connector binaries under immediate
 `connectors/<slug>` directories. Shared contracts use
-`github.com/airlockrun/agentsdk/connector`; `go tool air build` validates each
+`github.com/airlockrun/agentsdk/connector`; `airlock build` validates each
 native manifest and cross-compiles its explicitly declared Linux, macOS, and
 Windows targets with `CGO_ENABLED=0`.
 
@@ -179,21 +232,21 @@ verifies the exact size and SHA-256 before executing a candidate. Connector
 binaries use framed stdin/stdout child transport and never hold an Airlock
 credential.
 
-Discover connectors alongside other authorized resources with `go tool air resources list`.
+Discover connectors alongside other authorized resources with `airlock resources list`.
 Use `resources inspect /NAME` (or `/UUID`) for readiness, host, artifact status and
 capabilities. `resources list preview` lists app slots, not global inventory;
 `resources inspect preview/SLOT` inspects a slot and `resources candidates preview/SLOT --type connector`
 finds compatible bindings. Binding/use does not grant installation management.
-`go tool air connectors inspect ID` diagnoses installation host/artifact/version
+`airlock connectors inspect ID` diagnoses installation host/artifact/version
 and management state; `hosts job`, `hosts request` and `hosts cancel` retain durable
 management observation and recovery.
 
 An authenticated operator with `manage` access to an enrolled host can run:
 
 ```sh
-go tool air hosts exec HOST_UUID --url https://airlock.example --cwd /srv -- /usr/bin/id
-go tool air connectors install --host HOST_UUID --agent APP_UUID --need sensor --artifact ARTIFACT_FILE_UUID --name Sensor
-go tool air connectors update --host HOST_UUID --connector CONNECTOR_UUID --agent APP_UUID --need sensor --artifact ARTIFACT_FILE_UUID
+airlock hosts exec HOST_UUID --url https://airlock.example --cwd /srv -- /usr/bin/id
+airlock connectors install --host HOST_UUID --agent APP_UUID --need sensor --artifact ARTIFACT_FILE_UUID --name Sensor
+airlock connectors update --host HOST_UUID --connector CONNECTOR_UUID --agent APP_UUID --need sensor --artifact ARTIFACT_FILE_UUID
 ```
 
 Host targets are exact canonical UUIDs, not hostnames. Installation requires an
@@ -230,13 +283,13 @@ same-executable settings updates; an older ready inventory is insufficient.
 the existing settings. Progress goes to stderr. `--json` emits the generated job
 response on stdout; terminal failures still return a nonzero status.
 `--no-wait` returns the durable job identity without claiming installed/updated
-state. `go tool air hosts job JOB_UUID` inspects a management job (`--wait` waits
+state. `airlock hosts job JOB_UUID` inspects a management job (`--wait` waits
 for its terminal status; connector inventory verification belongs to install/update).
 Interrupting observation does not cancel a remote job; its server deadline and
 host lease rules remain active. Observation failures never resubmit commands or
 connector lifecycle operations automatically.
 
-`go tool air hosts cancel JOB_UUID` requests fenced cancellation (`--wait` observes
+`airlock hosts cancel JOB_UUID` requests fenced cancellation (`--wait` observes
 settlement). This does not undo effects or assert that a remote process has already
 stopped. Hosts must report management protocol version 2 to accept management work;
 the WSS transport remains `airlock.host.v2` and connector child protocol remains V1.
@@ -250,7 +303,7 @@ Every command/install/update admission sends a UUID request identity. The CLI
 prints it before submitting. Preserve `--request-id UUID` and the exact arguments
 after a timeout or lost response; repeating that identity/body returns the original
 durable job, not another execution. A changed payload/host with the same caller's
-identity is a conflict. `go tool air hosts request HOST_UUID REQUEST_UUID --json`
+identity is a conflict. `airlock hosts request HOST_UUID REQUEST_UUID --json`
 recovers a committed admission without needing settings or stdin again. A 404
 means not observed, not permission to submit another UUID: an in-flight admission
 can still commit. Host history includes unresolved work beyond its recent window;

@@ -23,11 +23,13 @@ var (
 )
 
 type httpStatusError struct {
-	StatusCode  int
-	Status      string
-	Message     string
-	Detail      string
-	AccessToken string
+	StatusCode         int
+	Status             string
+	Message            string
+	Detail             string
+	AccessToken        string
+	Code               string
+	SourceBaseConflict *airlockv1.SourceBaseConflict
 }
 
 func (e *httpStatusError) Error() string {
@@ -89,6 +91,10 @@ func doProto(ctx context.Context, baseURL, method, path, token string, in proto.
 }
 
 func doProtoOnce(ctx context.Context, baseURL, method, path, token string, body []byte, hasBody bool, out proto.Message) error {
+	observation, err := checkLauncher(ctx, baseURL)
+	if err != nil {
+		return err
+	}
 	var reader io.Reader
 	if hasBody {
 		reader = bytes.NewReader(body)
@@ -100,6 +106,7 @@ func doProtoOnce(ctx context.Context, baseURL, method, path, token string, body 
 	if hasBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	observation.Headers(req.Header)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -145,7 +152,7 @@ func rejectedAccessToken(err error, fallback string) string {
 func newHTTPStatusError(statusCode int, status string, body []byte) error {
 	var er airlockv1.ErrorResponse
 	if err := protoUnmarshal.Unmarshal(body, &er); err == nil && er.Error != "" {
-		return &httpStatusError{StatusCode: statusCode, Status: status, Message: er.Error, Detail: er.Detail}
+		return &httpStatusError{StatusCode: statusCode, Status: status, Message: er.Error, Detail: er.Detail, Code: er.Code, SourceBaseConflict: er.SourceBaseConflict}
 	}
 	return &httpStatusError{StatusCode: statusCode, Status: status, Message: strings.TrimSpace(string(body))}
 }
@@ -181,11 +188,16 @@ func requestOrigin(u *url.URL) (string, error) {
 }
 
 func doAuthenticatedHTTP(ctx context.Context, baseURL, token string, newRequest func(string) (*http.Request, error)) (*http.Response, error) {
+	observation, err := checkLauncher(ctx, baseURL)
+	if err != nil {
+		return nil, err
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		req, err := newRequest(token)
 		if err != nil {
 			return nil, err
 		}
+		observation.Headers(req.Header)
 		resp, err := requestClient(req, token).Do(req)
 		if err != nil {
 			return nil, err

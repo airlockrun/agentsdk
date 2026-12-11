@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"golang.org/x/mod/modfile"
 
 	"github.com/airlockrun/agentsdk/remote"
+	"github.com/airlockrun/agentsdk/sourcebundle"
 	"github.com/airlockrun/agentsdk/wire"
 
 	"google.golang.org/protobuf/proto"
@@ -43,20 +45,6 @@ type cliWarning struct {
 	Message string `json:"message"`
 }
 
-type redactedCLIError struct {
-	cause  error
-	secret string
-}
-
-func (e *redactedCLIError) Error() string {
-	if e.secret == "" {
-		return e.cause.Error()
-	}
-	return strings.ReplaceAll(e.cause.Error(), e.secret, "[redacted]")
-}
-
-func (e *redactedCLIError) Unwrap() error { return e.cause }
-
 type cliOperation struct {
 	Kind                string `json:"kind"`
 	Admission           string `json:"admission"`
@@ -66,6 +54,7 @@ type cliOperation struct {
 	RequestedSlug       string `json:"requestedSlug,omitempty"`
 	RequestedName       string `json:"requestedName,omitempty"`
 	RuntimeID           string `json:"runtimeId,omitempty"`
+	ResourceID          string `json:"resourceId,omitempty"`
 	Target              string `json:"target,omitempty"`
 	RequestID           string `json:"requestId,omitempty"`
 	LockID              string `json:"lockId,omitempty"`
@@ -381,6 +370,18 @@ func invokeCLI(args []string, stdout *os.File) error {
 		if errors.As(err, &stale) {
 			code = "source_conflict"
 		}
+		if errors.Is(err, errSourceConflicted) {
+			code = "source_conflicts"
+		}
+		if errors.Is(err, errSourceTargetAdvanced) {
+			code = "source_target_advanced"
+		}
+		if errors.Is(err, sourcebundle.ErrSyncLocalChanged) {
+			code = "source_local_changed"
+		}
+		if statusError != nil && statusError.Code == "source_base_conflict" && statusError.SourceBaseConflict != nil {
+			code = "source_base_conflict"
+		}
 		var deploymentFailure *deploymentTaskFailure
 		if errors.As(err, &deploymentFailure) {
 			code = "deployment_failed"
@@ -475,11 +476,14 @@ func helpActionFor(executable, cwd, topic string) cliAction {
 	}
 	if action.Executable == "" {
 		clean := filepath.ToSlash(executable)
-		if strings.Contains(clean, "/go-build") || strings.Contains(clean, "/.cache/") || strings.HasSuffix(clean, ".test") {
+		if strings.Contains(clean, "/go-build") || strings.Contains(clean, "/.cache/") || strings.HasSuffix(clean, ".test") || strings.HasSuffix(clean, ".test.exe") {
 			return cliAction{}
 		}
 		info, err := os.Stat(executable)
-		if err != nil || !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
+		if err != nil || !info.Mode().IsRegular() {
+			return cliAction{}
+		}
+		if _, err := exec.LookPath(executable); err != nil {
 			return cliAction{}
 		}
 		action.Executable = executable
@@ -521,6 +525,8 @@ func admissionFailure(err error) error {
 		}
 	} else if errors.As(err, &stale) {
 		invocationOutput.Operation.Admission = "rejected"
+	} else if httpErr != nil && httpErr.Code == "source_base_conflict" && httpErr.SourceBaseConflict != nil {
+		invocationOutput.Operation.Admission = "rejected"
 	}
 	return err
 }
@@ -561,6 +567,14 @@ func selectedAction(s selectedDeployment, command, message string, extra ...stri
 // app/target coordinates independently of mutable local selection.
 func humanSelectedAction(s selectedDeployment, command string, extra ...string) cliAction {
 	action := selectedAction(s, command, "", extra...)
+	action.Executable = "airlock"
+	toolIndex := 0
+	if s.flags.dir != "" && s.flags.dir != "." {
+		toolIndex = 2
+	}
+	// Human instructions use the installed launcher. Machine actions retain
+	// their exact native Go-tool invocation and application coordinates.
+	action.Args = append(action.Args[:toolIndex], action.Args[toolIndex+2:]...)
 	binding, _, err := loadAgentBinding(s.flags.dir)
 	if err != nil {
 		return action
@@ -576,7 +590,6 @@ func humanSelectedAction(s selectedDeployment, command string, extra ...string) 
 	if s.flags.dir != "" && s.flags.dir != "." {
 		args = append(args, "-C", s.flags.dir)
 	}
-	args = append(args, "tool", "air")
 	args = append(args, strings.Fields(command)...)
 	args = append(args, "--remote", s.remoteName)
 	if !exactBinding {

@@ -6,7 +6,6 @@ import (
 	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -18,7 +17,7 @@ func TestNativeApplicationBindingUsesTargetConfiguration(t *testing.T) {
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 	prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
 	puts := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Error("lost authenticated configuration caller")
 		}
@@ -82,7 +81,7 @@ func TestResourceDiscoverySeparationJourneys(t *testing.T) {
 				t.Setenv("SOL_COMMAND_CONTROL_SOCKET", "")
 				root := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
 				resource := fmt.Sprintf(`{"id":%q,"type":"connector","slug":"torrent","displayName":"Torrent host","hostId":%q,"authorized":true,"capabilities":["view","use"],"connectorStatus":{"readiness":"ready","artifactVersion":"1.2.3"}}`, fixtureJobID, fixtureHostID)
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.Method != "GET" {
 						t.Errorf("discovery mutated: %s", r.Method)
 					}
@@ -182,7 +181,7 @@ func TestResourceBindingCLI(t *testing.T) {
 		t.Run(typ, func(t *testing.T) {
 			bound := false
 			root := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 					t.Error("binding lost operator credential")
 				}
@@ -249,7 +248,7 @@ func TestResourceChangeDiagnosticsUseReadOnlyExactTarget(t *testing.T) {
 	t.Chdir(t.TempDir())
 	root := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
 	diagnostics := 0
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 			t.Error("diagnostics lost read-only operator scope", r.Method, r.URL.Path)
 		}
@@ -356,7 +355,7 @@ func TestHostedResourceRemoteDoesNotForwardCredential(t *testing.T) {
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 	t.Chdir(t.TempDir())
 	called := false
-	foreign := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
+	foreign := newCLITestServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { called = true }))
 	defer foreign.Close()
 	if err := cmdResources([]string{"list", "--url", foreign.URL}); err == nil {
 		t.Fatal("foreign host accepted")
@@ -372,20 +371,22 @@ func TestHostedResourceRemoteDoesNotForwardCredential(t *testing.T) {
 }
 
 func TestResolveResourceRemoteLogin(t *testing.T) {
+	server := newCLITestServer(http.NotFoundHandler())
+	defer server.Close()
 	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	if err := saveLoginCredentials("https://operator.example", "user@example.com", testAccessToken, ""); err != nil {
+	if err := saveLoginCredentials(server.URL, "user@example.com", testAccessToken, ""); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
 	binding := agentBinding{}
-	binding.putRemote("operator", agentRemoteBinding{AirlockURL: "https://operator.example"})
+	binding.putRemote("operator", agentRemoteBinding{AirlockURL: server.URL})
 	if err := writeAgentBinding(dir, binding); err != nil {
 		t.Fatal(err)
 	}
 	base, token, err := resolveUserRemote(t.Context(), targetFlags{dir: dir, remote: "operator"})
-	if err != nil || base != "https://operator.example" || token != testAccessToken {
+	if err != nil || base != server.URL || token != testAccessToken {
 		t.Fatalf("login resource selection failed: %v", err)
 	}
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "build-token")
@@ -412,7 +413,7 @@ func TestResourceOperatorCommands(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			called := false
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				called = true
 				if strings.HasPrefix(r.URL.Path, "/api/v1/resources/resolve/") {
 					typ := "connection"

@@ -233,7 +233,7 @@ func ensureDeploySDKVersion(ctx context.Context, baseURL, token string) (*airloc
 	if commandImport == "" {
 		commandImport = "github.com/airlockrun/agentsdk/cmd/air"
 	}
-	return nil, fmt.Errorf("Airlock uses agentsdk v%s, but this air CLI is v%s; update this repo, validate the build, then rerun deploy:\n  go get -tool %s@v%s\n  go tool air update\n  go tool air build", serverVersion, localVersion, commandImport, serverVersion)
+	return nil, fmt.Errorf("Airlock uses agentsdk v%s, but this air CLI is v%s; update this repo, validate the build, then rerun deploy:\n  go get -tool %s@v%s\n  airlock update\n  airlock build", serverVersion, localVersion, commandImport, serverVersion)
 }
 
 func deployAgentBaseImage(dir, serverImage string) (string, error) {
@@ -396,7 +396,7 @@ func (e *agentBindingMismatchError) Error() string {
 func explainDeployTargetError(ctx context.Context, baseURL, token, remoteName, dir, requested string, binding agentRemoteBinding, err error) error {
 	var mismatch *agentBindingMismatchError
 	if errors.As(err, &mismatch) {
-		return fmt.Errorf("remote %q is bound to %s (%s), but --agent resolved to %s (%s).\n\nNo source was uploaded, and this workspace was not rebound. To target the different agent intentionally, run from %s:\n  go tool air remote unbind %s\n  go tool air deploy --remote %s --agent %s -m \"Describe this deployment\"\n\nOr keep this binding and choose a different --remote name", remoteName, mismatch.boundSlug, mismatch.boundID, mismatch.resolvedSlug, mismatch.resolvedID, dir, remoteName, remoteName, mismatch.resolvedID)
+		return fmt.Errorf("remote %q is bound to %s (%s), but --agent resolved to %s (%s).\n\nNo source was uploaded, and this workspace was not rebound. To target the different agent intentionally, run from %s:\n  airlock remote unbind %s\n  airlock deploy --remote %s --agent %s -m \"Describe this deployment\"\n\nOr keep this binding and choose a different --remote name", remoteName, mismatch.boundSlug, mismatch.boundID, mismatch.resolvedSlug, mismatch.resolvedID, dir, remoteName, remoteName, mismatch.resolvedID)
 	}
 
 	usesBoundID := binding.AgentID != "" && (requested == "" || requested == binding.AgentID)
@@ -429,7 +429,7 @@ func explainCreateAgentError(ctx context.Context, baseURL, token, remoteName, di
 	if agent == nil {
 		return fmt.Errorf("Airlock reports that agent slug %q is already in use, but no accessible agent with that slug is visible to this account.\n\nNo agent was created. Choose a different --slug or ask an Airlock administrator for access", slug)
 	}
-	return fmt.Errorf("Airlock already has an accessible agent using slug %q (%s). No agent was created.\n\nTo deploy this workspace to that agent intentionally, run from %s:\n  go tool air deploy --remote %s --url %s --agent %s -m \"Describe this deployment\"\n\nOtherwise choose a different --slug", slug, agent.GetId(), dir, remoteName, baseURL, agent.GetId())
+	return fmt.Errorf("Airlock already has an accessible agent using slug %q (%s). No agent was created.\n\nTo deploy this workspace to that agent intentionally, run from %s:\n  airlock deploy --remote %s --url %s --agent %s -m \"Describe this deployment\"\n\nOtherwise choose a different --slug", slug, agent.GetId(), dir, remoteName, baseURL, agent.GetId())
 }
 
 func missingBoundAgentError(ctx context.Context, baseURL, token, remoteName, dir string, binding agentRemoteBinding, newlyBound bool) error {
@@ -441,7 +441,7 @@ func missingBoundAgentError(ctx context.Context, baseURL, token, remoteName, dir
 		detail = fmt.Sprintf("\n\nAirlock could not check whether another agent uses the saved slug %q: %v", binding.Slug, lookupErr)
 	case replacement != nil && replacement.GetId() != binding.AgentID:
 		detail = fmt.Sprintf("\n\nA different accessible agent now uses slug %q:\n  Bound agent ID: %s\n  Current agent ID: %s\n\nThe CLI will not deploy to the different agent automatically", binding.Slug, binding.AgentID, replacement.GetId())
-		nextDeploy = fmt.Sprintf("\n\nThen deploy to the different agent intentionally:\n  go tool air deploy --remote %s --agent %s -m \"Describe this deployment\"\n\nOr create a new agent with a different slug:\n  go tool air deploy --remote %s --create --slug <new-slug> -m \"Describe this deployment\"", remoteName, replacement.GetId(), remoteName)
+		nextDeploy = fmt.Sprintf("\n\nThen deploy to the different agent intentionally:\n  airlock deploy --remote %s --agent %s -m \"Describe this deployment\"\n\nOr create a new agent with a different slug:\n  airlock deploy --remote %s --create --slug <new-slug> -m \"Describe this deployment\"", remoteName, replacement.GetId(), remoteName)
 	case binding.Slug != "":
 		detail = fmt.Sprintf("\n\nNo different accessible agent using the saved slug %q was found. The slug may still be unavailable to this account", binding.Slug)
 	}
@@ -450,14 +450,14 @@ func missingBoundAgentError(ctx context.Context, baseURL, token, remoteName, dir
 		createSlug = "<slug>"
 	}
 	if nextDeploy == "" {
-		nextDeploy = fmt.Sprintf("\n\nThen create a new agent:\n  go tool air deploy --remote %s --create --slug %s -m \"Describe this deployment\"\n\nOr bind to an existing agent:\n  go tool air deploy --remote %s --agent <slug-or-id> -m \"Describe this deployment\"", remoteName, createSlug, remoteName)
+		nextDeploy = fmt.Sprintf("\n\nThen create a new agent:\n  airlock deploy --remote %s --create --slug %s -m \"Describe this deployment\"\n\nOr bind to an existing agent:\n  airlock deploy --remote %s --agent <slug-or-id> -m \"Describe this deployment\"", remoteName, createSlug, remoteName)
 	}
 	bindingState := "this workspace was not rebound"
 	if newlyBound {
 		bindingState = "this workspace remains locally bound to the missing agent"
 	}
 
-	return fmt.Errorf("the agent bound to remote %q no longer exists in Airlock.\n\n  Agent: %s (%s)\n  Airlock: %s%s\n\nNo source was uploaded, and %s. If the deletion was intentional, run from %s:\n  go tool air remote unbind %s%s", remoteName, binding.Slug, binding.AgentID, baseURL, detail, bindingState, dir, remoteName, nextDeploy)
+	return fmt.Errorf("the agent bound to remote %q no longer exists in Airlock.\n\n  Agent: %s (%s)\n  Airlock: %s%s\n\nNo source was uploaded, and %s. If the deletion was intentional, run from %s:\n  airlock remote unbind %s%s", remoteName, binding.Slug, binding.AgentID, baseURL, detail, bindingState, dir, remoteName, nextDeploy)
 }
 
 func visibleAgentBySlug(ctx context.Context, baseURL, token, slug string) (*airlockv1.AgentInfo, error) {

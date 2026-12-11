@@ -6,7 +6,6 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -179,9 +178,11 @@ func TestExtractSQLCBinary(t *testing.T) {
 }
 
 func TestCmdInitSmoke(t *testing.T) {
+	server := newCLITestServer(http.NotFoundHandler())
+	defer server.Close()
 	dir := filepath.Join(t.TempDir(), "myagent")
 	var tidied bool
-	if err := runInit([]string{dir, "--url", "https://airlock.example.com/"}, func(dir string) error {
+	if err := runInit([]string{dir, "--url", server.URL + "/"}, func(dir string) error {
 		tidied = true
 		return os.WriteFile(filepath.Join(dir, "go.sum"), []byte("checksums\n"), 0o644)
 	}); err != nil {
@@ -200,7 +201,7 @@ func TestCmdInitSmoke(t *testing.T) {
 		t.Fatalf("loadAgentBinding: %v", err)
 	}
 	remote, hasRemote := b.remote(defaultRemoteName)
-	if !ok || !hasRemote || b.DefaultRemote != defaultRemoteName || remote.AirlockURL != "https://airlock.example.com" {
+	if !ok || !hasRemote || b.DefaultRemote != defaultRemoteName || remote.AirlockURL != server.URL {
 		t.Fatalf("binding = %#v, %v", b, ok)
 	}
 }
@@ -516,7 +517,7 @@ func TestUsageIncludesVersion(t *testing.T) {
 	if err := printHelp(&out, "env set", false); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "air env set SLUG VALUE") {
+	if !strings.Contains(out.String(), "airlock env set SLUG VALUE") {
 		t.Fatalf("usage does not document env commands:\n%s", out.String())
 	}
 }
@@ -580,7 +581,7 @@ func TestDeployCreateRejectsBoundRemoteWithRetryInstruction(t *testing.T) {
 func TestEnsureDeploySDKVersion(t *testing.T) {
 	t.Run("accepts matching version", func(t *testing.T) {
 		const agentBaseImage = "ghcr.io/airlockrun/airlock-agent-base:v0.6.3"
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/api/v1/agent-sdk" {
 				t.Fatalf("unexpected path %s", r.URL.Path)
 			}
@@ -610,7 +611,7 @@ func TestEnsureDeploySDKVersion(t *testing.T) {
 			t.Fatalf("agentsdk.Version = %q, want semantic version", agentsdk.Version)
 		}
 		compatibleVersion := parts[0] + "." + parts[1] + ".0-alpha.1"
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"version":"` + compatibleVersion + `"}`))
 		}))
@@ -622,7 +623,7 @@ func TestEnsureDeploySDKVersion(t *testing.T) {
 	})
 
 	t.Run("rejects mismatched version", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.Write([]byte(`{"version":"9.9.9","commandImport":"github.com/airlockrun/agentsdk/cmd/air"}`))
 		}))
@@ -636,8 +637,8 @@ func TestEnsureDeploySDKVersion(t *testing.T) {
 			"Airlock uses agentsdk v9.9.9",
 			"this air CLI is v" + agentsdk.Version,
 			"go get -tool github.com/airlockrun/agentsdk/cmd/air@v9.9.9",
-			"go tool air update",
-			"go tool air build",
+			"airlock update",
+			"airlock build",
 		} {
 			if !strings.Contains(err.Error(), want) {
 				t.Fatalf("error %q missing %q", err, want)
@@ -836,7 +837,7 @@ func TestCleanGeneratedDBFilesPreservesDocGo(t *testing.T) {
 
 func TestResolveAgentTargetRefreshesBindingSlug(t *testing.T) {
 	const id = "11111111-1111-1111-1111-111111111111"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/agents/"+id {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
@@ -857,7 +858,7 @@ func TestResolveAgentTargetRefreshesBindingSlug(t *testing.T) {
 func TestResolveAgentTargetFailsOnBindingIDMismatch(t *testing.T) {
 	const boundID = "11111111-1111-1111-1111-111111111111"
 	const realID = "22222222-2222-2222-2222-222222222222"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/agents" {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
@@ -874,7 +875,7 @@ func TestResolveAgentTargetFailsOnBindingIDMismatch(t *testing.T) {
 
 func TestResolveAgentTargetDoesNotInheritUnboundSourceState(t *testing.T) {
 	const id = "22222222-2222-2222-2222-222222222222"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/agents" {
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}
@@ -897,7 +898,7 @@ func TestResolveAgentTargetDoesNotInheritUnboundSourceState(t *testing.T) {
 func TestResolveAgentTargetRejectsWrongUUIDResponse(t *testing.T) {
 	const requestedID = "11111111-1111-1111-1111-111111111111"
 	const returnedID = "22222222-2222-2222-2222-222222222222"
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"agent":{"id":"` + returnedID + `","slug":"other"}}`))
 	}))

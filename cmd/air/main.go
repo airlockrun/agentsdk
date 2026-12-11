@@ -4,9 +4,9 @@
 //
 //	air init <dir>               scaffold a new agent into <dir>
 //	air update [dir]             reconcile module pins, managed files, and toolchain
-//	go tool air toolchain install
+//	airlock toolchain install
 //	                             install the pinned build toolchain
-//	go tool air build            run the local build chain
+//	airlock build            run the local build chain
 //	air login <airlock-url>      store CLI credentials outside the repo
 //	air logout <airlock-url>     revoke and remove CLI credentials
 //	air deploy -m "Fix retries"  upload this repo's source and start a build
@@ -24,6 +24,7 @@ import (
 	"archive/tar"
 	"archive/zip"
 	"compress/gzip"
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -60,8 +61,14 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "_recover-source" {
+		return cmdSourceRecovery(args[1:])
+	}
 	if path, ok := helpRequest(args); ok {
 		return printHelp(os.Stdout, path, false)
+	}
+	if err := rejectSecretConfigurationArgs(args); err != nil {
+		return err
 	}
 	args = normalizeOptions(args)
 	if command, consumed, ok := findPublicCommand(args); ok {
@@ -71,7 +78,7 @@ func run(args []string) error {
 	} else if len(args) > 0 && knownHelp(args[0]) {
 		if len(args) > 1 {
 			if args[0] == "connectors" {
-				return fmt.Errorf("unknown connectors subcommand %q; discover resources with 'go tool air resources list' (global) or 'go tool air resources list preview' (app slots); run 'air help connectors' for installation management", args[1])
+				return fmt.Errorf("unknown connectors subcommand %q; discover resources with 'airlock resources list' (global) or 'airlock resources list preview' (app slots); run 'airlock help connectors' for installation management", args[1])
 			}
 			return fmt.Errorf("unknown %s subcommand %q; run 'air help %s'", args[0], args[1], args[0])
 		}
@@ -80,6 +87,17 @@ func run(args []string) error {
 	if len(args) == 0 {
 		_ = printHelp(os.Stderr, "", false)
 		return errors.New("no subcommand given")
+	}
+
+	if err := preflightLauncher(args); err != nil {
+		return err
+	}
+	writer, err := lockWorkspaceCommand(args)
+	if err != nil {
+		return err
+	}
+	if writer != nil {
+		defer writer.Close()
 	}
 
 	switch args[0] {
@@ -138,7 +156,7 @@ func run(args []string) error {
 	case "resources":
 		return cmdResources(args[1:])
 	case "pull":
-		return cmdPull(args[1:])
+		return cmdPullCLI(args[1:])
 	case "clone":
 		return cmdClone(args[1:])
 	case "remote":
@@ -214,7 +232,20 @@ func runInit(args []string, tidy func(string) error) error {
 		return errors.New("init requires exactly one argument: the target directory")
 	}
 	dir := positional[0]
+	if f.url != "" {
+		if _, err := checkLauncher(context.Background(), f.url); err != nil {
+			return err
+		}
+	}
 
+	if _, err := bootstrap.EnsureDir(dir); err != nil {
+		return err
+	}
+	writer, err := lockSourceWriter(dir)
+	if err != nil {
+		return err
+	}
+	defer writer.Close()
 	if err := bootstrap.ResetDir(dir); err != nil {
 		return err
 	}
@@ -248,8 +279,8 @@ func runInit(args []string, tidy func(string) error) error {
 	fmt.Printf("  agentsdk: %s\n", f.agentSDKVersion)
 	fmt.Println("\nNext steps:")
 	fmt.Printf("  %s\n", shellCommand(cliAction{Executable: "cd", Args: []string{dir}}))
-	fmt.Println("  go tool air toolchain install   # install build tools + coding skills")
-	fmt.Println("  go tool air build")
+	fmt.Println("  airlock toolchain install   # install build tools + coding skills")
+	fmt.Println("  airlock build")
 	return nil
 }
 

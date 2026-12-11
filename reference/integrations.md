@@ -7,12 +7,12 @@ inspect safe metadata, or call HTTP/MCP providers without an app declaration or
 binding:
 
 ```bash
-go tool air resources list
-go tool air resources inspect /personal_spotify
-go tool air resources request /personal_spotify --path /v1/me/player/currently-playing
-go tool air resources inspect /personal_github
-go tool air resources mcp-tools /personal_github
-go tool air resources mcp-call /personal_github --tool search_repos --data '{"query":"airlock"}'
+airlock resources list
+airlock resources inspect /personal_spotify
+airlock resources request /personal_spotify --path /v1/me/player/currently-playing
+airlock resources inspect /personal_github
+airlock resources mcp-tools /personal_github
+airlock resources mcp-call /personal_github --tool search_repos --data '{"query":"airlock"}'
 ```
 
 `/name` uses the globally unique resource slug on the selected remote, not its
@@ -48,18 +48,18 @@ app binding or change resource settings to evade a direct-use restriction.
 
 ## Verify an app's declared slots
 
-Use the same `go tool air` commands from a bound local workspace or Airlock
+Use the same `airlock` commands from a bound local workspace or Airlock
 codegen to validate configured dependencies without retrieving their
 credentials:
 
 ```bash
-go tool air resources list preview
-go tool air resources inspect preview/spotify
-go tool air resources request preview/spotify --path /v1/me
-go tool air resources request production/spotify --path /v1/me
-go tool air resources mcp-tools preview/github
-go tool air resources mcp-call preview/github --tool search_repos --data '{"query":"airlock"}'
-go tool air resources mcp-probe https://example.com/mcp
+airlock resources list preview
+airlock resources inspect preview/spotify
+airlock resources request preview/spotify --path /v1/me
+airlock resources request production/spotify --path /v1/me
+airlock resources mcp-tools preview/github
+airlock resources mcp-call preview/github --tool search_repos --data '{"query":"airlock"}'
+airlock resources mcp-probe https://example.com/mcp
 ```
 
 `target/slot` selects a declared app slot, not a global resource name. The logical
@@ -83,8 +83,8 @@ calls require the existing production execution approval in hosted development;
 neither a global name nor an app-slot name grants authority.
 
 ```bash
-go tool air resources bind preview/spotify --resource /personal_spotify
-go tool air resources unbind preview/spotify
+airlock resources bind preview/spotify --resource /personal_spotify
+airlock resources unbind preview/spotify
 ```
 
 Binding compatibility and live resource use are checked by the host.
@@ -93,8 +93,8 @@ Binding compatibility and live resource use are checked by the host.
 Inspect the server's matching and other candidates before choosing a resource:
 
 ```bash
-go tool air resources candidates preview/spotify --type connection
-go tool air resources candidates preview/spotify --type connection --revision CANDIDATE_UUID
+airlock resources candidates preview/spotify --type connection
+airlock resources candidates preview/spotify --type connection --revision CANDIDATE_UUID
 ```
 
 Configuration differences require explicit human confirmation of the current
@@ -142,15 +142,15 @@ so one checkout can address production and development agents on the same or
 different instances:
 
 ```bash
-go tool air deploy --remote dev --url https://airlock.example.com --agent my-agent-dev -m "Configure development integrations"
-go tool air resources list preview --remote dev
-go tool air resources request preview/spotify --remote dev --path /v1/me
-go tool air resources mcp-tools preview/github --remote dev
+airlock deploy --remote dev --url https://airlock.example.com --agent my-agent-dev -m "Configure development integrations"
+airlock resources list preview --remote dev
+airlock resources request preview/spotify --remote dev --path /v1/me
+airlock resources mcp-tools preview/github --remote dev
 ```
 
 Selecting `dev` does not change `default_remote`. Subsequent deploys and pulls
 can use `--remote dev` without repeating the URL or agent. Run
-`go tool air remote default dev` only when `dev` should become the workspace
+`airlock remote default dev` only when `dev` should become the workspace
 default. An existing remote cannot be rebound to another URL or agent; use a
 different remote name so source synchronization state stays attached to one
 deployment target.

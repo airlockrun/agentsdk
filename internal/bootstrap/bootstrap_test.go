@@ -14,6 +14,10 @@ func TestEnsureDir(t *testing.T) {
 		wantErr       bool
 	}{
 		{name: "empty"},
+		{name: "coordination only", files: map[string]string{".airlock/local/source-sync/lock": ""}},
+		{name: "recovery journal", files: map[string]string{".airlock/local/source-sync/lock": "", ".airlock/local/source-sync/journal.json": "{}"}, wantErr: true},
+		{name: "unexplained metadata", files: map[string]string{".airlock/local/source-sync/lock": "", ".airlock/local/agent.toml": "retain"}, wantErr: true},
+		{name: "modified lock", files: map[string]string{".airlock/local/source-sync/lock": "retain"}, wantErr: true},
 		{
 			name: "bootstrap",
 			files: map[string]string{
@@ -63,6 +67,16 @@ func TestEnsureDir(t *testing.T) {
 				t.Fatalf("EnsureDir bootstrap = %v, want %v", got, tt.wantBootstrap)
 			}
 		})
+	}
+}
+
+func TestEnsureDirRejectsCoordinationSymlink(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, ".airlock")); err != nil {
+		t.Skipf("symlink creation unavailable: %v", err)
+	}
+	if _, err := EnsureDir(dir); err == nil {
+		t.Fatal("symlink accepted as coordination metadata")
 	}
 }
 
