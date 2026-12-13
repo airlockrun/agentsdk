@@ -4212,8 +4212,11 @@ type SystemSettingsInfo struct {
 	// model's compaction budget. Omitted updates preserve the persisted value.
 	BuildContextLimit   *int32 `protobuf:"varint,23,opt,name=build_context_limit,json=buildContextLimit,proto3,oneof" json:"build_context_limit,omitempty"`
 	RuntimeContextLimit *int32 `protobuf:"varint,24,opt,name=runtime_context_limit,json=runtimeContextLimit,proto3,oneof" json:"runtime_context_limit,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// Shared production/preview idle timeout in whole minutes, 1..153722867.
+	// The upper bound ensures exact Go duration representation. Omitted updates preserve it.
+	RuntimeIdleMinutes *int32 `protobuf:"varint,25,opt,name=runtime_idle_minutes,json=runtimeIdleMinutes,proto3,oneof" json:"runtime_idle_minutes,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *SystemSettingsInfo) Reset() {
@@ -4389,6 +4392,13 @@ func (x *SystemSettingsInfo) GetBuildContextLimit() int32 {
 func (x *SystemSettingsInfo) GetRuntimeContextLimit() int32 {
 	if x != nil && x.RuntimeContextLimit != nil {
 		return *x.RuntimeContextLimit
+	}
+	return 0
+}
+
+func (x *SystemSettingsInfo) GetRuntimeIdleMinutes() int32 {
+	if x != nil && x.RuntimeIdleMinutes != nil {
+		return *x.RuntimeIdleMinutes
 	}
 	return 0
 }
@@ -8817,7 +8827,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x1e\n" +
 	"\n" +
 	"subscribed\x18\x04 \x01(\bR\n" +
-	"subscribed\"\x8e\n" +
+	"subscribed\"\xde\n" +
 	"\n" +
 	"\x12SystemSettingsInfo\x12.\n" +
 	"\x13default_build_model\x18\x01 \x01(\tR\x11defaultBuildModel\x12,\n" +
@@ -8841,9 +8851,11 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x11codegen_max_steps\x18\x15 \x01(\x05R\x0fcodegenMaxSteps\x127\n" +
 	"\x18codegen_max_input_tokens\x18\x16 \x01(\x05R\x15codegenMaxInputTokens\x123\n" +
 	"\x13build_context_limit\x18\x17 \x01(\x05H\x00R\x11buildContextLimit\x88\x01\x01\x127\n" +
-	"\x15runtime_context_limit\x18\x18 \x01(\x05H\x01R\x13runtimeContextLimit\x88\x01\x01B\x16\n" +
+	"\x15runtime_context_limit\x18\x18 \x01(\x05H\x01R\x13runtimeContextLimit\x88\x01\x01\x125\n" +
+	"\x14runtime_idle_minutes\x18\x19 \x01(\x05H\x02R\x12runtimeIdleMinutes\x88\x01\x01B\x16\n" +
 	"\x14_build_context_limitB\x18\n" +
-	"\x16_runtime_context_limitJ\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14R\x1ftelegram_manager_bot_configuredR\x1dtelegram_manager_bot_usernameR\x1atelegram_manager_bot_error\"\xbd\x01\n" +
+	"\x16_runtime_context_limitB\x17\n" +
+	"\x15_runtime_idle_minutesJ\x04\b\x11\x10\x12J\x04\b\x12\x10\x13J\x04\b\x13\x10\x14R\x1ftelegram_manager_bot_configuredR\x1dtelegram_manager_bot_usernameR\x1atelegram_manager_bot_error\"\xbd\x01\n" +
 	"\x1eCreateManagedBotSessionRequest\x12\x17\n" +
 	"\aapp_ids\x18\x05 \x03(\tR\x06appIds\x12:\n" +
 	"\x19allow_system_capabilities\x18\x02 \x01(\bR\x17allowSystemCapabilities\x12%\n" +

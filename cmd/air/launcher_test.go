@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/airlockrun/agentsdk"
 	airlockv1 "github.com/airlockrun/agentsdk/internal/airlockv1"
 	"github.com/airlockrun/agentsdk/internal/launcher"
 )
@@ -122,13 +123,13 @@ func TestLauncherObservationMultipleServersAndRecovery(t *testing.T) {
 			var reports, effects atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.URL.Path == launcher.MetadataPath {
-					if r.Header.Get(launcher.VersionHeader) == "v0.15.0" {
+					if r.Header.Get(launcher.VersionHeader) == "v"+agentsdk.Version {
 						reports.Add(1)
 					}
 					fmt.Fprintf(w, `{"minimumLauncherVersion":%q}`, minimum)
 					return
 				}
-				if r.Header.Get(launcher.VersionHeader) != "v0.15.0" {
+				if r.Header.Get(launcher.VersionHeader) != "v"+agentsdk.Version {
 					t.Error("operation did not report installed version")
 				}
 				effects.Add(1)
@@ -209,7 +210,7 @@ func TestActualGoToolAndLauncherAdmission(t *testing.T) {
 				var effects, reports atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if r.URL.Path == launcher.MetadataPath {
-						if r.Header.Get(launcher.VersionHeader) == "v0.15.0" {
+						if r.Header.Get(launcher.VersionHeader) == "v"+agentsdk.Version {
 							reports.Add(1)
 						}
 						if minimum == "" {

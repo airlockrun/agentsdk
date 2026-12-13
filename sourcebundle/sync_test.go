@@ -1,6 +1,7 @@
 package sourcebundle
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -11,6 +12,136 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestSourceSyncResolutionBindingContinuation(t *testing.T) {
+	for _, hosted := range []bool{false, true} {
+		t.Run(fmt.Sprintf("hosted=%v", hosted), func(t *testing.T) {
+			session := ""
+			if hosted {
+				session = "hosted-session"
+			}
+			t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", session)
+			for _, scenario := range []string{"original binding", "final binding", "unrelated binding", "no completed receipt", "wrong result", "changed workspace", "wrong phase", "empty final binding", "initial preparation"} {
+				t.Run(scenario, func(t *testing.T) {
+					root, proposal := t.TempDir(), t.TempDir()
+					writeTestFile(t, root, "value", "original")
+					writeTestFile(t, root, ".airlock/local/agent.toml", "original binding")
+					writeTestFile(t, proposal, "value", "proposal")
+					s, err := OpenSourceSync(root)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer func() { s.Close() }()
+					state, err := Digest(proposal)
+					if err != nil {
+						t.Fatal(err)
+					}
+					for _, step := range []func() error{
+						func() error { return s.Begin("parent", []byte(`{}`)) },
+						func() error { return s.SaveResponse([]byte(`{}`)) },
+						func() error { return s.StageResult(proposal, state) },
+						s.Apply,
+					} {
+						if err := step(); err != nil {
+							t.Fatal(err)
+						}
+					}
+					writeTestFile(t, root, "value", "resolved")
+					if err := s.BeginResolution("child", []byte(`{"child":true}`)); err != nil {
+						t.Fatal(err)
+					}
+					response := []byte(`{"completed":true}`)
+					if err := s.FinishResolution(response, s.Journal.ResolutionState); err != nil {
+						t.Fatal(err)
+					}
+					if hosted {
+						if err := s.RecordNativeAdoption(strings.Repeat("b", 40)); err != nil {
+							t.Fatal(err)
+						}
+					}
+					s.Journal.NewBinding = []byte("exact final binding")
+					if scenario != "original binding" {
+						writeTestFile(t, root, ".airlock/local/agent.toml", string(s.Journal.NewBinding))
+					}
+					switch scenario {
+					case "unrelated binding":
+						writeTestFile(t, root, ".airlock/local/agent.toml", "unrelated binding")
+					case "no completed receipt":
+						s.Journal.ResolutionResponse = nil
+					case "wrong result":
+						s.Journal.Result = s.Journal.InputState
+					case "changed workspace":
+						writeTestFile(t, root, "value", "late edit")
+					case "wrong phase":
+						s.Journal.State = "staged"
+					case "empty final binding":
+						s.Journal.NewBinding = nil
+					case "initial preparation":
+						s.Journal.ResolutionID = ""
+						s.Journal.ResolutionRequest, s.Journal.ResolutionResponse = nil, nil
+						s.Journal.ResolutionState = ""
+					}
+					if err := s.save(); err != nil {
+						t.Fatal(err)
+					}
+					if err := s.Close(); err != nil {
+						t.Fatal(err)
+					}
+					s, err = OpenSourceSync(root)
+					if err != nil {
+						t.Fatal(err)
+					}
+					before, err := os.ReadFile(filepath.Join(s.Area, "journal.json"))
+					if err != nil {
+						t.Fatal(err)
+					}
+					allow := scenario == "original binding" || scenario == "final binding"
+					for _, step := range []struct {
+						name string
+						run  func() error
+					}{
+						{"begin", func() error { return s.BeginResolution("child", []byte(`{"child":true}`)) }},
+						{"finish", func() error { return s.FinishResolution(response, s.Journal.ResolutionState) }},
+					} {
+						err := step.run()
+						if (err == nil) != allow {
+							t.Fatalf("%s continuation decision: %v", step.name, err)
+						}
+					}
+					if allow {
+						for _, retire := range []func() error{s.RetainForRestart, s.RetainResolutionForRestart} {
+							if err := retire(); err == nil || !strings.Contains(err.Error(), "completed source resolution") {
+								t.Fatal("completed resolution permitted restart", err)
+							}
+						}
+						after, err := os.ReadFile(filepath.Join(s.Area, "journal.json"))
+						if err != nil || !bytes.Equal(before, after) {
+							t.Fatal("rejected restart changed completed receipt", err)
+						}
+						if err := s.CommitBinding(s.Journal.NewBinding); err != nil {
+							t.Fatal(err)
+						}
+						if err := s.Cleanup(); err != nil {
+							t.Fatal(err)
+						}
+						data, err := os.ReadFile(filepath.Join(root, ".airlock/local/agent.toml"))
+						if err != nil || string(data) != "exact final binding" {
+							t.Fatal("final binding changed", err)
+						}
+					} else {
+						after, err := os.ReadFile(filepath.Join(s.Area, "journal.json"))
+						if err != nil || !bytes.Equal(before, after) {
+							t.Fatal("rejected continuation changed journal", err)
+						}
+						if _, err := os.Stat(filepath.Join(s.Area, "input/value")); err != nil {
+							t.Fatal("rejected continuation lost originals", err)
+						}
+					}
+				})
+			}
+		})
+	}
+}
 
 func TestSourceSyncCleanupRecovery(t *testing.T) {
 	for _, modified := range []bool{false, true} {
