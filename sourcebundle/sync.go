@@ -122,6 +122,9 @@ func (s *SourceSync) SupportsExecutableBits() (bool, error) {
 // the same hidden area and have no automatic expiry. It cannot reset a partial
 // apply, whose mixed source requires its existing recovery plan.
 func (s *SourceSync) RetainForRestart() error {
+	if len(s.Journal.ResolutionResponse) != 0 {
+		return errors.New("a completed source resolution cannot be retired for restart")
+	}
 	if s.Journal.ID == "" {
 		return errors.New("there is no source operation to restart")
 	}
@@ -188,6 +191,9 @@ func (s *SourceSync) RetainForRestart() error {
 // RetainResolutionForRestart keeps the parent conflict receipt and every user
 // file intact while retiring only the failed/absent child resolution snapshot.
 func (s *SourceSync) RetainResolutionForRestart() error {
+	if len(s.Journal.ResolutionResponse) != 0 {
+		return errors.New("a completed source resolution cannot be retired for restart")
+	}
 	if s.Journal.State != "files_applied" || s.Journal.ResolutionID == "" {
 		return errors.New("resolution restart requires an applied conflict and an existing child receipt")
 	}
@@ -342,7 +348,7 @@ func (s *SourceSync) BeginResolution(id string, request json.RawMessage) error {
 
 func (s *SourceSync) finishResolutionPreparation() error {
 	current, err := Digest(s.Root)
-	if err != nil || current != s.Journal.ResolutionState || !s.bindingMatches(s.Journal.Binding) {
+	if err != nil || current != s.Journal.ResolutionState || !s.resolutionBindingMatches() {
 		return ErrSyncLocalChanged
 	}
 	if err := syncCopyTree(s.Root, filepath.Join(s.Area, "resolution-input")); err != nil {
@@ -371,7 +377,7 @@ func (s *SourceSync) finishResolution(response json.RawMessage, expectedState st
 		return errors.New("source resolution response changed")
 	}
 	current, err := Digest(s.Root)
-	if err != nil || current != expectedState || !s.bindingMatches(s.Journal.Binding) {
+	if err != nil || current != expectedState || !s.resolutionBindingMatches() {
 		return ErrSyncLocalChanged
 	}
 	if err := s.verifyDurableWorkspace(expectedState, barrier); err != nil {
@@ -380,6 +386,15 @@ func (s *SourceSync) finishResolution(response json.RawMessage, expectedState st
 	s.Journal.ResolutionResponse = append([]byte(nil), response...)
 	s.Journal.Result = expectedState
 	return s.save()
+}
+
+func (s *SourceSync) resolutionBindingMatches() bool {
+	return s.bindingMatches(s.Journal.Binding) ||
+		(s.Journal.State == "files_applied" &&
+			len(s.Journal.ResolutionResponse) != 0 &&
+			s.Journal.Result == s.Journal.ResolutionState &&
+			len(s.Journal.NewBinding) != 0 &&
+			s.bindingMatches(s.Journal.NewBinding))
 }
 
 func (s *SourceSync) RecordNativeAdoption(oid string) error {

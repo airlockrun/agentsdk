@@ -23,6 +23,7 @@ import (
 	"github.com/airlockrun/agentsdk/sourcebundle"
 	"github.com/airlockrun/agentsdk/wire"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 )
 
 type sourceSyncRequest struct {
@@ -85,6 +86,9 @@ func cmdPullMergeLocked(parent context.Context, dir string, flags sourceFlags, s
 	}
 	if sync.Journal.State == "executable_cleanup" {
 		return errors.New("source sync is complete but executable cleanup is pending; run airlock recover in this workspace")
+	}
+	if flags.restart && len(sync.Journal.ResolutionResponse) != 0 {
+		return errors.New("a completed source resolution cannot be restarted; continue with airlock recover --resolve without --restart; preserve all workspace and recovery data")
 	}
 	executable, err := os.Executable()
 	if err != nil {
@@ -186,6 +190,9 @@ func cmdPullMergeLocked(parent context.Context, dir string, flags sourceFlags, s
 	if invocationOutput != nil {
 		invocationOutput.Operation = &cliOperation{Kind: "source_reconciliation", Admission: "unknown", TaskID: sync.Journal.ID, RuntimeID: selected.info.Id, Target: selected.info.Name, UploadedSourceState: sync.Journal.InputState}
 		action := sourceRecoveryAction(sync.Root, "Resume the exact retained source operation without submitting a new publication")
+		if sync.Journal.ResolutionID != "" {
+			action = sourceRecoveryAction(sync.Root, "Continue the exact retained resolution with --resolve; do not recover or readopt its parent, restart or deploy", "--resolve")
+		}
 		invocationOutput.Guidance = []cliAction{action}
 	}
 	var info *airlockv1.SourceReconciliationInfo
@@ -212,6 +219,9 @@ func cmdPullMergeLocked(parent context.Context, dir string, flags sourceFlags, s
 	}
 	if info.Expired {
 		return errors.New("source reconciliation retention expired; local files are retained; explicitly use airlock recover --restart before application, or airlock recover --resolve --restart for a terminal resolution child")
+	}
+	if len(sync.Journal.ResolutionResponse) != 0 && !flags.resolve {
+		return errors.New("a completed source resolution requires airlock recover --resolve to continue its adoption and binding; parent recovery is refused; do not restart or deploy")
 	}
 	if invocationOutput != nil {
 		invocationOutput.Operation.Admission = "accepted"
@@ -261,16 +271,19 @@ func cmdPullMergeLocked(parent context.Context, dir string, flags sourceFlags, s
 			return err
 		}
 		if invocationOutput != nil {
-			action := sourceRecoveryAction(sync.Root, "Resolve the listed files, then explicitly finalize all listed conflicts; no build or deployment is submitted", "--resolve")
+			action := sourceRecoveryAction(sync.Root, "In hosted workspaces, first allow the checkpoint callback to complete. Edit only the listed ordinary workspace paths, then explicitly finalize all conflicts; recovery artifacts are read-only and no deployment is submitted", "--resolve")
 			invocationOutput.Guidance = []cliAction{action}
 		}
-		fmt.Println("Source reconciliation has conflicts. Resolve the listed files, then run airlock recover --resolve. Originals remain in .airlock/local/source-sync; inspect airlock recover --status.")
+		fmt.Println("Source reconciliation has conflicts. In hosted workspaces, stop this command and allow the checkpoint callback to complete. Inspect airlock recover --status, edit only the listed ordinary workspace paths, then run airlock recover --resolve. Never edit, copy over or delete .airlock/local/source-sync contents or manipulate Git history. Do not deploy unresolved source.")
 		for _, conflict := range info.Conflicts {
 			fmt.Println("  " + safeTableCell(conflict.Path))
 		}
 		return errSourceConflicted
 	}
 	if flags.resolve {
+		if invocationOutput != nil {
+			invocationOutput.Guidance = []cliAction{sourceRecoveryAction(sync.Root, "Continue the exact retained resolution with --resolve; do not recover or readopt its parent, restart or deploy", "--resolve")}
+		}
 		if len(info.Conflicts) == 0 {
 			return errors.New("the retained source operation has no conflicts to resolve")
 		}
@@ -477,7 +490,10 @@ func observeSourceReconciliation(ctx context.Context, selected selectedDeploymen
 		return &info, nil
 	}
 	if info.TaskStatus != "succeeded" {
-		return nil, fmt.Errorf("source reconciliation %s: %s; inspect the retained operation without deploying", info.TaskStatus, safeTableCell(info.Diagnostic))
+		if invocationOutput != nil {
+			invocationOutput.Guidance = []cliAction{{Kind: "inspect", Message: "Stop: the source operation is terminal. Inspect airlock recover --status and report the diagnostic; preserve workspace and recovery artifacts. Do not deploy, automatically retry or restart."}}
+		}
+		return nil, fmt.Errorf("source reconciliation %s: %s; stop and inspect airlock recover --status without deploying, automatically retrying or restarting; preserve all recovery artifacts", info.TaskStatus, safeTableCell(info.Diagnostic))
 	}
 	if info.OperationId != request.OperationId || info.RuntimeId != saved.RuntimeID || info.InputSourceState != request.InputSourceState || info.TargetEtag != request.ExpectedTargetEtag {
 		return nil, errors.New("completed source operation identity differs from its retained input")
@@ -499,6 +515,14 @@ func observeSourceReconciliation(ctx context.Context, selected selectedDeploymen
 }
 
 func resolveSourceReconciliation(ctx context.Context, selected selectedDeployment, sync *sourcebundle.SourceSync, parent *airlockv1.SourceReconciliationInfo) (*airlockv1.SourceReconciliationInfo, error) {
+	// A completed resolution can be recovering its own native adoption. Its
+	// receipt, not the parent's adoption OID, identifies that continuation.
+	if os.Getenv("AIRLOCK_DEVELOPMENT_SESSION") != "" && sync.Journal.NativeAdopted != parent.ResultOid && len(sync.Journal.ResolutionResponse) == 0 {
+		if invocationOutput != nil {
+			invocationOutput.Guidance = []cliAction{sourceRecoveryAction(sync.Root, "Inspect airlock recover --status, then resume the retained parent without --resolve before editing conflicts. Stop for the hosted checkpoint callback after confirmed adoption; never modify recovery artifacts or deploy.")}
+		}
+		return nil, errors.New("hosted conflict source adoption is not confirmed; inspect airlock recover --status and resume airlock recover without --resolve before editing ordinary workspace conflicts; stop for the checkpoint callback before resolution; do not modify recovery artifacts or deploy")
+	}
 	if sync.Journal.ResolutionID == "" {
 		for _, conflict := range parent.Conflicts {
 			if conflict.Binary {
@@ -549,22 +573,49 @@ func resolveSourceReconciliation(ctx context.Context, selected selectedDeploymen
 	if err := json.Unmarshal(sync.Journal.ResolutionRequest, &saved); err != nil {
 		return nil, err
 	}
-	info, err := observeSourceReconciliation(ctx, selected, saved, filepath.Join(sync.Area, "resolution-input"))
-	if err != nil {
-		return nil, err
+	raw := sync.Journal.ResolutionResponse
+	var info *airlockv1.SourceReconciliationInfo
+	if len(raw) != 0 {
+		// A retained successful child permits observation only. Its absence
+		// cannot authorize another upload, even under the same UUID.
+		if invocationOutput != nil {
+			invocationOutput.Operation = &cliOperation{Kind: "source_reconciliation", Admission: "accepted", TaskID: sync.Journal.ResolutionID, RuntimeID: selected.info.Id, Target: selected.info.Name, UploadedSourceState: sync.Journal.ResolutionState}
+			invocationOutput.Guidance = []cliAction{{Kind: "inspect", Message: "Inspect the exact retained resolution receipt; if it is missing or changed, stop and preserve all workspace and recovery data without retrying, restarting or deploying."}}
+		}
+		info = new(airlockv1.SourceReconciliationInfo)
+		if err := doProto(ctx, selected.baseURL, http.MethodGet, saved.Path, selected.token, nil, info); err != nil {
+			return nil, fmt.Errorf("observe retained successful resolution without resubmitting: %w", err)
+		}
+		var retained airlockv1.SourceReconciliationInfo
+		if err := protoUnmarshal.Unmarshal(raw, &retained); err != nil {
+			return nil, err
+		}
+		if !proto.Equal(&retained, info) {
+			return nil, errors.New("source resolution response changed")
+		}
+	} else {
+		var err error
+		info, err = observeSourceReconciliation(ctx, selected, saved, filepath.Join(sync.Area, "resolution-input"))
+		if err != nil {
+			return nil, err
+		}
+		if info.Expired {
+			return nil, errors.New("resolution receipt expired; local edits are retained; explicitly use airlock recover --resolve --restart for a terminal child")
+		}
+		raw, err = protoMarshal.Marshal(info)
+		if err != nil {
+			return nil, err
+		}
 	}
-	if info.Expired {
-		return nil, errors.New("resolution receipt expired; local edits are retained; explicitly use airlock recover --resolve --restart for a terminal child")
-	}
-	if info.ParentOperationId != parent.OperationId || len(info.Conflicts) != 0 || info.OperationId != sync.Journal.ResolutionID {
+	if info.ParentOperationId != parent.OperationId || len(info.Conflicts) != 0 || info.OperationId != sync.Journal.ResolutionID || info.RuntimeId != parent.RuntimeId || info.InputSourceState != sync.Journal.ResolutionState || info.ResultSourceState != sync.Journal.ResolutionState {
 		return nil, errors.New("source resolution response differs from the retained conflict operation")
-	}
-	raw, err := protoMarshal.Marshal(info)
-	if err != nil {
-		return nil, err
 	}
 	if err := sync.FinishResolution(raw, info.ResultSourceState); err != nil {
 		return nil, err
+	}
+	if invocationOutput != nil {
+		invocationOutput.Operation = &cliOperation{Kind: "source_reconciliation", Admission: "accepted", TaskID: info.OperationId, RuntimeID: info.RuntimeId, Target: selected.info.Name, UploadedSourceState: info.InputSourceState}
+		invocationOutput.Guidance = []cliAction{sourceRecoveryAction(sync.Root, "Continue the exact retained resolution with --resolve; do not recover or readopt its parent, restart or deploy", "--resolve")}
 	}
 	return info, nil
 }
@@ -633,7 +684,10 @@ func adoptHostedReconciliation(ctx context.Context, selected selectedDeployment,
 	defer os.Remove(path)
 	command := exec.CommandContext(ctx, "/usr/local/bin/airlock-workspace-init", "--adopt-source", selected.flags.dir, path, info.BaseOid, info.ResultOid, info.ResultSourceState)
 	if err := command.Run(); err != nil {
-		return errors.New("hosted native source adoption was not confirmed; source and recovery data are retained, inspect without publishing")
+		if info.OperationId == sync.Journal.ResolutionID {
+			return errors.New("hosted resolution source adoption was not confirmed; inspect airlock recover --status and continue only with airlock recover --resolve; preserve all recovery data and do not recover or readopt the parent, restart or deploy")
+		}
+		return errors.New("hosted native source adoption was not confirmed; stop and inspect airlock recover --status; preserve workspace and .airlock/local/source-sync contents without editing, copying over or deleting them; do not resolve or deploy before confirmed adoption and its checkpoint callback")
 	}
 	return sync.RecordNativeAdoption(info.ResultOid)
 }
