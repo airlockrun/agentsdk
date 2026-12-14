@@ -51,8 +51,11 @@ and existing build observation commands remain available.
 name and explicit auth mode flags. Ordinary operator no-auth creation uses the
 existing create API. Credential/OAuth modes and hosted resource administration
 return an unsaved authenticated UI action. `resources configure /NAME` opens the
-existing editor; ordinary operators can also configure `--direct-runtime on|off`
-under Manage. `resources rename /NAME --name NAME [--slug SLUG]` and explicit
+existing editor. For a connection or MCP server, ordinary operators with Manage
+can use `resources configure /NAME --proxy on|off` or `--direct-runtime on|off`
+one setting at a time. Enabling proxy routing requires a configured resource
+proxy on the server. If unavailable, the server rejects enablement; `--proxy off`
+can still restore direct routing. `resources rename /NAME --name NAME [--slug SLUG]` and explicit
 `resources delete /NAME` retain domain type/capability gates. `resources test`
 performs a real HTTP GET with an explicit `--path`, or authorized MCP tool
 discovery; it does not bypass execution approval or runtime eligibility.

@@ -725,7 +725,10 @@ func (r *Runtime) dispatchDirectoryOperation(ctx *executionContext, directory di
 		if err := strictUnmarshal(job.Input, &request); err != nil {
 			return nil, err
 		}
-		value, err := directory.provider.Export(ctx, request)
+		ctx.mode = job.Mode
+		value, err := directory.provider.export(ctx, request, func(completed, total int64) error {
+			return ctx.Progress("uploading", "", completed, total)
+		})
 		if err != nil {
 			return nil, err
 		}

@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,6 +109,95 @@ func TestDirectoryTransferLimitsAndRedirects(t *testing.T) {
 	_, err = directory.Export(context.Background(), protocol.DirectoryExportRequest{Path: "export.bin", PartSize: protocol.MaxTransferPartBytes + 1, Parts: []protocol.UploadPartGrant{{Number: 1, URL: source.URL}}, Grant: protocol.TransferGrant{URL: source.URL, ExpiresAt: time.Now().Add(time.Minute), MaximumSize: 1024}})
 	if err == nil {
 		t.Fatal("oversized transfer part succeeded")
+	}
+}
+
+func TestExportProgressWaitsForCompleteAcknowledgement(t *testing.T) {
+	ack := strings.Repeat("x", (64<<10)+2)
+	var completed atomic.Int64
+	completed.Store(-1)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.Copy(io.Discard, r.Body); err != nil {
+			t.Error(err)
+		}
+		// The entire part is on the server, but its response is still pending.
+		w.Header().Set("Content-Length", strconv.Itoa(len(ack)))
+		body := ack
+		if r.URL.Path == "/first" {
+			if got := completed.Load(); got != 0 {
+				t.Errorf("before first acknowledgement: completed = %d, want 0", got)
+			}
+		} else {
+			if got := completed.Load(); got != 1 {
+				t.Errorf("before second acknowledgement: completed = %d, want 1", got)
+			}
+			// Truncate a successful response beyond the error diagnostic limit.
+			body = ack[:len(ack)-1]
+		}
+		if _, err := io.WriteString(w, body); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	directory := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
+	t.Cleanup(func() { _ = directory.Close() })
+	directory.setOrigins([]string{server.URL})
+	if _, err := directory.Write("file", []byte("ab"), false); err != nil {
+		t.Fatal(err)
+	}
+	request := protocol.DirectoryExportRequest{
+		Path: "file", PartSize: 1,
+		Parts: []protocol.UploadPartGrant{{Number: 1, URL: server.URL + "/first"}, {Number: 2, URL: server.URL + "/second"}},
+		Grant: protocol.TransferGrant{URL: server.URL, MaximumSize: 2, ExpiresAt: time.Now().Add(time.Minute)},
+	}
+	_, err := directory.export(t.Context(), request, func(n, total int64) error {
+		completed.Store(n)
+		return nil
+	})
+	if !errors.Is(err, io.ErrUnexpectedEOF) || completed.Load() != 1 {
+		t.Fatalf("error = %v, completed = %d, want unexpected EOF and 1", err, completed.Load())
+	}
+}
+
+func TestExportStopsOnProgressErrorOrCancellation(t *testing.T) {
+	for _, failure := range []error{io.ErrClosedPipe, context.Canceled} {
+		t.Run(failure.Error(), func(t *testing.T) {
+			var puts atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				puts.Add(1)
+				_, _ = io.Copy(io.Discard, r.Body)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer server.Close()
+			directory := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
+			t.Cleanup(func() { _ = directory.Close() })
+			directory.setOrigins([]string{server.URL})
+			if _, err := directory.Write("file", []byte("ab"), false); err != nil {
+				t.Fatal(err)
+			}
+			request := protocol.DirectoryExportRequest{
+				Path: "file", PartSize: 1,
+				Parts: []protocol.UploadPartGrant{{Number: 1, URL: server.URL}, {Number: 2, URL: server.URL}},
+				Grant: protocol.TransferGrant{URL: server.URL, MaximumSize: 2, ExpiresAt: time.Now().Add(time.Minute)},
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			calls := 0
+			_, err := directory.export(ctx, request, func(completed, total int64) error {
+				calls++
+				if completed == 0 {
+					return nil
+				}
+				if failure == context.Canceled {
+					cancel()
+					return nil
+				}
+				return failure
+			})
+			if !errors.Is(err, failure) || calls != 2 || puts.Load() != 1 {
+				t.Fatalf("error = %v, reports = %d, PUTs = %d", err, calls, puts.Load())
+			}
+		})
 	}
 }
 

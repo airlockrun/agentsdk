@@ -151,6 +151,150 @@ func TestResourceMutationCommands(t *testing.T) {
 	}
 }
 
+func TestResourceProxyRouting(t *testing.T) {
+	for _, typ := range []string{"connection", "mcp_server"} {
+		t.Run(typ, func(t *testing.T) {
+			var calls []string
+			setupResourceManagement(t, func(w http.ResponseWriter, r *http.Request) {
+				calls = append(calls, r.Method+" "+r.URL.RequestURI())
+				if r.Method == "GET" {
+					fmt.Fprintf(w, `{"id":%q,"type":%q,"slug":"mail"}`, fixtureJobID, typ)
+					return
+				}
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || len(body) != 1 || body["useProxy"] != (len(calls) == 2) {
+					t.Errorf("unexpected proxy body: %v %v", body, err)
+				}
+				w.WriteHeader(204)
+			})
+			for _, mode := range []string{"on", "off"} {
+				output, err := invokeFixture(t, "resources", "configure", "/mail", "--proxy", mode, "--json")
+				result := decodeResult(t, output)
+				if err != nil || result.Operation == nil || result.Operation.Admission != "accepted" || result.Operation.ResourceID != fixtureJobID {
+					t.Fatalf("%v %s", err, output)
+				}
+			}
+			pair := "GET /api/v1/resources/resolve/mail,PUT /api/v1/resources/" + typ + "/" + fixtureJobID + "/proxy"
+			if strings.Join(calls, ",") != pair+","+pair {
+				t.Fatal(calls)
+			}
+		})
+	}
+}
+
+func TestResourceProxyInvalidInputIsLocal(t *testing.T) {
+	setupResourceManagement(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL)
+	})
+	for _, args := range [][]string{
+		{"configure", "/mail", "--proxy"},
+		{"configure", "/mail", "--proxy="},
+		{"configure", "/mail", "--proxy", "ON"},
+		{"configure", "/mail", "--proxy", "https://DO-NOT-REFLECT"},
+		{"configure", "/mail", "--proxy", "on", "--proxy=off"},
+		{"configure", "/mail", "--direct-runtime", "on", "--proxy", "off"},
+		{"configure", "/mail", "--proxy", "on", "--direct-runtime", "off"},
+		{"configure", "/mail", "--proxy", "on", "--endpoint", "https://DO-NOT-REFLECT"},
+		{"configure", "prod/mail", "--proxy", "on"},
+		{"create", "connection", "--proxy", "on"},
+		{"delete", "/mail", "--proxy", "off"},
+	} {
+		output, err := invokeFixture(t, append([]string{"--json", "resources"}, args...)...)
+		if err == nil || strings.Contains(output+err.Error(), "DO-NOT-REFLECT") {
+			t.Fatalf("%v: %v %s", args, err, output)
+		}
+	}
+	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "integration")
+	if _, err := invokeFixture(t, "resources", "configure", "/mail", "--proxy", "on"); err == nil || !strings.Contains(err.Error(), "integration") {
+		t.Fatalf("integration credentials: %v", err)
+	}
+}
+
+func TestResourceProxyHandoffAndTypeGate(t *testing.T) {
+	for _, typ := range []string{"host", "mcp_server"} {
+		t.Run(typ, func(t *testing.T) {
+			links := 0
+			server := setupResourceManagement(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					fmt.Fprintf(w, `{"id":%q,"type":%q}`, fixtureJobID, typ)
+					return
+				}
+				links++
+				var raw json.RawMessage
+				var req v1.UIActionLinkRequest
+				if r.Method != "POST" || r.URL.Path != "/api/v1/ui/action-links" || json.NewDecoder(r.Body).Decode(&raw) != nil || protoUnmarshal.Unmarshal(raw, &req) != nil || req.Action != v1.UIAction_UI_ACTION_RESOURCES_OPEN || req.GetResource().GetId() != fixtureJobID || req.GetResource().GetType() != typ {
+					t.Errorf("unexpected handoff: %s %s %s", r.Method, r.URL, raw)
+				}
+				fmt.Fprint(w, `{"url":"https://public.example/actions/v1/resources.open"}`)
+			})
+			if typ == "mcp_server" {
+				t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", previewWorkspaceID)
+				t.Setenv("AIRLOCK_API_URL", server.URL)
+				t.Setenv("AIRLOCK_TOKEN", testAccessToken)
+			}
+			output, err := invokeFixture(t, "resources", "configure", "/mail", "--proxy", "on", "--json")
+			result := decodeResult(t, output)
+			if typ == "host" {
+				if err == nil || links != 0 || result.Operation != nil {
+					t.Fatal(output)
+				}
+			} else if err != nil || links != 1 || result.Operation != nil || result.Data.(map[string]any)["requiresHumanAction"] != true {
+				t.Fatalf("%v %s", err, output)
+			}
+		})
+	}
+}
+
+func TestResourceProxyFailureAndRecovery(t *testing.T) {
+	const unavailable = "resource proxy is unavailable on this server"
+	for _, tt := range []struct {
+		status                   int
+		message, admission, code string
+	}{
+		{409, unavailable, "rejected", "command_failed"},
+		{409, unavailable + " (other)", "unknown", "effect_unknown"},
+		{503, unavailable, "unknown", "effect_unknown"},
+		{403, "access denied", "blocked", "permission_denied"},
+	} {
+		t.Run(tt.admission+tt.message, func(t *testing.T) {
+			mutations := 0
+			setupResourceManagement(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == "GET" {
+					fmt.Fprintf(w, `{"id":%q,"type":"connection"}`, fixtureJobID)
+					return
+				}
+				mutations++
+				var body struct{ UseProxy *bool }
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.UseProxy == nil {
+					t.Errorf("missing proxy setting: %v", err)
+					return
+				}
+				if !*body.UseProxy {
+					w.WriteHeader(204)
+					return
+				}
+				w.WriteHeader(tt.status)
+				fmt.Fprintf(w, `{"error":%q,"detail":%q}`, tt.message, tt.message)
+			})
+			args := []string{"resources", "configure", "/mail", "--proxy", "on"}
+			output, err := invokeFixture(t, append(args, "--json")...)
+			result := decodeResult(t, output)
+			if err == nil || mutations != 1 || result.Operation == nil || result.Operation.Admission != tt.admission || result.Error.Code != tt.code {
+				t.Fatalf("%v count=%d %s", err, mutations, output)
+			}
+			if tt.admission == "rejected" {
+				_, err = invokeFixture(t, args...)
+				if err == nil || mutations != 2 || !strings.Contains(err.Error(), unavailable) || strings.Contains(err.Error(), "not confirmed") || result.Error.Message != err.Error() {
+					t.Fatalf("unclear rejection: %v %s", err, output)
+				}
+				if _, err := invokeFixture(t, "resources", "configure", "/mail", "--proxy", "off"); err != nil || mutations != 3 {
+					t.Fatalf("explicit recovery: %v count=%d", err, mutations)
+				}
+			}
+		})
+	}
+}
+
 func TestResourceMutationAdmissionIsNotRetried(t *testing.T) {
 	for _, tt := range []struct {
 		status          int

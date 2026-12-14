@@ -745,7 +745,7 @@ log.Info("imported rows", zap.Int("count", 42))
 
 // Storage — registered paths, trusted caller policy; no ResolveFilePath.
 // See /libs/agentsdk/reference/files.md.
-agent.OpenFile / ReadFile / WriteFile / StatFile / ListDir / DeleteFile / CopyFile
+agent.OpenFile / ReadFile / WriteFile / StatFile / StatPath / ListDir / DeleteFile / CopyFile
 resolved, err := agent.ResolveFilePath(ctx, llmPath, agentsdk.FileOperationRead)
 agent.DB() // late-bound *AgentDB handle; operations require a started runtime
 ```

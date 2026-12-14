@@ -362,6 +362,14 @@ func (d *LocalDirectoryProvider) Import(ctx context.Context, request protocol.Di
 }
 
 func (d *LocalDirectoryProvider) Export(ctx context.Context, request protocol.DirectoryExportRequest) (protocol.DirectoryExportResponse, error) {
+	return d.export(ctx, request, func(_, _ int64) error { return ctx.Err() })
+}
+
+// Keep a full batch of 32 exports below the host's 480 nonterminal outbox
+// slots, including the initial, first acknowledged and last acknowledged counts.
+const maxExportProgressEvents = 14
+
+func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.DirectoryExportRequest, report func(int64, int64) error) (_ protocol.DirectoryExportResponse, err error) {
 	if err := d.initialize(); err != nil {
 		return protocol.DirectoryExportResponse{}, err
 	}
@@ -395,7 +403,23 @@ func (d *LocalDirectoryProvider) Export(ctx context.Context, request protocol.Di
 	}
 	hasher := sha256.New()
 	result := protocol.DirectoryExportResponse{Parts: make([]protocol.UploadedPart, 0, len(request.Parts)), Size: info.Size()}
-	var offset int64
+	if err := ctx.Err(); err != nil {
+		return protocol.DirectoryExportResponse{}, err
+	}
+	if err := report(0, result.Size); err != nil {
+		return protocol.DirectoryExportResponse{}, err
+	}
+	var offset, reported int64
+	// Flush a partial batch on failure without retrying a failed event write.
+	defer func() {
+		if offset != reported && ctx.Err() == nil {
+			err = errors.Join(err, report(offset, result.Size))
+		}
+	}()
+	const intervals = maxExportProgressEvents - 2
+	remainingParts := (result.Size - 1) / request.PartSize
+	stride := max(int64(1), (remainingParts+intervals-1)/intervals)
+	var lastReport time.Time
 	seenParts := make(map[int]bool, len(request.Parts))
 	for _, part := range request.Parts {
 		if part.Number < 1 || seenParts[part.Number] {
@@ -423,16 +447,35 @@ func (d *LocalDirectoryProvider) Export(ctx context.Context, request protocol.Di
 		if err != nil {
 			return protocol.DirectoryExportResponse{}, err
 		}
-		responseBody, readErr := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+		success := response.StatusCode >= 200 && response.StatusCode < 300
+		var responseBody []byte
+		var readErr error
+		if success {
+			// Acknowledge the part only after the complete response arrives.
+			_, readErr = io.Copy(io.Discard, response.Body)
+		} else {
+			responseBody, readErr = io.ReadAll(io.LimitReader(response.Body, 64<<10))
+		}
 		closeErr := response.Body.Close()
 		if readErr != nil || closeErr != nil {
 			return protocol.DirectoryExportResponse{}, errors.Join(readErr, closeErr)
 		}
-		if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if !success {
 			return protocol.DirectoryExportResponse{}, fmt.Errorf("connector: export part %d returned HTTP %d: %s", part.Number, response.StatusCode, responseBody)
 		}
 		result.Parts = append(result.Parts, protocol.UploadedPart{Number: part.Number, ETag: response.Header.Get("ETag"), Size: partSize})
 		offset += partSize
+		if err := ctx.Err(); err != nil {
+			return protocol.DirectoryExportResponse{}, err
+		}
+		batchReady := (offset-reported)/request.PartSize >= stride && (stride == 1 || time.Since(lastReport) >= time.Second)
+		if reported == 0 || offset == result.Size || batchReady {
+			reported = offset
+			if err := report(offset, result.Size); err != nil {
+				return protocol.DirectoryExportResponse{}, err
+			}
+			lastReport = time.Now()
+		}
 	}
 	if uploaded := sumParts(result.Parts); uploaded != info.Size() {
 		return protocol.DirectoryExportResponse{}, errors.New("connector: export grants did not cover the complete file")
@@ -543,6 +586,9 @@ func (d *LocalDirectoryProvider) transferClient() *http.Client {
 		}
 		if len(via) > 0 && originOf(via[0].URL) != originOf(request.URL) {
 			return errors.New("connector: cross-origin transfer redirect rejected")
+		}
+		if len(via) > 0 && request.Method != via[0].Method {
+			return errors.New("connector: transfer redirect changed HTTP method")
 		}
 		if previous != nil {
 			return previous(request, via)

@@ -197,6 +197,70 @@ func (r *observedResponse) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func TestStatPathAndListDir(t *testing.T) {
+	const missing = `{"code":"storage_path_not_found","error":"object not found"}`
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		absent bool
+	}{
+		{"authorized absence", 404, missing, true},
+		{"masked or older host", 404, `{"error":"object not found"}`, false},
+		{"missing route", 404, "404 page not found", false},
+		{"different code", 404, `{"code":"other"}`, false},
+		{"denied", 403, missing, false},
+		{"host failure", 500, missing, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			t.Cleanup(server.Close)
+			a, _ := testAgent(t)
+			a.client = newAirlockClient(server.URL, "token", server.Client())
+			_, statErr := a.StatPath(t.Context(), "tmp/missing")
+			_, listErr := a.ListDir(t.Context(), "tmp/missing", ListOpts{Recursive: true})
+			for _, err := range []error{statErr, listErr} {
+				if err == nil || errors.Is(err, ErrNotFound) != tc.absent {
+					t.Errorf("error = %v, want absence = %v", err, tc.absent)
+				}
+			}
+			if _, err := a.ListDir(t.Context(), "", ListOpts{}); err == nil || errors.Is(err, ErrNotFound) {
+				t.Errorf("aggregate error = %v", err)
+			}
+		})
+	}
+}
+
+func TestStatPathMetadata(t *testing.T) {
+	a, _ := testAgent(t)
+	root := PathInfo{Path: "tmp", IsDir: true}
+	file := PathInfo{Path: "tmp/file", Size: 33, LastModified: time.Unix(12345, 0).UTC()}
+	metadata := map[string]PathInfo{root.Path: root, file.Path: file}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req wire.StorageStatPathRequest
+		if r.Method != "POST" || r.URL.Path != "/api/agent/storage/stat" || json.NewDecoder(r.Body).Decode(&req) != nil || metadata[req.Path].Path == "" {
+			t.Errorf("unexpected request %s %s %+v", r.Method, r.URL, req)
+		}
+		_ = json.NewEncoder(w).Encode(metadata[req.Path])
+	}))
+	t.Cleanup(server.Close)
+	a.client = newAirlockClient(server.URL, "token", server.Client())
+	if got, err := a.StatPath(t.Context(), "tmp/"); err != nil || got != root {
+		t.Fatalf("root = %+v, %v", got, err)
+	}
+	if got, err := a.StatPath(t.Context(), "tmp/file"); err != nil || got != file {
+		t.Fatalf("file = %+v, %v", got, err)
+	}
+	for _, path := range []string{"", "/tmp", "tmp/../file"} {
+		if _, err := a.StatPath(t.Context(), path); !errors.Is(err, ErrInvalidPath) {
+			t.Errorf("StatPath(%q) = %v", path, err)
+		}
+	}
+}
+
 func TestFileRefAndManualIndex(t *testing.T) {
 	ref := FileRef{ID: "entry", ContentID: "content", Name: "report.txt", Path: "/apps/app/docs/report.txt", ContentType: "text/plain", Size: 6}
 	mux := http.NewServeMux()
@@ -291,6 +355,7 @@ func TestTrustedStorageOperationsRejectUnregisteredPaths(t *testing.T) {
 		{name: "read", call: func() error { _, err := a.ReadFile(t.Context(), "unknown/file"); return err }},
 		{name: "read range", call: func() error { _, err := a.ReadRange(t.Context(), "unknown/file", 0, 1); return err }},
 		{name: "stat", call: func() error { _, err := a.StatFile(t.Context(), "unknown/file"); return err }},
+		{name: "stat path", call: func() error { _, err := a.StatPath(t.Context(), "unknown/file"); return err }},
 		{name: "stat ref", call: func() error { _, err := a.StatFileRef(t.Context(), "unknown/file"); return err }},
 		{name: "list", call: func() error { _, err := a.ListDir(t.Context(), "unknown", ListOpts{}); return err }},
 		{name: "delete", call: func() error { return a.DeleteFile(t.Context(), "unknown/file") }},

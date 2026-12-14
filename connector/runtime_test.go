@@ -3,13 +3,17 @@ package connector
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -780,6 +784,113 @@ func TestDirectoryTransferRejectsImmediateDelivery(t *testing.T) {
 			_, err := runtime.dispatchDirectory(&executionContext{Context: t.Context(), job: job}, job)
 			if err == nil || !strings.Contains(err.Error(), "require durable job-mode") {
 				t.Fatalf("immediate transfer delivery = %v", err)
+			}
+		})
+	}
+}
+
+func TestDirectoryExportProgress(t *testing.T) {
+	for _, tt := range []struct {
+		name, data, failure string
+		failPart            int
+		want                []int64
+	}{
+		{"short last part", "abcdefg", "", 0, []int64{0, 3, 6, 7}},
+		{"empty", "", "", 0, []int64{0}},
+		{"first rejected", "abc", "HTTP 503", 1, []int64{0}},
+		{"second rejected", "abcdefg", "HTTP 503", 2, []int64{0, 3}},
+		{"flush partial batch", strings.Repeat("x", 300), "HTTP 503", 4, []int64{0, 3, 9}},
+		{"redirect to GET", "abc", "changed HTTP method", 1, []int64{0}},
+		{"bad checksum", "abc", "checksum mismatch", 0, []int64{0, 3}},
+		{"many parts", strings.Repeat("x", 300), "", 0, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var puts atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				part := int(puts.Add(1))
+				body, err := io.ReadAll(r.Body)
+				start := (part - 1) * 3
+				if err != nil || r.Method != http.MethodPut || start >= len(tt.data) || string(body) != tt.data[start:min(start+3, len(tt.data))] {
+					t.Errorf("part %d: %s %q, err=%v", part, r.Method, body, err)
+				}
+				if part == tt.failPart {
+					if tt.failure == "changed HTTP method" {
+						http.Redirect(w, r, "/other", http.StatusSeeOther)
+					} else {
+						w.WriteHeader(http.StatusServiceUnavailable)
+					}
+					return
+				}
+				w.Header().Set("ETag", "private-etag")
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer server.Close()
+			provider := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
+			t.Cleanup(func() { _ = provider.Close() })
+			provider.setOrigins([]string{server.URL})
+			if _, err := provider.Write("private.bin", []byte(tt.data), false); err != nil {
+				t.Fatal(err)
+			}
+			runtime, job := requestRuntime(t), requestJob()
+			var frames bytes.Buffer
+			runtime.encoder = protocol.NewChildEncoder(&frames)
+			runtime.directories["files"] = directoryRegistration{descriptor: protocol.DirectoryDescriptor{Revision: 1, Read: true}, provider: provider}
+			job.Kind, job.Mode, job.Operation, job.Revision = protocol.JobKindDirectoryExport, protocol.CommandModeJob, "files", 1
+			request := protocol.DirectoryExportRequest{Path: "private.bin", PartSize: 3, Grant: protocol.TransferGrant{URL: server.URL, MaximumSize: 1024, ExpiresAt: job.Deadline}}
+			if tt.failure == "checksum mismatch" {
+				request.Grant.ExpectedSHA256 = strings.Repeat("0", 64)
+			}
+			parts := (len(tt.data) + 2) / 3
+			for i := range max(1, parts) {
+				request.Parts = append(request.Parts, protocol.UploadPartGrant{Number: i + 1, URL: server.URL + "/?private-grant"})
+			}
+			var err error
+			job.Input, err = json.Marshal(request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel, key, err := runtime.prepareDispatch(t.Context(), job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			completion := runtime.dispatch(ctx, cancel, key, job, make(chan struct{}, 1))
+			if tt.failure != "" {
+				if completion.Status != "error" || !strings.Contains(completion.Error, tt.failure) || len(completion.Output) != 0 {
+					t.Fatalf("completion = %+v", completion)
+				}
+			} else {
+				var output protocol.DirectoryExportResponse
+				if completion.Status != "success" || json.Unmarshal(completion.Output, &output) != nil || output.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(tt.data))) || len(output.Parts) != parts {
+					t.Fatalf("completion = %+v, output = %+v", completion, output)
+				}
+			}
+			if strings.Contains(frames.String(), "private") {
+				t.Fatal("progress contains private transfer data")
+			}
+			decoder := protocol.NewChildDecoder(&frames)
+			var counts []int64
+			for {
+				var frame protocol.ChildEnvelope
+				if err := decoder.Decode(&frame); errors.Is(err, io.EOF) {
+					break
+				} else if err != nil {
+					t.Fatal(err)
+				}
+				event := frame.Event
+				if frame.Type != protocol.ChildMessageEvent || event == nil || event.AttemptToken != job.AttemptToken || event.Sequence != int64(len(counts)+1) || event.Time.IsZero() || event.Time.Location() != time.UTC || event.Phase != "uploading" || event.Message != "" || event.Total != int64(len(tt.data)) {
+					t.Fatalf("unexpected progress frame: %+v", event)
+				}
+				if len(counts) != 0 && event.Completed <= counts[len(counts)-1] {
+					t.Fatalf("non-increasing progress: %v then %d", counts, event.Completed)
+				}
+				counts = append(counts, event.Completed)
+			}
+			if tt.want != nil {
+				if !slices.Equal(counts, tt.want) {
+					t.Fatalf("progress = %v, want %v", counts, tt.want)
+				}
+			} else if len(counts) < 3 || len(counts) > maxExportProgressEvents || counts[0] != 0 || counts[len(counts)-1] != int64(len(tt.data)) {
+				t.Fatalf("unbounded or incomplete progress: %v", counts)
 			}
 		})
 	}

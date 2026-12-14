@@ -29,8 +29,8 @@ func cmdResourceManagement(args []string) error {
 			selection = append(selection, key)
 			continue
 		}
-		if options && (key == "--name" || key == "--base-url" || key == "--endpoint" || key == "--auth" || key == "--slug" || key == "--direct-runtime" || key == "--path") {
-			if i+1 >= len(args) || args[i+1] == "--" {
+		if options && (key == "--name" || key == "--base-url" || key == "--endpoint" || key == "--auth" || key == "--slug" || key == "--direct-runtime" || key == "--proxy" || key == "--path") {
+			if i+1 >= len(args) || strings.HasPrefix(args[i+1], "--") {
 				return errors.New("resource option requires a value")
 			}
 			if _, exists := values[key]; exists {
@@ -66,6 +66,7 @@ func cmdResourceManagement(args []string) error {
 		allowed["--slug"] = true
 	case "configure":
 		allowed["--direct-runtime"] = true
+		allowed["--proxy"] = true
 	case "test":
 		allowed["--path"] = true
 	case "delete":
@@ -87,8 +88,15 @@ func cmdResourceManagement(args []string) error {
 			}
 		}
 	}
-	if command == "configure" && len(values) > 0 && values["--direct-runtime"] != "on" && values["--direct-runtime"] != "off" {
-		return errors.New("--direct-runtime requires on or off")
+	if command == "configure" {
+		if len(values) > 1 {
+			return errors.New("--proxy and --direct-runtime cannot be combined")
+		}
+		for key, value := range values {
+			if value != "on" && value != "off" {
+				return fmt.Errorf("%s requires on or off", key)
+			}
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), flags.timeout)
 	defer cancel()
@@ -202,8 +210,12 @@ func cmdResourceManagement(args []string) error {
 			return err
 		}
 	case "configure":
-		enabled := values["--direct-runtime"]
-		if err := mutateResource(ctx, baseURL, token, http.MethodPut, path+"/runtime", command, resource.Id, &v1.SetResourceDirectRuntimeRequest{AllowDirectRuntime: enabled == "on"}, nil); err != nil {
+		if proxy, ok := values["--proxy"]; ok {
+			err = mutateResource(ctx, baseURL, token, http.MethodPut, path+"/proxy", command, resource.Id, &v1.SetResourceProxyRequest{UseProxy: proto.Bool(proxy == "on")}, nil)
+		} else {
+			err = mutateResource(ctx, baseURL, token, http.MethodPut, path+"/runtime", command, resource.Id, &v1.SetResourceDirectRuntimeRequest{AllowDirectRuntime: values["--direct-runtime"] == "on"}, nil)
+		}
+		if err != nil {
 			return err
 		}
 	case "delete":
@@ -219,6 +231,14 @@ func mutateResource(ctx context.Context, baseURL, token, method, path, command, 
 		invocationOutput.Operation = &cliOperation{Kind: "resource_configuration", Action: command, ResourceID: id, Admission: "unknown"}
 	}
 	if err := doProto(ctx, baseURL, method, path, token, input, output); err != nil {
+		const unavailable = "resource proxy is unavailable on this server"
+		var status *httpStatusError
+		if _, proxy := input.(*v1.SetResourceProxyRequest); proxy && errors.As(err, &status) && status.StatusCode == http.StatusConflict && (status.Message == unavailable || status.Detail == unavailable) {
+			if invocationOutput != nil {
+				invocationOutput.Operation.Admission = "rejected"
+			}
+			return errors.New("resource change rejected: " + unavailable)
+		}
 		return fmt.Errorf("resource change was not confirmed; inspect inventory before retrying: %w", admissionFailure(err))
 	}
 	if invocationOutput != nil {

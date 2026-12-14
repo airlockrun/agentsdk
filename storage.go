@@ -411,6 +411,37 @@ func (a *Agent) WriteFile(ctx context.Context, path string, data io.Reader, cont
 	}, nil
 }
 
+// PathInfo describes a canonical app-relative path. Directories have zero size.
+// LastModified is the catalog entry timestamp, or zero for a virtual root.
+type PathInfo = wire.StoragePathInfo
+
+// storagePathAbsentError retains the HTTP failure for aggregate listings.
+type storagePathAbsentError struct{ error }
+
+// StatPath returns metadata for a registered file or directory without listing
+// its contents. An absent path in an authorized directory returns ErrNotFound.
+func (a *Agent) StatPath(ctx context.Context, path string) (PathInfo, error) {
+	if !a.runtimeAvailable() {
+		return PathInfo{}, a.runtimeUnavailable("StatPath")
+	}
+	canon, err := a.requireRegisteredStoragePath(path, true)
+	if err != nil {
+		return PathInfo{}, err
+	}
+	var info PathInfo
+	err = a.client.doJSON(ctx, "POST", "/api/agent/storage/stat", wire.StorageStatPathRequest{Path: canon}, &info)
+	if _, absent := err.(*storagePathAbsentError); absent {
+		return PathInfo{}, ErrNotFound
+	}
+	if err != nil {
+		return PathInfo{}, err
+	}
+	if info.Path != canon {
+		return PathInfo{}, fmt.Errorf("agentsdk: StatPath %q: unexpected response path %q", canon, info.Path)
+	}
+	return info, nil
+}
+
 // StatFile returns metadata for a file. Trusted: no caller access check;
 // registration is required.
 func (a *Agent) StatFile(ctx context.Context, path string) (FileInfo, error) {
@@ -468,7 +499,8 @@ type ListOpts struct {
 // ListDir enumerates files under `path`. Trusted: no caller access check. A
 // non-empty path must belong to a registered directory. An empty path lists
 // across the outermost registered directories without exposing undeclared
-// storage prefixes.
+// storage prefixes. ErrNotFound identifies an absent requested directory,
+// never a failure while traversing its descendants or aggregating roots.
 func (a *Agent) ListDir(ctx context.Context, path string, opts ListOpts) ([]FileInfo, error) {
 	if !a.runtimeAvailable() {
 		return nil, a.runtimeUnavailable("ListDir")
@@ -491,7 +523,11 @@ func (a *Agent) ListDir(ctx context.Context, path string, opts ListOpts) ([]File
 	if err != nil {
 		return nil, err
 	}
-	return a.listDirRaw(ctx, prefix, opts.Recursive)
+	files, err := a.listDirRaw(ctx, prefix, opts.Recursive)
+	if _, absent := err.(*storagePathAbsentError); absent {
+		return nil, ErrNotFound
+	}
+	return files, err
 }
 
 func (a *Agent) outermostDirectories() []*directory {

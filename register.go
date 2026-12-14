@@ -182,7 +182,7 @@ func (a *Agent) RegisterEnvVar(e *EnvVar) *EnvVarHandle {
 // "uploads/doc.pdf", never "/uploads/doc.pdf".
 //
 // Builder Go code reads and writes registered directories through the trusted
-// file API (agent.OpenFile / ReadFile / WriteFile / StatFile / ListDir /
+// file API (agent.OpenFile / ReadFile / WriteFile / StatFile / StatPath / ListDir /
 // DeleteFile). These methods require a registered directory but do not enforce
 // its caller-facing Read / Write / List policies. Builder code that accepts a
 // path from the LLM must still call ResolveFilePath before using it.
