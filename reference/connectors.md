@@ -127,6 +127,15 @@ request identity headers and return 202 with `jobId`/`status`. Observe/cancel th
 Observation uses `wire.ConnectorJobInfo` and exposes success only with finalized
 typed output. Child import/export deliveries require `mode: "job"`.
 
+For `LocalDirectory` exports, poll `handle.Get(ctx)` and read `info.Progress`
+when non-nil and `Phase == "uploading"`. `Completed` is the cumulative number of
+bytes acknowledged by successful part PUTs in this attempt; `Total` is the file
+size. Replace the displayed count rather than adding samples. The first sample
+is zero (the only sample for an empty file). Large uploads coalesce intermediate
+updates. Zero counts may be omitted in JSON. `History` contains ordered samples.
+Even `Completed == Total` still requires checksum verification and finalization:
+use job success and the finalized `FileInfo` to mark the export complete.
+
 ## Connector child
 
 ```go

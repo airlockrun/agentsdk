@@ -43,6 +43,7 @@ var optionDefinitions = map[string]optionDefinition{
 	"--endpoint":         {"URL", "Non-secret MCP endpoint without userinfo, query or fragment."},
 	"--auth":             {"MODE", "Explicit authentication shape; credentials and OAuth consent are entered in the UI."},
 	"--direct-runtime":   {"on|off", "Change ordinary direct-use eligibility under resource Manage; does not grant Use."},
+	"--proxy":            {"on|off", "Set proxy routing for a connection or MCP server. Enabling requires a configured resource proxy on the server."},
 	"--description":      {"TEXT", "Application description; requires --create."},
 	"--message":          {"MESSAGE", "Nonblank single-line source submission message; alias: -m."},
 	"-m":                 {"MESSAGE", "Nonblank single-line source submission message; alias: --message."},
@@ -153,7 +154,7 @@ var publicCommands = []commandHelp{
 	{"logs runtime", "logs runtime --target TARGET --build BUILD_ID [--attempt ATTEMPT_ID]", "List retained failed-startup attempts; select an exact attempt to read its bounded stdout/stderr. No live stream.", selectionHelp + ", --build UUID, --attempt UUID", "read"},
 	{"resources list", "resources list [TARGET]", "Discover all resource types, including connectors; with TARGET, list declared app slots instead.", selectionHelp, "read"},
 	{"resources create", "resources create TYPE --name NAME --auth MODE", "Create a permitted no-auth connection/MCP resource, or return an unsaved UI form for credential/consent setup. TYPE is connection or mcp_server.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --name NAME, --base-url URL, --endpoint URL, --auth MODE", "resource creation or navigation metadata"},
-	{"resources configure", "resources configure /ADDRESS", "Open the authorized credential/configuration editor; optional direct-runtime changes require ordinary operator Manage.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --direct-runtime on|off", "resource configuration or navigation metadata"},
+	{"resources configure", "resources configure /NAME [--proxy on|off | --direct-runtime on|off]", "Open the authorized editor or change one routing or runtime setting with resource Manage.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --direct-runtime on|off, --proxy on|off", "resource configuration or navigation metadata"},
 	{"resources rename", "resources rename /ADDRESS", "Rename a resource under Manage; hosted development returns a UI link.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --name NAME, --slug SLUG", "resource configuration"},
 	{"resources delete", "resources delete /ADDRESS", "Explicitly delete a resource under existing domain gates; hosted development returns a UI link. Deletion affects consumers.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION", "destructive resource deletion"},
 	{"resources test", "resources test /ADDRESS", "Perform an explicit HTTP GET (--path required) or authorized MCP tool discovery. Existing execution gates apply.", "--dir DIR, --remote NAME, --url URL, --timeout DURATION, --path /PATH", "resource execution"},
@@ -308,7 +309,7 @@ func helpConstraints(command string) []string {
 	case "resources create":
 		return []string{"TYPE is connection (--base-url) or mcp_server (--endpoint); --name and explicit --auth are required. Connection auth is none|token|oauth; MCP also accepts oauth_discovery.", "Ordinary authenticated no-auth creation uses existing ResourceCreate. Credential/OAuth modes and hosted development return an unsaved UI action link, not a resource ID. No resource is created by opening that link.", "No token/client-secret/API-key flags, raw JSON/stdin/file input or URL userinfo/query/fragment are accepted. Enter credentials and consent in the authenticated UI. The returned canonical action URL comes from the server."}
 	case "resources configure", "resources rename", "resources delete":
-		return []string{"Use a global /name or /UUID, not an app target. Existing resource Manage and type-specific domain gates apply independently of app administration and resource Use.", "Hosted development does not acquire resource administration; it returns human UI navigation. Configuration accepts only the existing non-secret runtime switch; credential and OAuth edits use authenticated UI forms. Explicit deletion affects every resource consumer and is not automatically retried."}
+		return []string{"Use a global /name or /UUID, not an app target. Existing resource Manage and type-specific domain gates apply independently of app administration and resource Use.", "Hosted development does not acquire resource administration; it returns human UI navigation. Credential and OAuth edits use authenticated UI forms. Explicit deletion affects every resource consumer and is not automatically retried."}
 	case "resources test":
 		return []string{"HTTP tests require an explicit --path and perform a real GET through the existing resource gateway. MCP tests discover tools through that gateway. Use, direct-runtime/developer approval and live-origin gates remain mandatory; this is not metadata-only status."}
 	case "env configure":

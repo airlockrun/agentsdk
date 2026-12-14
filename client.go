@@ -132,7 +132,10 @@ func (c *airlockClient) doJSONWithHeaders(ctx context.Context, method, path stri
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
+		b, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			return fmt.Errorf("%s %s: status %d: %w", method, path, resp.StatusCode, readErr)
+		}
 		if resp.StatusCode == http.StatusTooManyRequests && method == http.MethodPost && path == "/api/agent/jobs" {
 			var full wire.JobQueueFullResponse
 			if err := json.Unmarshal(b, &full); err == nil && full.Code == "job_queue_full" && full.Retryable && full.Limit > 0 && full.ObservedCount >= full.Limit && full.CountRelation == "at_least" {
@@ -140,6 +143,12 @@ func (c *airlockClient) doJSONWithHeaders(ctx context.Context, method, path stri
 			}
 		}
 		if strings.HasPrefix(path, "/api/agent/storage") {
+			if resp.StatusCode == http.StatusNotFound && (method == http.MethodGet && strings.HasPrefix(path, "/api/agent/storage?") || method == http.MethodPost && path == "/api/agent/storage/stat") {
+				var response wire.StoragePathError
+				if json.Unmarshal(b, &response) == nil && response.Code == wire.StoragePathNotFound {
+					return &storagePathAbsentError{fmt.Errorf("%s %s: status %d: %s", method, path, resp.StatusCode, b)}
+				}
+			}
 			if err := storageDirectoryResponseError(b); err != nil {
 				return err
 			}

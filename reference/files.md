@@ -108,6 +108,7 @@ src, err := agent.OpenFile(ctx, "uploads/doc.pdf")
 data, err := agent.ReadFile(ctx, "uploads/notes.txt")
 info, err := agent.WriteFile(ctx, "reports/q1.csv", reader, "text/csv")
 info, err := agent.StatFile(ctx, "uploads/doc.pdf")
+entry, err := agent.StatPath(ctx, "uploads/inbox")
 ref, err := agent.StatFileRef(ctx, "uploads/doc.pdf")
 ref, err = agent.SetFileIndex(ctx, ref, "searchable plain-text description")
 files, err := agent.ListDir(ctx, "uploads", agentsdk.ListOpts{Recursive: false})
@@ -121,7 +122,7 @@ or seeking, and does not close it. Airlock stages bounded multipart chunks,
 enforces a one-GiB maximum, and publishes only a complete successful upload.
 Read failures leave existing file content intact. The returned `Size` counts the
 successfully uploaded bytes; `LastModified` is the SDK's upload completion time.
-Use `StatFile` for persisted catalog metadata. Upload bodies are not automatically
+Use `StatPath` for the persisted catalog timestamp. Upload bodies are not automatically
 replayed. Context cancellation stops HTTP work and checks between source reads;
 an arbitrary reader blocked inside `Read` must itself support cancellation.
 
@@ -133,6 +134,19 @@ matches `reports/q1.csv`, not `reporting/q1.csv`, and a nested declaration such 
 require a filename rather than the directory path itself. `ListDir(ctx, "", ...)`
 lists across outermost registered roots only; it never lists an undeclared app
 storage namespace.
+
+`StatPath` accepts a non-empty registered path, including an exact directory
+root. It returns `PathInfo{Path, IsDir, Size, LastModified}` without listing
+children or creating storage. `Path` is the canonical slashless string. Files
+report their byte size; directories report zero. `LastModified` is the entry's
+timestamp, not the latest descendant change. A declared root without a catalog
+entry is a virtual directory with a zero `time.Time`. Scoped paths require the
+exact scope segment and matching execution context. `StatFile` is file-only.
+
+For `StatPath` and non-empty `ListDir`, `errors.Is(err, agentsdk.ErrNotFound)`
+identifies an authorized missing path. A generic 404 (including from a host
+without this protocol), denied scope, failed recursive or paginated traversal,
+or failed aggregate listing does not establish absence.
 
 An uncovered trusted path returns `ErrDirectoryNotRegistered` before request or
 body I/O. A missing file inside a registered directory returns `ErrNotFound`.

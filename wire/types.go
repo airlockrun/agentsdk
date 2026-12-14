@@ -742,6 +742,24 @@ type StorageFileRef struct {
 	Size        int64  `json:"size"`
 }
 
+type StorageStatPathRequest struct {
+	Path string `json:"path"`
+}
+
+type StoragePathInfo struct {
+	Path         string    `json:"path"`
+	IsDir        bool      `json:"isDir"`
+	Size         int64     `json:"size"`
+	LastModified time.Time `json:"lastModified"`
+}
+
+const StoragePathNotFound = "storage_path_not_found"
+
+type StoragePathError struct {
+	Code  string `json:"code"`
+	Error string `json:"error"`
+}
+
 type StorageFileRefRequest struct {
 	Path string `json:"path"`
 }
