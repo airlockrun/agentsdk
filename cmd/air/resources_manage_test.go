@@ -183,9 +183,18 @@ func TestResourceProxyRouting(t *testing.T) {
 }
 
 func TestResourceProxyInvalidInputIsLocal(t *testing.T) {
-	setupResourceManagement(t, func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("unexpected request %s", r.URL)
-	})
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
+	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "")
+	t.Chdir(t.TempDir())
+	// Observe launcher handshakes as well as resource requests.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s %s", r.Method, r.URL)
+	}))
+	defer server.Close()
+	if err := saveLoginCredentials(server.URL, "operator@example.com", testAccessToken, ""); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{
 		{"configure", "/mail", "--proxy"},
 		{"configure", "/mail", "--proxy="},
@@ -199,9 +208,12 @@ func TestResourceProxyInvalidInputIsLocal(t *testing.T) {
 		{"create", "connection", "--proxy", "on"},
 		{"delete", "/mail", "--proxy", "off"},
 	} {
-		output, err := invokeFixture(t, append([]string{"--json", "resources"}, args...)...)
+		output, err := invokeFixture(t, append([]string{"--json", "resources", args[0], "--url", server.URL}, args[1:]...)...)
 		if err == nil || strings.Contains(output+err.Error(), "DO-NOT-REFLECT") {
 			t.Fatalf("%v: %v %s", args, err, output)
+		}
+		if args[1] == "prod/mail" && !strings.Contains(err.Error(), "requires a global") {
+			t.Fatalf("expected local address rejection: %v %s", err, output)
 		}
 	}
 	t.Setenv("AIRLOCK_INTEGRATION_TOKEN", "integration")

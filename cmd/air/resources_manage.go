@@ -98,6 +98,16 @@ func cmdResourceManagement(args []string) error {
 			}
 		}
 	}
+	var address resourceAddress
+	if command != "create" {
+		address, err = parseResourceAddress(positional[0])
+		if err != nil {
+			return err
+		}
+		if address.target != "" {
+			return errors.New("resource management requires a global /name or /UUID")
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), flags.timeout)
 	defer cancel()
 	baseURL, token, err := resolveUserRemote(ctx, flags)
@@ -156,13 +166,6 @@ func cmdResourceManagement(args []string) error {
 			invocationOutput.Operation.ResourceID = response.Id
 		}
 		return writeProtoJSON(&response)
-	}
-	address, err := parseResourceAddress(positional[0])
-	if err != nil {
-		return err
-	}
-	if address.target != "" {
-		return errors.New("resource management requires a global /name or /UUID")
 	}
 	resource, err := resolveGlobalResource(ctx, baseURL, token, address.global)
 	if err != nil {
