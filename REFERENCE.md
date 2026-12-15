@@ -58,7 +58,7 @@ Read the relevant companion at its build-container path:
   connections and MCP servers without retrieving credentials.
 - **[Interactive authentication](reference/auth-web.md)** (`/libs/agentsdk/reference/auth-web.md`) — login flows (one-time
   code / password / click) driven from an admin web page, ending in `Seal`.
-- **[HTML UI](reference/html-ui.md)** (`/libs/agentsdk/reference/html-ui.md`) — `WebUI(WebUIOptions{})`, transactional `RegisterUIChangeTopic` invalidations, tiny live fragments, assets, themes, icons, and templ routes.
+- **[HTML UI](reference/html-ui.md)** (`/libs/agentsdk/reference/html-ui.md`) — `WebUI(WebUIOptions{})`, `Airlock.downloadFile` and `data-airlock-download`, transactional `RegisterUIChangeTopic` invalidations, tiny live fragments, assets, themes, icons, and templ routes.
 - **[Database](reference/database.md)** (`/libs/agentsdk/reference/database.md`) — Postgres: goose migrations, sqlc
   queries, database-only Go migrations, build-time validation, and when to use jobs instead.
 - **[Connectors](reference/connectors.md)** (`/libs/agentsdk/reference/connectors.md`) — typed remote-machine

@@ -797,6 +797,8 @@ func TestDirectoryExportProgress(t *testing.T) {
 	}{
 		{"short last part", "abcdefg", "", 0, []int64{0, 3, 6, 7}},
 		{"empty", "", "", 0, []int64{0}},
+		{"parts field", "abc", `unknown field "parts"`, 0, []int64{}},
+		{"wrong job", "abc", "does not match job", 0, []int64{}},
 		{"first rejected", "abc", "HTTP 503", 1, []int64{0}},
 		{"second rejected", "abcdefg", "HTTP 503", 2, []int64{0, 3}},
 		{"flush partial batch", strings.Repeat("x", 300), "HTTP 503", 4, []int64{0, 3, 9}},
@@ -808,6 +810,9 @@ func TestDirectoryExportProgress(t *testing.T) {
 			var puts atomic.Int32
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				part := int(puts.Add(1))
+				if r.RequestURI != fmt.Sprintf("%s%d", exportPath, part) || r.Header.Get("X-Airlock-Upload-Token") != "private-grant" {
+					t.Errorf("unexpected export request: %s, %v", r.RequestURI, r.Header)
+				}
 				body, err := io.ReadAll(r.Body)
 				start := (part - 1) * 3
 				if err != nil || r.Method != http.MethodPut || start >= len(tt.data) || string(body) != tt.data[start:min(start+3, len(tt.data))] {
@@ -836,18 +841,20 @@ func TestDirectoryExportProgress(t *testing.T) {
 			runtime.encoder = protocol.NewChildEncoder(&frames)
 			runtime.directories["files"] = directoryRegistration{descriptor: protocol.DirectoryDescriptor{Revision: 1, Read: true}, provider: provider}
 			job.Kind, job.Mode, job.Operation, job.Revision = protocol.JobKindDirectoryExport, protocol.CommandModeJob, "files", 1
-			request := protocol.DirectoryExportRequest{Path: "private.bin", PartSize: 3, Grant: protocol.TransferGrant{URL: server.URL, MaximumSize: 1024, ExpiresAt: job.Deadline}}
+			request := protocol.DirectoryExportRequest{Path: "private.bin", PartSize: 3, Grant: testExportGrant(server.URL)}
 			if tt.failure == "checksum mismatch" {
 				request.Grant.ExpectedSHA256 = strings.Repeat("0", 64)
 			}
-			parts := (len(tt.data) + 2) / 3
-			for i := range max(1, parts) {
-				request.Parts = append(request.Parts, protocol.UploadPartGrant{Number: i + 1, URL: server.URL + "/?private-grant"})
+			if tt.name == "wrong job" {
+				request.Grant.URL = strings.Replace(request.Grant.URL, "/job/", "/other/", 1)
 			}
 			var err error
 			job.Input, err = json.Marshal(request)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if tt.name == "parts field" {
+				job.Input = append(job.Input[:len(job.Input)-1], `,"parts":[{"number":1,"url":"https://example.com"}]}`...)
 			}
 			ctx, cancel, key, err := runtime.prepareDispatch(t.Context(), job)
 			if err != nil {
@@ -860,7 +867,7 @@ func TestDirectoryExportProgress(t *testing.T) {
 				}
 			} else {
 				var output protocol.DirectoryExportResponse
-				if completion.Status != "success" || json.Unmarshal(completion.Output, &output) != nil || output.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(tt.data))) || len(output.Parts) != parts {
+				if completion.Status != "success" || strictUnmarshal(completion.Output, &output) != nil || output.SHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(tt.data))) || output.Size != int64(len(tt.data)) || bytes.Contains(completion.Output, []byte(`"parts"`)) || int(puts.Load()) != (len(tt.data)+2)/3 {
 					t.Fatalf("completion = %+v, output = %+v", completion, output)
 				}
 			}

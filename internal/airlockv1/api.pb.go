@@ -13767,16 +13767,17 @@ func (x *MCPResourceConfiguration) GetProxyAvailable() bool {
 }
 
 type ConfigureMCPOAuthRequest struct {
-	state              protoimpl.MessageState `protogen:"open.v1"`
-	AuthUrl            string                 `protobuf:"bytes,1,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"`
-	TokenUrl           string                 `protobuf:"bytes,2,opt,name=token_url,json=tokenUrl,proto3" json:"token_url,omitempty"`
-	ClientId           string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
-	ClientSecret       *string                `protobuf:"bytes,4,opt,name=client_secret,json=clientSecret,proto3,oneof" json:"client_secret,omitempty"`
-	Scopes             []string               `protobuf:"bytes,5,rep,name=scopes,proto3" json:"scopes,omitempty"`
-	CredentialMode     string                 `protobuf:"bytes,6,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`
-	AllowDirectRuntime bool                   `protobuf:"varint,7,opt,name=allow_direct_runtime,json=allowDirectRuntime,proto3" json:"allow_direct_runtime,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	state                      protoimpl.MessageState `protogen:"open.v1"`
+	AuthUrl                    string                 `protobuf:"bytes,1,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"`
+	TokenUrl                   string                 `protobuf:"bytes,2,opt,name=token_url,json=tokenUrl,proto3" json:"token_url,omitempty"`
+	ClientId                   string                 `protobuf:"bytes,3,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	ClientSecret               *string                `protobuf:"bytes,4,opt,name=client_secret,json=clientSecret,proto3,oneof" json:"client_secret,omitempty"`
+	Scopes                     []string               `protobuf:"bytes,5,rep,name=scopes,proto3" json:"scopes,omitempty"`
+	CredentialMode             string                 `protobuf:"bytes,6,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`
+	AllowDirectRuntime         bool                   `protobuf:"varint,7,opt,name=allow_direct_runtime,json=allowDirectRuntime,proto3" json:"allow_direct_runtime,omitempty"`
+	ResetAutomaticRegistration bool                   `protobuf:"varint,8,opt,name=reset_automatic_registration,json=resetAutomaticRegistration,proto3" json:"reset_automatic_registration,omitempty"` // replace automatic registration and invalidate every grant
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *ConfigureMCPOAuthRequest) Reset() {
@@ -13854,6 +13855,13 @@ func (x *ConfigureMCPOAuthRequest) GetCredentialMode() string {
 func (x *ConfigureMCPOAuthRequest) GetAllowDirectRuntime() bool {
 	if x != nil {
 		return x.AllowDirectRuntime
+	}
+	return false
+}
+
+func (x *ConfigureMCPOAuthRequest) GetResetAutomaticRegistration() bool {
+	if x != nil {
+		return x.ResetAutomaticRegistration
 	}
 	return false
 }
@@ -20635,7 +20643,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\fcan_transfer\x18\x10 \x01(\bR\vcanTransfer\x12:\n" +
 	"\x19oauth_registration_method\x18\x11 \x01(\tR\x17oauthRegistrationMethod\x12\x1b\n" +
 	"\tuse_proxy\x18\x12 \x01(\bR\buseProxy\x12'\n" +
-	"\x0fproxy_available\x18\x13 \x01(\bR\x0eproxyAvailable\"\x9e\x02\n" +
+	"\x0fproxy_available\x18\x13 \x01(\bR\x0eproxyAvailable\"\xe0\x02\n" +
 	"\x18ConfigureMCPOAuthRequest\x12\x19\n" +
 	"\bauth_url\x18\x01 \x01(\tR\aauthUrl\x12\x1b\n" +
 	"\ttoken_url\x18\x02 \x01(\tR\btokenUrl\x12\x1b\n" +
@@ -20643,7 +20651,8 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\rclient_secret\x18\x04 \x01(\tH\x00R\fclientSecret\x88\x01\x01\x12\x16\n" +
 	"\x06scopes\x18\x05 \x03(\tR\x06scopes\x12'\n" +
 	"\x0fcredential_mode\x18\x06 \x01(\tR\x0ecredentialMode\x120\n" +
-	"\x14allow_direct_runtime\x18\a \x01(\bR\x12allowDirectRuntimeB\x10\n" +
+	"\x14allow_direct_runtime\x18\a \x01(\bR\x12allowDirectRuntime\x12@\n" +
+	"\x1creset_automatic_registration\x18\b \x01(\bR\x1aresetAutomaticRegistrationB\x10\n" +
 	"\x0e_client_secret\"\xac\x05\n" +
 	"\x1fCreateConnectionResourceRequest\x12!\n" +
 	"\fdisplay_name\x18\x01 \x01(\tR\vdisplayName\x12\x19\n" +

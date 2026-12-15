@@ -1,9 +1,12 @@
 "use strict";
 /**
  * Browser-only contract: reference/html-ui.md and Airlock's utils/appWebUI.ts.
- * @typedef {{type: "airlock:web-ui:v1", action: "probe" | "back", nonce: string}} HostMessage
+ * @typedef {{type: "airlock:web-ui:v1", action: "probe" | "back", nonce: string, features?: string[]} |
+ *   {type: "airlock:web-ui:v1", action: "download-result", nonce: string, requestId: number, status: string}} HostMessage
  * @typedef {{type: "airlock:web-ui:v1", action: "ready"} |
+ *   {type: "airlock:web-ui:v1", action: "disconnect", nonce: string} |
  *   {type: "airlock:web-ui:v1", action: "capabilities", nonce: string, features: string[]} |
+ *   {type: "airlock:web-ui:v1", action: "download", nonce: string, requestId: number, approval: string, proof: string} |
  *   {type: "airlock:web-ui:v1", action: "state", nonce: string, url: string, canGoBack?: boolean}} AppMessage
  * @typedef {{topic: string, revision: string}} UIChange
  */
@@ -13,14 +16,101 @@ document.addEventListener("htmx:response:error", function(event) {
   if (event.detail?.ctx?.response?.status === 401) window.location.reload();
 });
 installUIChanges();
-if (window.parent === window) return;
-trustedParentOrigin = new URL(trustedParentOrigin).origin;
 const type = "airlock:web-ui:v1";
 let nonce = "";
+let nativeDownload = false, requestId = 0, pendingDownload, downloadError;
+window.Airlock ??= {};
+window.Airlock.downloadFile = downloadFile;
+document.addEventListener("click", downloadLink);
+window.addEventListener("pagehide", () => {
+  pendingDownload?.reject(new Error("Download interrupted"));
+  if (nonce) window.parent.postMessage({ type, action: "disconnect", nonce }, trustedParentOrigin);
+  nonce = "";
+  nativeDownload = false;
+});
+if (window.parent === window) return;
+trustedParentOrigin = new URL(trustedParentOrigin).origin;
 const supportsNavigation = !disableNavigation && !!window.navigation &&
   typeof navigation.entries === "function" && typeof navigation.traverseTo === "function";
-const features = ["location", "auth-recovery"];
+const features = ["location", "auth-recovery", "download"];
 if (supportsNavigation) features.push("navigation");
+
+function storageURL(path) {
+  if (typeof path !== "string" || !path.startsWith("/") || /[\\\x00-\x1f\x7f]/.test(path) ||
+      path.slice(1).split("/").some(part => !part || part === "." || part === "..")) {
+    throw new Error("Expected an absolute app storage file path");
+  }
+  return location.origin + "/__air/storage" + path.split("/").map(encodeURIComponent).join("/") + "?download=true";
+}
+
+async function downloadFile(path) {
+  const href = storageURL(path);
+  if (pendingDownload) throw new Error("A download request is already open");
+  if (!nativeDownload) {
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = "";
+    document.body.append(link);
+    try { link.click(); } finally { link.remove(); }
+    return "browser";
+  }
+  const id = ++requestId;
+  const controller = new AbortController();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Download approval timed out")), 15000);
+    pendingDownload = { id, resolve, reject, timer };
+    fetch(location.origin + "/__air/download", {
+      method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error", signal: controller.signal,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, nonce, requestId: id }),
+    }).then(async response => {
+      if (!response.ok) throw new Error(response.status === 401 ? "Session expired. Reopen the app." :
+        response.status === 404 ? "File unavailable or access denied" : "Cannot create a secure download link");
+      const approval = await response.text();
+      const proof = response.headers.get("X-Airlock-Download-Proof");
+      if (!proof) throw new Error("Missing download approval");
+      if (pendingDownload?.id !== id) return;
+      clearTimeout(timer);
+      pendingDownload.timer = setTimeout(() => reject(new Error("Download request timed out")), 65000);
+      window.parent.postMessage({
+        type, action: "download", nonce, requestId: id, approval, proof,
+      }, trustedParentOrigin);
+    }).catch(reject);
+  }).finally(() => {
+    controller.abort();
+    clearTimeout(pendingDownload.timer);
+    pendingDownload = undefined;
+  });
+}
+
+function downloadLink(event) {
+  if (!nativeDownload || event.defaultPrevented || event.button !== 0 ||
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const link = event.target?.closest?.("a[data-airlock-download][href][download]");
+  if (!link) return;
+  let url, path;
+  try {
+    url = new URL(link.getAttribute("href"), document.baseURI);
+    if (url.origin !== location.origin || url.username || url.password || url.hash ||
+        url.search !== "?download=true" || !url.pathname.startsWith("/__air/storage/") || /%2f/i.test(url.pathname)) return;
+    path = decodeURIComponent(url.pathname.slice("/__air/storage".length));
+    storageURL(path);
+  } catch { return; }
+  event.preventDefault();
+  downloadError?.remove();
+  downloadFile(path).then(status => link.dispatchEvent(new CustomEvent("airlock:download", { bubbles: true, detail: { status } })))
+    .catch(error => {
+      if (link.dispatchEvent(new CustomEvent("airlock:download-error", { bubbles: true, cancelable: true, detail: { error } }))) {
+        downloadError?.remove();
+        downloadError = document.createElement("span");
+        downloadError.setAttribute("role", "alert");
+        downloadError.setAttribute("data-airlock-download-error", "");
+        if (link.isConnected) link.after(downloadError);
+        else document.body.append(downloadError);
+        downloadError.textContent = error.message;
+        downloadError.scrollIntoView({ block: "nearest" });
+      }
+    });
+}
 
 // Link policy is a UI convention, not a sandbox for application JavaScript.
 function targetLink(event) {
@@ -72,10 +162,15 @@ window.addEventListener("message", function(event) {
   const data = event.data;
   if (!data || data.type !== type || typeof data.nonce !== "string" || !data.nonce || data.nonce.length > 128) return;
   if (data.action === "probe") {
+    if (nonce !== data.nonce) pendingDownload?.reject(new Error("Download session changed"));
     nonce = data.nonce;
+    nativeDownload = Array.isArray(data.features) && data.features.includes("download");
     document.documentElement.setAttribute("data-airlock-embedded", "true");
     window.parent.postMessage({ type, action: "capabilities", nonce, features }, trustedParentOrigin);
     publish();
+  } else if (data.action === "download-result" && data.nonce === nonce && pendingDownload && data.requestId === pendingDownload.id) {
+    if (data.status === "accepted" || data.status === "cancelled") pendingDownload.resolve(data.status);
+    else if (data.status === "failed") pendingDownload.reject(new Error("Native download unavailable. Reopen the app or use a browser."));
   } else if (data.action === "back" && data.nonce === nonce && supportsNavigation) {
     const previous = previousEntry();
     if (previous) navigation.traverseTo(previous.key).finished.catch(publish);
@@ -96,7 +191,10 @@ else {
 }
 window.addEventListener("popstate", publish);
 window.addEventListener("hashchange", publish);
-window.addEventListener("pageshow", publish);
+window.addEventListener("pageshow", event => {
+  if (event?.persisted) window.parent.postMessage({ type, action: "ready" }, trustedParentOrigin);
+  else publish();
+});
 window.parent.postMessage({ type, action: "ready" }, trustedParentOrigin);
 
 // One observer and one same-origin stream per document, independent of iframe

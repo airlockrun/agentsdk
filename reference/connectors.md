@@ -127,6 +127,16 @@ request identity headers and return 202 with `jobId`/`status`. Observe/cancel th
 Observation uses `wire.ConnectorJobInfo` and exposes success only with finalized
 typed output. Child import/export deliveries require `mode: "job"`.
 
+The export child request contains `path`, `partSize` and `grant`. The absolute
+HTTPS `grant.url` ends in `/api/hosts/v1/connector-exports/{jobID}/parts/`
+and has no credentials, query or fragment. Append the decimal part number
+without padding and PUT sequentially from 1, sending the sole grant header
+`X-Airlock-Upload-Token`. Check the file against `grant.maximumSize` and the
+10,000-part limit before uploading. Parts are at most 16 MiB. Empty files need
+no PUT. The child returns only `size` and the lowercase hex `sha256` of the
+whole file; Airlock tracks receipts. Imports support presigned URL queries.
+`LocalDirectoryOptions.MaxWriteBytes` defaults to 64 GiB for writes and imports.
+
 For `LocalDirectory` exports, poll `handle.Get(ctx)` and read `info.Progress`
 when non-nil and `Phase == "uploading"`. `Completed` is the cumulative number of
 bytes acknowledged by successful part PUTs in this attempt; `Total` is the file

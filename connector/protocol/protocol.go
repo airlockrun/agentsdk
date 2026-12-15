@@ -264,28 +264,15 @@ type DirectoryImportRequest struct {
 	Grant     TransferGrant `json:"grant"`
 }
 
-type UploadPartGrant struct {
-	Number int    `json:"number"`
-	URL    string `json:"url"`
-}
-
 type DirectoryExportRequest struct {
-	Path     string            `json:"path"`
-	PartSize int64             `json:"partSize"`
-	Parts    []UploadPartGrant `json:"parts"`
-	Grant    TransferGrant     `json:"grant"`
-}
-
-type UploadedPart struct {
-	Number int    `json:"number"`
-	ETag   string `json:"etag"`
-	Size   int64  `json:"size"`
+	Path     string        `json:"path"`
+	PartSize int64         `json:"partSize"`
+	Grant    TransferGrant `json:"grant"`
 }
 
 type DirectoryExportResponse struct {
-	Parts  []UploadedPart `json:"parts"`
-	Size   int64          `json:"size"`
-	SHA256 string         `json:"sha256"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256"`
 }
 
 type TargetSelector struct {

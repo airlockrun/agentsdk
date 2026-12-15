@@ -116,9 +116,11 @@ func TestLauncherServerPolicyAndNoEffects(t *testing.T) {
 	}
 }
 
+const futureLauncherMinimum = "v0.17.0"
+
 func TestLauncherObservationMultipleServersAndRecovery(t *testing.T) {
 	image := installTestLauncher(t, false)
-	for _, minimum := range []string{"v0.14.0", "v0.15.0", "v0.16.0"} {
+	for _, minimum := range []string{"v0.14.0", "v0.15.0", "v" + agentsdk.Version, futureLauncherMinimum} {
 		t.Run(minimum, func(t *testing.T) {
 			var reports, effects atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -137,7 +139,7 @@ func TestLauncherObservationMultipleServersAndRecovery(t *testing.T) {
 			}))
 			defer server.Close()
 			err := doJSON(t.Context(), server.URL, "POST", "/effect", "", nil, nil)
-			if minimum == "v0.16.0" {
+			if minimum == futureLauncherMinimum {
 				if err == nil || effects.Load() != 0 {
 					t.Fatalf("err=%v effects=%d", err, effects.Load())
 				}
@@ -205,7 +207,7 @@ func TestActualGoToolAndLauncherAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, entry := range []string{"go tool", "launcher"} {
-		for _, minimum := range []string{"", "v0.15.0", "v0.16.0"} {
+		for _, minimum := range []string{"", "v0.15.0", "v" + agentsdk.Version, futureLauncherMinimum} {
 			t.Run(entry+"/"+minimum, func(t *testing.T) {
 				var effects, reports atomic.Int32
 				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -237,8 +239,8 @@ func TestActualGoToolAndLauncherAdmission(t *testing.T) {
 				config := t.TempDir()
 				cmd.Env = append(os.Environ(), "XDG_CONFIG_HOME="+config, "APPDATA="+config, "GOWORK="+workPath)
 				out, err := cmd.CombinedOutput()
-				if minimum == "v0.16.0" {
-					if err == nil || effects.Load() != 0 || !strings.Contains(string(out), "go install github.com/airlockrun/agentsdk/cmd/airlock@v0.16.0") {
+				if minimum == futureLauncherMinimum {
+					if err == nil || effects.Load() != 0 || !strings.Contains(string(out), "go install github.com/airlockrun/agentsdk/cmd/airlock@"+minimum) {
 						t.Fatalf("err=%v effects=%d output=%s", err, effects.Load(), out)
 					}
 				} else if err != nil || effects.Load() != 1 || minimum != "" && reports.Load() == 0 {
