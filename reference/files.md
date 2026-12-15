@@ -7,6 +7,10 @@ entries and immutable deduplicated content. Replacing a path updates that entry;
 copies and materialized inputs are independent entries even when they initially
 share content.
 
+For user-initiated downloads in browsers and MiniApps, use
+[WebUI downloads](html-ui.md#file-downloads). The browser helper takes a
+leading slash, e.g. `/uploads/x.csv` for the Go storage path `uploads/x.csv`.
+
 ## Declaring directories
 
 `RegisterDirectory` returns a `*DirectoryHandle` and requires independent read,

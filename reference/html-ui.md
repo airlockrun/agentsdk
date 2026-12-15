@@ -118,6 +118,44 @@ dashboard accepts messages only from its retained iframe at the exact app origin
 No referrer, query parameter, wildcard target origin or message-provided origin
 establishes trust.
 
+### File downloads
+
+With `WebUI` in the layout, opt in on a real link to a readable registered
+app storage file. Encode each path segment for the URL:
+
+```html
+<a data-airlock-download href="/__air/storage/downloads/episode.mkv?download=true" download>Download episode</a>
+```
+
+Or call `await Airlock.downloadFile('/downloads/episode.mkv')` from a click
+handler. Pass the raw, absolute app storage path, including any required scope
+segment, never a URL, object key or host filesystem path. Handle rejected
+promises in the UI. The result is `accepted` (native client accepted the
+request), `cancelled`, or `browser` (anchor activated). None confirms completion.
+The marked link emits `airlock:download` with `detail.status`; handle the
+cancelable `airlock:download-error` with `detail.error` and `preventDefault()`
+to display your own error. By default WebUI displays an inline `role="alert"`
+beside the link and clears it on the next download attempt.
+
+Standalone pages, ordinary previews and unsupported clients use the browser's
+authenticated storage link directly. No file bytes pass through app JavaScript.
+Supported Telegram (8.0+) and MAX MiniApp pickers negotiate native downloads;
+MAX requests a confirmation tap in the picker. Only one request may be open.
+Cancellation, failure and timeout do not trigger another attempt.
+
+Native downloads require Airlock v0.9.6, a public HTTPS S3 endpoint and a live
+app member session with directory, exact scope and catalog read access. Airlock
+issues a bearer URL for the selected immutable content valid for ten minutes
+from issuance. Anyone holding it can fetch those bytes until expiry. Do not
+log or persist approval messages. Rebuild existing apps with SDK v0.16.0 and
+adopt the marker or helper to enable native handling.
+
+For Telegram Web, configure the public S3 endpoint or CDN to return
+`Access-Control-Allow-Origin: https://web.telegram.org` and
+`Content-Disposition: attachment` with the signed filename on the actual
+GET response. Verify with a fresh signed GET carrying
+`Origin: https://web.telegram.org`; see Airlock's `docs/files.md`.
+
 ### Embedded link destinations
 
 After the trusted parent probe, ordinary unmodified HTTP(S) links at the current
@@ -131,7 +169,7 @@ host-navigation message or route exception. This includes modified primary
 clicks, middle-clicks, credential-bearing URLs and links with download attributes:
 a cross-origin download attribute cannot guarantee a download instead of host
 navigation. This origin-wide rule also covers host file URLs; it does not infer
-whether a host route serves UI or a file. App/external downloads, modified clicks,
+whether a host route serves UI or a file. Unmarked downloads, modified clicks,
 non-HTTP(S) actions and events already cancelled before the SDK document listener
 retain native/app behavior. Same-app/external navigation remains cancellable by
 later app click handlers. Standalone and unrelated embedded documents are not
@@ -149,7 +187,7 @@ Apps adopt this behavior by rebuilding with SDK 0.8.4 or later and including
 `WebUI` in each full-page layout. Existing WebUI layouts need no source migration.
 
 Its companion `/__air/assets/web-ui-v1.css` is also served with `no-store` and
-contains only the embedded presentation rule, not app layout or theme styles.
+styles embedded presentation and inline download feedback.
 
 ### Embedded presentation and responsive layout
 
@@ -193,13 +231,19 @@ This is not a REST, WebSocket, or app-runtime wire protocol.
 | Direction | `action` | Fields |
 | --- | --- | --- |
 | app → host | `ready` | none; discovery hint only |
-| host → app | `probe` | `nonce` |
+| app → host | `disconnect` | `nonce` on document `pagehide` |
+| host → app | `probe` | `nonce`, optional `features: string[]` |
+| app → host | `download` | `nonce`, increasing `requestId`, signed `approval`, `proof` |
+| host → app | `download-result` | `nonce`, `requestId`, `status: "accepted" \| "cancelled" \| "failed"` |
 | app → host | `capabilities` | `nonce`, `features: string[]` |
 | app → host | `state` | `nonce`, `url: string`, optional `canGoBack: boolean` |
 | host → app | `back` | `nonce` |
 
-The host probes on each iframe load with a fresh connection nonce (nonempty,
-at most 128 characters). The app echoes it in capabilities and state; subsequent
+The host probes each document with a fresh connection nonce (nonempty,
+at most 128 characters). The MiniApp picker pairs an early `ready` probe and
+its following iframe `load` using the same nonce. A matching `disconnect`
+retires the handshake; a restored document sends `ready` again.
+The app echoes the nonce in capabilities and state; subsequent
 commands require the same nonce. The host ignores state before negotiation,
 unsupported versions, malformed payloads, stale nonces and invalid/foreign URLs.
 Both ends check exact source and origin before parsing. `ready` only prompts a
@@ -207,6 +251,8 @@ probe and cannot establish capabilities. Authentication bootstrap/relay remains
 host-owned, pre-app, and uses its separate source/origin-checked nonce protocol.
 
 Features are independent: `location` enables validated current-page reporting;
+`download` requires both peers to advertise support and the picker to verify
+the server approval for the active frame, session, nonce and request;
 `auth-recovery` describes the local htmx 401 listener; `navigation` enables Back
 commands and boolean `canGoBack` state. Unknown feature names are ignored.
 `navigation` is advertised only when enabled by options and the browser exposes

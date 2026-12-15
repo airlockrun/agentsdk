@@ -159,6 +159,10 @@ attribute and event APIs. Procedural examples belong in those references, not he
   with page initialization. Both preserve the document and avoid full-page reloads.
 - Include `@agentsdk.WebUI(agentsdk.WebUIOptions{})` once in full-page layout
   heads, not partials. Do not duplicate its authentication recovery listener.
+- Use `<a data-airlock-download href="/__air/storage/downloads/episode.mkv?download=true" download>`
+  or `Airlock.downloadFile('/downloads/episode.mkv')` from a user action for
+  registered storage files. Follow `reference/html-ui.md#file-downloads`;
+  do not buffer file bytes or call provider bridges in app code.
 - Internal tools open on useful data and primary actions, not marketing heroes,
   agent plumbing, tool inventories or explanations of chat/UI synchronization.
 - Wrap the complete compact identity block in `<header data-airlock-standalone-only>`;

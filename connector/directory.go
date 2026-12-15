@@ -9,12 +9,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -354,11 +357,8 @@ func (d *LocalDirectoryProvider) Import(ctx context.Context, request protocol.Di
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return protocol.DirectoryEntry{}, fmt.Errorf("connector: import returned HTTP %d", response.StatusCode)
 	}
-	maximum := request.Grant.MaximumSize
-	if maximum == 0 || maximum > d.maxWriteBytes {
-		maximum = d.maxWriteBytes
-	}
-	return d.atomicWrite(request.Path, io.LimitReader(response.Body, maximum+1), maximum, request.Grant.ExpectedSize, request.Grant.ExpectedSHA256, request.Overwrite)
+	maximum := min(request.Grant.MaximumSize, d.maxWriteBytes)
+	return d.atomicWrite(request.Path, response.Body, maximum, request.Grant.ExpectedSize, request.Grant.ExpectedSHA256, request.Overwrite)
 }
 
 func (d *LocalDirectoryProvider) Export(ctx context.Context, request protocol.DirectoryExportRequest) (protocol.DirectoryExportResponse, error) {
@@ -369,12 +369,24 @@ func (d *LocalDirectoryProvider) Export(ctx context.Context, request protocol.Di
 // slots, including the initial, first acknowledged and last acknowledged counts.
 const maxExportProgressEvents = 14
 
+var exportBasePath = regexp.MustCompile(`^/api/hosts/v1/connector-exports/[A-Za-z0-9_-]+/parts/$`)
+
+const uploadTokenHeader = "X-Airlock-Upload-Token"
+
 func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.DirectoryExportRequest, report func(int64, int64) error) (_ protocol.DirectoryExportResponse, err error) {
 	if err := d.initialize(); err != nil {
 		return protocol.DirectoryExportResponse{}, err
 	}
 	if err := d.validateGrant(request.Grant); err != nil {
 		return protocol.DirectoryExportResponse{}, err
+	}
+	base, err := url.Parse(request.Grant.URL)
+	if err != nil || !exportBasePath.MatchString(base.Path) || request.Grant.URL != originOf(base)+base.Path {
+		return protocol.DirectoryExportResponse{}, errors.New("connector: invalid export parts base URL")
+	}
+	token := request.Grant.Headers[uploadTokenHeader]
+	if len(request.Grant.Headers) != 1 || token == "" || strings.IndexFunc(token, func(r rune) bool { return r < '!' || r > '~' }) >= 0 {
+		return protocol.DirectoryExportResponse{}, errors.New("connector: invalid export upload token header")
 	}
 	name, err := cleanRelative(request.Path, false)
 	if err != nil {
@@ -392,17 +404,17 @@ func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.Di
 	if request.Grant.MaximumSize > 0 && info.Size() > request.Grant.MaximumSize {
 		return protocol.DirectoryExportResponse{}, errors.New("connector: export exceeds grant maximum size")
 	}
-	if request.PartSize < 1 || len(request.Parts) == 0 {
-		return protocol.DirectoryExportResponse{}, errors.New("connector: export requires part grants and a positive part size")
+	if request.PartSize < 1 {
+		return protocol.DirectoryExportResponse{}, errors.New("connector: export requires a positive part size")
 	}
 	if request.PartSize > protocol.MaxTransferPartBytes {
 		return protocol.DirectoryExportResponse{}, fmt.Errorf("connector: export part size exceeds %d bytes", protocol.MaxTransferPartBytes)
 	}
-	if len(request.Parts) > protocol.MaxTransferParts {
+	if info.Size() > request.PartSize*protocol.MaxTransferParts {
 		return protocol.DirectoryExportResponse{}, fmt.Errorf("connector: export has more than %d parts", protocol.MaxTransferParts)
 	}
 	hasher := sha256.New()
-	result := protocol.DirectoryExportResponse{Parts: make([]protocol.UploadedPart, 0, len(request.Parts)), Size: info.Size()}
+	result := protocol.DirectoryExportResponse{Size: info.Size()}
 	if err := ctx.Err(); err != nil {
 		return protocol.DirectoryExportResponse{}, err
 	}
@@ -420,30 +432,20 @@ func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.Di
 	remainingParts := (result.Size - 1) / request.PartSize
 	stride := max(int64(1), (remainingParts+intervals-1)/intervals)
 	var lastReport time.Time
-	seenParts := make(map[int]bool, len(request.Parts))
-	for _, part := range request.Parts {
-		if part.Number < 1 || seenParts[part.Number] {
-			return protocol.DirectoryExportResponse{}, errors.New("connector: export part numbers must be positive and unique")
-		}
-		seenParts[part.Number] = true
-		if err := d.validateURL(part.URL); err != nil {
+	client := d.transferClient()
+	for number := 1; offset < result.Size; number++ {
+		if err := ctx.Err(); err != nil {
 			return protocol.DirectoryExportResponse{}, err
 		}
-		remaining := info.Size() - offset
-		if remaining <= 0 {
-			break
-		}
-		partSize := min(request.PartSize, remaining)
+		partSize := min(request.PartSize, result.Size-offset)
 		body := io.TeeReader(io.NewSectionReader(file, offset, partSize), hasher)
-		httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPut, part.URL, body)
+		httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPut, request.Grant.URL+strconv.Itoa(number), body)
 		if err != nil {
 			return protocol.DirectoryExportResponse{}, err
 		}
 		httpRequest.ContentLength = partSize
-		for name, value := range request.Grant.Headers {
-			httpRequest.Header.Set(name, value)
-		}
-		response, err := d.transferClient().Do(httpRequest)
+		httpRequest.Header.Set(uploadTokenHeader, token)
+		response, err := client.Do(httpRequest)
 		if err != nil {
 			return protocol.DirectoryExportResponse{}, err
 		}
@@ -461,9 +463,8 @@ func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.Di
 			return protocol.DirectoryExportResponse{}, errors.Join(readErr, closeErr)
 		}
 		if !success {
-			return protocol.DirectoryExportResponse{}, fmt.Errorf("connector: export part %d returned HTTP %d: %s", part.Number, response.StatusCode, responseBody)
+			return protocol.DirectoryExportResponse{}, fmt.Errorf("connector: export part %d returned HTTP %d: %s", number, response.StatusCode, responseBody)
 		}
-		result.Parts = append(result.Parts, protocol.UploadedPart{Number: part.Number, ETag: response.Header.Get("ETag"), Size: partSize})
 		offset += partSize
 		if err := ctx.Err(); err != nil {
 			return protocol.DirectoryExportResponse{}, err
@@ -476,9 +477,6 @@ func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.Di
 			}
 			lastReport = time.Now()
 		}
-	}
-	if uploaded := sumParts(result.Parts); uploaded != info.Size() {
-		return protocol.DirectoryExportResponse{}, errors.New("connector: export grants did not cover the complete file")
 	}
 	result.SHA256 = hex.EncodeToString(hasher.Sum(nil))
 	if request.Grant.ExpectedSHA256 != "" && !strings.EqualFold(request.Grant.ExpectedSHA256, result.SHA256) {
@@ -502,7 +500,10 @@ func (d *LocalDirectoryProvider) atomicWrite(relative string, reader io.Reader, 
 	}
 	defer d.root.Remove(temporary)
 	hasher := sha256.New()
-	written, copyErr := io.Copy(io.MultiWriter(file, hasher), io.LimitReader(reader, maximum+1))
+	if maximum < math.MaxInt64 {
+		reader = io.LimitReader(reader, maximum+1)
+	}
+	written, copyErr := io.Copy(io.MultiWriter(file, hasher), reader)
 	syncErr := file.Sync()
 	closeErr := file.Close()
 	if copyErr != nil {
@@ -633,12 +634,4 @@ func randomSuffix() string {
 		panic("connector: random temporary name: " + err.Error())
 	}
 	return hex.EncodeToString(value[:])
-}
-
-func sumParts(parts []protocol.UploadedPart) int64 {
-	var total int64
-	for _, part := range parts {
-		total += part.Size
-	}
-	return total
 }

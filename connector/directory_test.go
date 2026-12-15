@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -88,6 +89,126 @@ func TestDirectoryImportChecksumAndAtomicVisibility(t *testing.T) {
 	}
 }
 
+const exportPath = "/api/hosts/v1/connector-exports/job/parts/"
+
+func testExportGrant(origin string) protocol.TransferGrant {
+	return protocol.TransferGrant{
+		URL: origin + exportPath, Headers: map[string]string{"X-Airlock-Upload-Token": "private-grant"},
+		MaximumSize: math.MaxInt64, ExpiresAt: time.Now().Add(time.Minute),
+	}
+}
+
+type exportTransport func(*http.Request) (*http.Response, error)
+
+func (f exportTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestExportPartBoundaries(t *testing.T) {
+	const origin = "https://airlock.example"
+	for _, size := range []int{513, 10000, 10001} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			puts := 0
+			client := &http.Client{Transport: exportTransport(func(r *http.Request) (*http.Response, error) {
+				defer r.Body.Close()
+				puts++
+				body, err := io.ReadAll(r.Body)
+				if err != nil || string(body) != "x" || r.ContentLength != 1 || r.URL.String() != origin+exportPath+strconv.Itoa(puts) {
+					t.Fatalf("part %d: %s body %q, err=%v", puts, r.URL, body, err)
+				}
+				return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
+			})}
+			d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: client})
+			defer d.Close()
+			d.setOrigins([]string{origin})
+			data := strings.Repeat("x", size)
+			if _, err := d.Write("file", []byte(data), false); err != nil {
+				t.Fatal(err)
+			}
+			reports := 0
+			out, err := d.export(t.Context(), protocol.DirectoryExportRequest{Path: "file", PartSize: 1, Grant: testExportGrant(origin)}, func(n, total int64) error {
+				reports++
+				if n != int64(puts) || total != int64(size) {
+					t.Fatalf("progress %d/%d after %d PUTs", n, total, puts)
+				}
+				return nil
+			})
+			if size > 10000 {
+				if err == nil || puts != 0 || reports != 0 {
+					t.Fatalf("preflight error = %v, PUTs = %d, reports = %d", err, puts, reports)
+				}
+				return
+			}
+			sum := sha256.Sum256([]byte(data))
+			if err != nil || puts != size || out.Size != int64(size) || out.SHA256 != hex.EncodeToString(sum[:]) || reports < 3 || reports > maxExportProgressEvents {
+				t.Fatalf("output = %+v, error = %v, PUTs = %d, reports = %d", out, err, puts, reports)
+			}
+		})
+	}
+}
+
+func TestExportRejectsInvalidGrant(t *testing.T) {
+	const origin = "https://airlock.example"
+	client := &http.Client{Transport: exportTransport(func(*http.Request) (*http.Response, error) {
+		t.Fatal("sent invalid grant")
+		return nil, nil
+	})}
+	d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: client})
+	defer d.Close()
+	d.setOrigins([]string{origin})
+	if _, err := d.Write("file", []byte("x"), false); err != nil {
+		t.Fatal(err)
+	}
+	check := func(t *testing.T, grant protocol.TransferGrant) {
+		t.Helper()
+		if _, err := d.Export(t.Context(), protocol.DirectoryExportRequest{Path: "file", PartSize: 1, Grant: grant}); err == nil {
+			t.Fatal("accepted invalid grant")
+		}
+	}
+	for _, raw := range []string{
+		exportPath, "http://airlock.example" + exportPath, "https://user@airlock.example" + exportPath,
+		"https://other.example" + exportPath, origin + "/parts/", origin + strings.TrimSuffix(exportPath, "/"),
+		origin + exportPath + "?", origin + exportPath + "?sig=x", origin + exportPath + "#", origin + exportPath + "#x",
+	} {
+		t.Run(raw, func(t *testing.T) {
+			grant := testExportGrant(origin)
+			grant.URL = raw
+			check(t, grant)
+		})
+	}
+	for _, id := range []string{"", ".", "..", "a/b", "a//b", "a\\b", "%6Aob", "%2e%2e", "a%2Fb", "a%252fb"} {
+		t.Run("job "+id, func(t *testing.T) {
+			grant := testExportGrant(origin)
+			grant.URL = strings.Replace(grant.URL, "/job/", "/"+id+"/", 1)
+			check(t, grant)
+		})
+	}
+	for _, headers := range []map[string]string{
+		nil, {"Other": "token"}, {uploadTokenHeader: ""}, {uploadTokenHeader: " "},
+		{uploadTokenHeader: "x\r\ny"}, {uploadTokenHeader: "x", "Extra": "value"},
+	} {
+		grant := testExportGrant(origin)
+		grant.Headers = headers
+		check(t, grant)
+	}
+}
+
+func TestImportPresignedQueryAndMaximum(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.RawQuery != "sig=a%2Fb" {
+			t.Errorf("query = %q", r.URL.RawQuery)
+		}
+		_, _ = io.WriteString(w, "data")
+	}))
+	defer server.Close()
+	d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client(), MaxWriteBytes: math.MaxInt64})
+	defer d.Close()
+	d.setOrigins([]string{server.URL})
+	grant := protocol.TransferGrant{URL: server.URL + "/?sig=a%2Fb", MaximumSize: math.MaxInt64, ExpiresAt: time.Now().Add(time.Minute)}
+	entry, err := d.Import(t.Context(), protocol.DirectoryImportRequest{Path: "file", Grant: grant})
+	if err != nil || entry.Size != 4 {
+		t.Fatalf("entry = %+v, error = %v", entry, err)
+	}
+}
+
 func TestDirectoryTransferLimitsAndRedirects(t *testing.T) {
 	var destinationCalls int
 	destination := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { destinationCalls++ }))
@@ -106,8 +227,8 @@ func TestDirectoryTransferLimitsAndRedirects(t *testing.T) {
 	if _, err := directory.Write("export.bin", []byte("data"), false); err != nil {
 		t.Fatal(err)
 	}
-	_, err = directory.Export(context.Background(), protocol.DirectoryExportRequest{Path: "export.bin", PartSize: protocol.MaxTransferPartBytes + 1, Parts: []protocol.UploadPartGrant{{Number: 1, URL: source.URL}}, Grant: protocol.TransferGrant{URL: source.URL, ExpiresAt: time.Now().Add(time.Minute), MaximumSize: 1024}})
-	if err == nil {
+	_, err = directory.Export(context.Background(), protocol.DirectoryExportRequest{Path: "export.bin", PartSize: protocol.MaxTransferPartBytes + 1, Grant: testExportGrant(source.URL)})
+	if err == nil || !strings.Contains(err.Error(), "part size exceeds") {
 		t.Fatal("oversized transfer part succeeded")
 	}
 }
@@ -123,7 +244,7 @@ func TestExportProgressWaitsForCompleteAcknowledgement(t *testing.T) {
 		// The entire part is on the server, but its response is still pending.
 		w.Header().Set("Content-Length", strconv.Itoa(len(ack)))
 		body := ack
-		if r.URL.Path == "/first" {
+		if r.URL.Path == exportPath+"1" {
 			if got := completed.Load(); got != 0 {
 				t.Errorf("before first acknowledgement: completed = %d, want 0", got)
 			}
@@ -147,8 +268,7 @@ func TestExportProgressWaitsForCompleteAcknowledgement(t *testing.T) {
 	}
 	request := protocol.DirectoryExportRequest{
 		Path: "file", PartSize: 1,
-		Parts: []protocol.UploadPartGrant{{Number: 1, URL: server.URL + "/first"}, {Number: 2, URL: server.URL + "/second"}},
-		Grant: protocol.TransferGrant{URL: server.URL, MaximumSize: 2, ExpiresAt: time.Now().Add(time.Minute)},
+		Grant: testExportGrant(server.URL),
 	}
 	_, err := directory.export(t.Context(), request, func(n, total int64) error {
 		completed.Store(n)
@@ -177,8 +297,7 @@ func TestExportStopsOnProgressErrorOrCancellation(t *testing.T) {
 			}
 			request := protocol.DirectoryExportRequest{
 				Path: "file", PartSize: 1,
-				Parts: []protocol.UploadPartGrant{{Number: 1, URL: server.URL}, {Number: 2, URL: server.URL}},
-				Grant: protocol.TransferGrant{URL: server.URL, MaximumSize: 2, ExpiresAt: time.Now().Add(time.Minute)},
+				Grant: testExportGrant(server.URL),
 			}
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()

@@ -2,3 +2,10 @@
 html[data-airlock-embedded="true"] [data-airlock-standalone-only] {
   display: none !important;
 }
+
+[data-airlock-download-error] {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}

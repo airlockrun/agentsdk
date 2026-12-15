@@ -7,6 +7,23 @@ complete final migration from earlier stable and prerelease SDKs. Apply only the
 instructions relevant to the application's source. An application already on
 v0.8.1 receives no instructions when rebuilding against v0.8.1.
 
+## v0.16.0
+
+For native MiniApp file downloads, rebuild with this SDK and Airlock v0.9.6,
+include `@agentsdk.WebUI(agentsdk.WebUIOptions{})` once in each full-page layout,
+and opt in with `data-airlock-download` on registered storage download links or
+call `Airlock.downloadFile('/downloads/episode.mkv')` from a user action.
+See [WebUI downloads](reference/html-ui.md#file-downloads) for permissions,
+browser fallback and result handling.
+
+Rebuild and redeploy directory export connectors with the matching Airlock
+server. For custom child protocol integrations, remove `UploadPartGrant`,
+`UploadedPart`, `DirectoryExportRequest.Parts` and `DirectoryExportResponse.Parts`
+from your code. Read the absolute HTTPS parts base from `Grant.URL`, append
+sequential decimal numbers starting at 1, and send the single
+`X-Airlock-Upload-Token` grant header on each PUT. Return only `size` and
+`sha256`; Airlock records part receipts. See [connector transfers](reference/connectors.md).
+
 ## v0.14.0
 
 Host-management integrations require matching management protocol 3, schema-4

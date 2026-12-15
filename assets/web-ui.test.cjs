@@ -53,7 +53,7 @@ test('trusts only the configured exact parent and binds commands to the probe no
   f.send({ action: 'probe', nonce: 'n' });
   assert.equal(f.attributes.get('data-airlock-embedded'), 'true');
   assert.equal(f.attributes.get('data-theme'), 'night');
-  assert.deepEqual(Array.from(f.messages.at(-2).message.features), ['location', 'auth-recovery', 'navigation']);
+  assert.deepEqual(Array.from(f.messages.at(-2).message.features), ['location', 'auth-recovery', 'download', 'navigation']);
   assert.equal(f.messages.at(-1).message.canGoBack, true);
   f.send({ action: 'back', nonce: 'stale' });
   f.send({ action: 'back', nonce: 'n' }, {}, origin);
@@ -152,7 +152,7 @@ test('unsupported browsers honestly disable Back', () => {
   const f = fixture(false);
   f.send({ action: 'probe', nonce: 'n' });
   assert.equal(f.messages.at(-1).message.canGoBack, undefined);
-  assert.deepEqual(Array.from(f.messages.at(-2).message.features), ['location', 'auth-recovery']);
+  assert.deepEqual(Array.from(f.messages.at(-2).message.features), ['location', 'auth-recovery', 'download']);
   f.send({ action: 'back', nonce: 'n' });
   assert.equal(f.traversals.length, 0);
 });
@@ -173,7 +173,7 @@ test('browsers without Navigation API report successful history URL changes with
 test('disabled navigation retains location and authentication recovery', () => {
   const f = fixture(true, true);
   f.send({ action: 'probe', nonce: 'n' });
-  assert.deepEqual(Array.from(f.messages.at(-2).message.features), ['location', 'auth-recovery']);
+  assert.deepEqual(Array.from(f.messages.at(-2).message.features), ['location', 'auth-recovery', 'download']);
   assert.equal(f.messages.at(-1).message.url, 'https://app.example/page');
   f.send({ action: 'back', nonce: 'n' });
   assert.equal(f.traversals.length, 0);
@@ -181,10 +181,24 @@ test('disabled navigation retains location and authentication recovery', () => {
   assert.equal(f.reloads(), 1);
 });
 
-test('standalone installs only optional htmx error integration', () => {
+test('pagehide retires the document nonce and bfcache restoration requests a fresh handshake', () => {
+  const f = fixture();
+  f.send({ action: 'probe', nonce: 'document-1', features: ['download'] });
+  f.listeners.pagehide();
+  assert.equal(f.messages.at(-1).message.action, 'disconnect');
+  assert.equal(f.messages.at(-1).message.nonce, 'document-1');
+  assert.equal(f.messages.at(-1).target, origin);
+  f.send({ action: 'back', nonce: 'document-1' });
+  assert.equal(f.traversals.length, 0);
+  f.listeners.pageshow({ persisted: true });
+  assert.equal(f.messages.at(-1).message.action, 'ready');
+});
+
+test('standalone installs downloads and htmx recovery without a handshake', () => {
   const f = fixture(false, false, true);
   assert.equal(f.messages.length, 0);
   assert.equal(f.listeners.message, undefined);
+  assert.equal(typeof f.window.Airlock.downloadFile, 'function');
   assert.equal(f.attributes.has('data-airlock-embedded'), false);
   for (const event of [{}, { detail: {} }, { detail: { ctx: { response: { status: 500 } } } }]) {
     f.listeners['htmx:response:error'](event);
