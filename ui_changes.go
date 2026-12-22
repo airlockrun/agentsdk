@@ -133,6 +133,13 @@ func (c *uiChangeConnection) Close() error {
 	return c.Conn.Close()
 }
 
+type uiChangeScope int
+
+const (
+	uiChangePersonal uiChangeScope = iota
+	uiChangeShared
+)
+
 // UIChangeTopic is a declared, user-scoped UI invalidation channel. It carries
 // only a topic and opaque revision; authenticated fragment routes serve data.
 type UIChangeTopic struct {
@@ -146,6 +153,28 @@ type UIChangeTopic struct {
 func (a *Agent) RegisterUIChangeTopic(topic string) *UIChangeTopic {
 	done := a.beginRegistration("RegisterUIChangeTopic")
 	defer done()
+	a.registerUIChangeTopic(topic, uiChangePersonal)
+	return &UIChangeTopic{agent: a, topic: topic}
+}
+
+// SharedUIChangeTopic invalidates views for all authenticated humans with
+// user access to this app runtime. Fragment routes must authorize each read.
+type SharedUIChangeTopic struct {
+	agent *Agent
+	name  string
+}
+
+// RegisterSharedUIChangeTopic declares a shared topic without I/O. Both scopes
+// share the same namespace and 32-topic limit. Use only when the timing of
+// changes may be visible to every user of this app runtime.
+func (a *Agent) RegisterSharedUIChangeTopic(name string) *SharedUIChangeTopic {
+	done := a.beginRegistration("RegisterSharedUIChangeTopic")
+	defer done()
+	a.registerUIChangeTopic(name, uiChangeShared)
+	return &SharedUIChangeTopic{agent: a, name: name}
+}
+
+func (a *Agent) registerUIChangeTopic(topic string, scope uiChangeScope) {
 	if !uiChangeTopicPattern.MatchString(topic) {
 		panic("agentsdk: invalid UI change topic: " + topic)
 	}
@@ -155,8 +184,7 @@ func (a *Agent) RegisterUIChangeTopic(topic string) *UIChangeTopic {
 	if len(a.uiChangeTopics) == 32 {
 		panic("agentsdk: at most 32 UI change topics may be declared")
 	}
-	a.uiChangeTopics[topic] = struct{}{}
-	return &UIChangeTopic{agent: a, topic: topic}
+	a.uiChangeTopics[topic] = scope
 }
 
 // Publish persists an invalidation in the SAME app database transaction as the
@@ -168,10 +196,9 @@ func (t *UIChangeTopic) Publish(ctx context.Context, tx DBTX, userID string) err
 	if t == nil || t.agent == nil {
 		panic("agentsdk: UI change topic is required")
 	}
-	t.agent.requireRuntime("UIChangeTopic.Publish")
-	transaction, ok := tx.(*appTransaction)
-	if !ok || transaction == nil || transaction.agent != t.agent {
-		return errors.New("agentsdk: UI change publishing requires the app transaction callback value")
+	transaction, err := t.agent.uiChangeTransaction(tx, "UIChangeTopic.Publish")
+	if err != nil {
+		return err
 	}
 	user, err := uuid.Parse(userID)
 	if err != nil || user == uuid.Nil {
@@ -182,9 +209,39 @@ func (t *UIChangeTopic) Publish(ctx context.Context, tx DBTX, userID string) err
 	if err != nil {
 		return err
 	}
+	return transaction.notifyUIChange(ctx)
+}
+
+// Publish updates the shared revision in the owning AgentDB.Transaction
+// callback. Return its error from the callback to roll back both writes.
+func (t *SharedUIChangeTopic) Publish(ctx context.Context, tx DBTX) error {
+	if t == nil || t.agent == nil {
+		panic("agentsdk: shared UI change topic is required")
+	}
+	transaction, err := t.agent.uiChangeTransaction(tx, "SharedUIChangeTopic.Publish")
+	if err != nil {
+		return err
+	}
+	if _, err := transaction.ExecContext(ctx, `INSERT INTO _airlock_ui_shared_changes_v1 (topic, revision)
+		VALUES ($1, $2) ON CONFLICT (topic) DO UPDATE SET revision = EXCLUDED.revision`, t.name, uuid.NewString()); err != nil {
+		return err
+	}
+	return transaction.notifyUIChange(ctx)
+}
+
+func (a *Agent) uiChangeTransaction(tx DBTX, operation string) (*appTransaction, error) {
+	a.requireRuntime(operation)
+	transaction, ok := tx.(*appTransaction)
+	if !ok || transaction == nil || transaction.agent != a {
+		return nil, errors.New("agentsdk: UI change publishing requires the app transaction callback value")
+	}
+	return transaction, nil
+}
+
+func (tx *appTransaction) notifyUIChange(ctx context.Context) error {
 	// PostgreSQL delivers NOTIFY only after commit. The durable revision, not the
 	// notification, is authoritative; reconnect readers take a fresh snapshot.
-	_, err = transaction.ExecContext(ctx, `SELECT pg_notify($1, '')`, t.agent.uiChangeChannel())
+	_, err := tx.ExecContext(ctx, `SELECT pg_notify($1, '')`, tx.agent.uiChangeChannel())
 	return err
 }
 
@@ -208,12 +265,22 @@ func (a *Agent) initializeUIChanges(ctx context.Context) error {
 		PRIMARY KEY (user_id, topic))`); err != nil {
 		return err
 	}
+	for _, scope := range a.uiChangeTopics {
+		if scope != uiChangeShared {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS _airlock_ui_shared_changes_v1 (
+			topic text PRIMARY KEY, revision uuid NOT NULL)`); err != nil {
+			return err
+		}
+		break
+	}
 	return tx.Commit()
 }
 
 func (a *Agent) uiChangeRoute() *Route {
 	return &Route{Method: http.MethodGet, Path: wire.UIChangeStreamPath, Access: AccessUser,
-		Logging: LoggingOff, Description: "Authenticated user-scoped UI invalidations", Handler: a.streamUIChanges}
+		Logging: LoggingOff, Description: "Authenticated UI invalidations", Handler: a.streamUIChanges}
 }
 
 func (a *Agent) streamUIChanges(w http.ResponseWriter, r *http.Request) (retErr error) {
@@ -243,13 +310,36 @@ func (a *Agent) streamUIChanges(w http.ResponseWriter, r *http.Request) (retErr 
 		return &HTTPError{Status: http.StatusBadRequest, Message: "provide 1–32 declared topics only"}
 	}
 	seen := make(map[string]bool, len(topics))
+	var personal, shared []string
 	for _, topic := range topics {
-		if _, exists := a.uiChangeTopics[topic]; !exists || seen[topic] {
+		scope, exists := a.uiChangeTopics[topic]
+		if !exists || seen[topic] {
 			return &HTTPError{Status: http.StatusBadRequest, Message: "unknown or duplicate topic"}
 		}
 		seen[topic] = true
+		if scope == uiChangeShared {
+			shared = append(shared, topic)
+		} else {
+			personal = append(personal, topic)
+		}
 	}
 	sort.Strings(topics)
+	// Read both scopes in one PostgreSQL snapshot. Personal-only apps do not
+	// provision the shared table, so their query must not reference it.
+	const personalQuery = `SELECT topic, revision::text FROM _airlock_ui_changes_v1
+		WHERE user_id = $1 AND topic = ANY($2)`
+	const sharedQuery = `SELECT topic, revision::text FROM _airlock_ui_shared_changes_v1 WHERE topic = ANY`
+	var statement string
+	var args []any
+	switch {
+	case len(shared) == 0:
+		statement, args = personalQuery, []any{user.ID, pq.Array(personal)}
+	case len(personal) == 0:
+		statement, args = sharedQuery+"($1)", []any{pq.Array(shared)}
+	default:
+		statement = personalQuery + " UNION ALL " + sharedQuery + "($3)"
+		args = []any{user.ID, pq.Array(personal), pq.Array(shared)}
+	}
 	// This is replica-local resource backpressure, not audience/coordination
 	// state. Durable revisions remain in PostgreSQL when capacity is exhausted.
 	select {
@@ -271,8 +361,7 @@ func (a *Agent) streamUIChanges(w http.ResponseWriter, r *http.Request) (retErr 
 	w.Header().Set("X-Accel-Buffering", "no")
 	revisions := make(map[string]string, len(topics))
 	snapshot := func() error {
-		rows, err := a.db.db.QueryContext(r.Context(), `SELECT topic, revision::text FROM _airlock_ui_changes_v1
-			WHERE user_id = $1 AND topic = ANY($2)`, user.ID, pq.Array(topics))
+		rows, err := a.db.db.QueryContext(r.Context(), statement, args...)
 		if err != nil {
 			return err
 		}

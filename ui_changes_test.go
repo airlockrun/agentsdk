@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -43,10 +44,53 @@ func TestUIChangeTopicDefinition(t *testing.T) {
 func TestUIChangePublishRequiresTransaction(t *testing.T) {
 	a, _ := testAgent(t)
 	h := a.RegisterUIChangeTopic("tasks")
+	shared := a.RegisterSharedUIChangeTopic("board")
 	for _, tx := range []DBTX{nil, a.DB(), (*sql.Tx)(nil)} {
+		if err := shared.Publish(t.Context(), tx); err == nil {
+			t.Fatal("shared topic accepted nontransaction")
+		}
 		if err := h.Publish(context.Background(), tx, uuid.NewString()); err == nil {
 			t.Fatal("nontransaction accepted")
 		}
+	}
+	for _, id := range []string{"", uuid.Nil.String(), "not-a-uuid"} {
+		if err := h.Publish(t.Context(), &appTransaction{agent: a}, id); err == nil {
+			t.Fatalf("invalid affected human accepted: %q", id)
+		}
+	}
+}
+
+func TestSharedUIChangeTopicRegistration(t *testing.T) {
+	for _, name := range []string{"invalid", "personal-first", "shared-first", "duplicate", "limit", "frozen"} {
+		t.Run(name, func(t *testing.T) {
+			a := New(Config{Description: "offline"})
+			switch name {
+			case "personal-first":
+				a.RegisterUIChangeTopic("tasks")
+			case "shared-first", "duplicate":
+				a.RegisterSharedUIChangeTopic("tasks")
+			case "limit":
+				for i := 0; i < 16; i++ {
+					a.RegisterUIChangeTopic(fmt.Sprintf("private%d", i))
+					a.RegisterSharedUIChangeTopic(fmt.Sprintf("shared%d", i))
+				}
+			case "frozen":
+				a.Manifest()
+			}
+			defer func() {
+				if recover() == nil {
+					t.Fatal("registration accepted")
+				}
+			}()
+			switch name {
+			case "invalid":
+				a.RegisterSharedUIChangeTopic("bad name")
+			case "shared-first":
+				a.RegisterUIChangeTopic("tasks")
+			default:
+				a.RegisterSharedUIChangeTopic("tasks")
+			}
+		})
 	}
 }
 
@@ -71,10 +115,13 @@ func TestUIChangeTopicsFreezeAndDuplicate(t *testing.T) {
 func TestUIChangeStreamRejectsBrowserAudienceAndInvalidTopics(t *testing.T) {
 	a, _ := testAgent(t)
 	a.RegisterUIChangeTopic("tasks")
+	a.RegisterSharedUIChangeTopic("board")
 	human := &wire.CallerUser{ID: uuid.NewString(), PlatformMember: true}
 	caller := callerFromWire(wire.Caller{Kind: "user", Access: wire.AccessUser, User: human, Initiator: human,
 		Origin: wire.CallerOrigin{Interface: "http", Execution: "request"}})
-	for _, query := range []string{"", "topic=tasks&user_id=" + uuid.NewString(), "topic=tasks&topic=tasks", "topic=unknown", "topic=tasks,users", "topic=tasks&invalid=%zz"} {
+	for _, query := range []string{"", "topic=tasks&user_id=" + uuid.NewString(), "topic=tasks&scope=shared",
+		"topic=board&audience=all", "topic=board&user_id=" + uuid.NewString(), "topic=board&topic=board",
+		"topic=tasks&topic=tasks", "topic=unknown", "topic=tasks,users", "topic=tasks&invalid=%zz"} {
 		t.Run(query, func(t *testing.T) {
 			r := httptest.NewRequest("GET", wire.UIChangeStreamPath+"?"+query, nil)
 			r = r.WithContext(contextWithLazyRun(r.Context(), &lazyRun{agent: a, caller: caller}))

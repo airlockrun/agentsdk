@@ -424,14 +424,16 @@ agent.RegisterRoute(&agentsdk.Route{
 
 ## Live updates without disrupting work
 
-Declare a late-bound, **user-scoped** change topic in `newAgent()` and inject it
-into the domain service shared by HTTP, tools and jobs:
+Declare late-bound topics in `newAgent()` and inject them into the domain
+service shared by HTTP, tools and jobs:
 
 ```go
 changes := agent.RegisterUIChangeTopic("tasks")
+board := agent.RegisterSharedUIChangeTopic("board")
 ```
 
 Names are static workflow labels, never user IDs, secrets or business content.
+Both scopes share one namespace and a combined limit of 32 declarations.
 
 The service publishes in the **same app DB transaction** as its mutation. The
 callback's `agentsdk.DBTX` value works with sqlc and `Publish`; passing a pool,
@@ -445,11 +447,18 @@ return database.Transaction(ctx, nil, func(tx agentsdk.DBTX) error {
 })
 ```
 
-`affectedUser.ID` is the explicit human whose view changed, not an app-owner
-fallback. Trusted domain code may invalidate an affected user's view from a job;
+`affectedUser.ID` is the affected human's explicit nonzero UUID. Never substitute
+the app owner. Trusted domain code may invalidate an affected user's view from a job;
 it remains responsible for mutation authorization and ownership. Put publishing
 in the domain mutation, not just a tool wrapper. Raw SQL writes do not infer events.
-Do not use this for arbitrary shared audiences or group ACLs.
+
+For a shared board mutation, call `return board.Publish(ctx, tx)` in the same
+transaction callback after the write. Every authenticated human with user-level
+access to this app runtime can subscribe and observe change timing. Use shared
+topics only when that visibility is appropriate. For private or group-restricted
+activity, publish a personal change for each authorized affected human. The
+server determines scope from registration; a browser can mix personal and
+shared names in a single subscription. Neither topic grants access to data.
 
 Include `WebUI` once in the layout. Mark the **smallest read-only fragment**, even
 a single HTML field or word, rather than replacing a page/card/form:
@@ -479,7 +488,9 @@ fragment trigger: the server-rendered content already exists. This handshake
 refresh is deliberate, not an exactly-once mutation notification.
 
 The SDK persists one opaque revision per user/topic in its app-local
-`_airlock_ui_changes_v1` table. Both revision and PostgreSQL notification commit
+`_airlock_ui_changes_v1` table. Apps declaring shared topics also store one
+revision per shared topic in `_airlock_ui_shared_changes_v1`, independent of
+subscriber count. Both revision and PostgreSQL notification commit
 with the mutation; rollback publishes nothing. LISTEN precedes snapshot reads.
 Notifications only wake durable reads; listener reconnection rechecks revisions.
 One shared LISTEN session serves each SDK process, with at most 64 concurrent

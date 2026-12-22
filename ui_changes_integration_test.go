@@ -98,6 +98,11 @@ func setUIWord(ctx context.Context, a *Agent, h *UIChangeTopic, user, word strin
 
 func openUIChangeStream(t *testing.T, a *Agent, user string) (<-chan wire.UIChange, context.CancelFunc) {
 	t.Helper()
+	return openUIChangeTopics(t, a, user, []string{"word"})
+}
+
+func openUIChangeTopics(t *testing.T, a *Agent, user string, topics []string) (<-chan wire.UIChange, context.CancelFunc) {
+	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(uiChangeCaller(r.Context(), a, user))
 		if err := a.streamUIChanges(w, r); err != nil && r.Context().Err() == nil {
@@ -106,7 +111,7 @@ func openUIChangeStream(t *testing.T, a *Agent, user string) (<-chan wire.UIChan
 	}))
 	t.Cleanup(server.Close)
 	ctx, cancel := context.WithCancel(t.Context())
-	req, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"?topic=word", nil)
+	req, _ := http.NewRequestWithContext(ctx, "GET", server.URL+"?"+url.Values{"topic": topics}.Encode(), nil)
 	response, err := http.DefaultClient.Do(req)
 	if err != nil {
 		cancel()
@@ -150,6 +155,116 @@ func uiChangeNext(t *testing.T, events <-chan wire.UIChange) wire.UIChange {
 	case <-time.After(5 * time.Second):
 		t.Fatal("missing change")
 		return wire.UIChange{}
+	}
+}
+
+func sharedUIReplica(t *testing.T, runtime *Agent) (*Agent, *UIChangeTopic, *SharedUIChangeTopic) {
+	t.Helper()
+	db, err := sql.Open("postgres", runtime.databaseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New(Config{Description: "shared UI replica"})
+	personal := a.RegisterUIChangeTopic("word")
+	shared := a.RegisterSharedUIChangeTopic("board")
+	a.phase, a.agentID, a.databaseURL, a.db.db = agentRunning, runtime.agentID, runtime.databaseURL, db
+	t.Cleanup(func() {
+		if !a.runtimeAvailable() {
+			return
+		}
+		if err := a.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	if err := a.initializeUIChanges(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	return a, personal, shared
+}
+
+func TestUIChangesSharedAndPersonal(t *testing.T) {
+	ctx := t.Context()
+	runtime, _ := uiChangeDatabase(t)
+	var absent bool
+	if err := runtime.DB().QueryRowContext(ctx, `SELECT to_regclass('_airlock_ui_shared_changes_v1') IS NULL`).Scan(&absent); err != nil || !absent {
+		t.Fatalf("personal-only app shared table absent = %t, %v", absent, err)
+	}
+	a, personal, shared := sharedUIReplica(t, runtime)
+	b, _, _ := sharedUIReplica(t, runtime)
+	previewRuntime, _ := uiChangeDatabase(t)
+	preview, _, previewTopic := sharedUIReplica(t, previewRuntime)
+	userA, userB := uuid.NewString(), uuid.NewString()
+	// A deployment can change a declaration's scope. Stale rows from the
+	// opposite scope must not be visible, even on a mixed stream.
+	if _, err := a.DB().ExecContext(ctx, `INSERT INTO _airlock_ui_changes_v1 VALUES ($1, 'board', $2)`, userB, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB().ExecContext(ctx, `INSERT INTO _airlock_ui_shared_changes_v1 VALUES ('word', $1)`, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	topics := []string{"word", "board"}
+	first, _ := openUIChangeTopics(t, a, userA, topics)
+	second, _ := openUIChangeTopics(t, b, userB, topics)
+	for _, events := range []<-chan wire.UIChange{first, second} {
+		for _, topic := range []string{"board", "word"} {
+			if got := uiChangeNext(t, events); got != (wire.UIChange{Topic: topic}) {
+				t.Fatalf("unexpected initial event: %+v", got)
+			}
+		}
+	}
+	rollback := errors.New("rollback")
+	publish := func(tx DBTX) error {
+		if err := previewTopic.Publish(ctx, tx); err == nil {
+			t.Fatal("foreign transaction accepted")
+		}
+		if err := personal.Publish(ctx, tx, userA); err != nil {
+			return err
+		}
+		return shared.Publish(ctx, tx)
+	}
+	if err := a.DB().Transaction(ctx, nil, func(tx DBTX) error {
+		if err := publish(tx); err != nil {
+			return err
+		}
+		return rollback
+	}); !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	var count int
+	if err := b.DB().QueryRowContext(ctx, `SELECT count(*) FROM _airlock_ui_shared_changes_v1 WHERE topic='board'`).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("rolled-back shared rows = %d, %v", count, err)
+	}
+	if err := a.DB().Transaction(ctx, nil, publish); err != nil {
+		t.Fatal(err)
+	}
+	board := uiChangeNext(t, first)
+	if got := uiChangeNext(t, second); got != board || board.Topic != "board" || board.Revision == "" {
+		t.Fatalf("shared revisions diverged: %+v, %+v", board, got)
+	}
+	if got := uiChangeNext(t, first); got.Topic != "word" || got.Revision == "" {
+		t.Fatalf("missing private revision: %+v", got)
+	}
+	if err := a.DB().Transaction(ctx, nil, func(tx DBTX) error { return shared.Publish(ctx, tx) }); err != nil {
+		t.Fatal(err)
+	}
+	latest := uiChangeNext(t, second)
+	if latest.Topic != "board" || latest.Revision == board.Revision || latest != uiChangeNext(t, first) {
+		t.Fatalf("private leak or wrong shared revision: %+v", latest)
+	}
+	restarted, _, _ := sharedUIReplica(t, runtime)
+	resume, _ := openUIChangeTopics(t, restarted, userB, topics)
+	if uiChangeNext(t, resume) != latest || uiChangeNext(t, resume) != (wire.UIChange{Topic: "word"}) {
+		t.Fatal("restart lost shared revision or leaked private revision")
+	}
+	isolated, _ := openUIChangeTopics(t, preview, userA, []string{"board"})
+	if got := uiChangeNext(t, isolated); got != (wire.UIChange{Topic: "board"}) {
+		t.Fatalf("shared revision crossed into preview: %+v", got)
+	}
+	if err := preview.DB().Transaction(ctx, nil, func(tx DBTX) error { return previewTopic.Publish(ctx, tx) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := uiChangeNext(t, isolated); got.Revision == "" || got == latest {
+		t.Fatalf("preview event = %+v", got)
 	}
 }
 
@@ -268,9 +383,11 @@ func TestUIChangesConcurrentTransactionsAndDeploymentIsolation(t *testing.T) {
 }
 
 func TestUIChangesListenerReconnectAndShutdown(t *testing.T) {
-	a, h := uiChangeDatabase(t)
+	runtime, _ := uiChangeDatabase(t)
+	a, personal, shared := sharedUIReplica(t, runtime)
 	user := uuid.NewString()
-	events, _ := openUIChangeStream(t, a, user)
+	events, _ := openUIChangeTopics(t, a, user, []string{"board", "word"})
+	uiChangeNext(t, events)
 	uiChangeNext(t, events)
 	u, err := url.Parse(a.databaseURL)
 	if err != nil {
@@ -283,11 +400,18 @@ func TestUIChangesListenerReconnectAndShutdown(t *testing.T) {
 	if _, err := a.DB().ExecContext(t.Context(), "SELECT pg_terminate_backend($1)", pid); err != nil {
 		t.Fatal(err)
 	}
-	if err := setUIWord(t.Context(), a, h, user, "during reconnect", false); err != nil {
+	if err := a.DB().Transaction(t.Context(), nil, func(tx DBTX) error {
+		if err := personal.Publish(t.Context(), tx, user); err != nil {
+			return err
+		}
+		return shared.Publish(t.Context(), tx)
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if event := uiChangeNext(t, events); event.Revision == "" {
-		t.Fatal("reconnect lost durable intent")
+	for _, topic := range []string{"board", "word"} {
+		if event := uiChangeNext(t, events); event.Topic != topic || event.Revision == "" {
+			t.Fatalf("reconnect lost %s revision: %+v", topic, event)
+		}
 	}
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
