@@ -373,6 +373,54 @@ var exportBasePath = regexp.MustCompile(`^/api/hosts/v1/connector-exports/[A-Za-
 
 const uploadTokenHeader = "X-Airlock-Upload-Token"
 
+// A transport can return a response while it still owns the request body.
+// Serialize Close with reads so an early response cannot leave a writer using
+// the file or digest after export returns.
+type exportPartBody struct {
+	mu        sync.Mutex
+	reader    io.Reader
+	remaining int64
+	sent      chan struct{}
+}
+
+func (b *exportPartBody) Read(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.reader == nil || b.remaining == 0 {
+		return 0, io.EOF
+	}
+	n, err := b.reader.Read(p)
+	b.remaining -= int64(n)
+	if b.remaining == 0 {
+		close(b.sent)
+	}
+	return n, err
+}
+
+func (b *exportPartBody) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.reader = nil
+	return nil
+}
+
+func putExportPart(client *http.Client, req *http.Request, number int, cancel context.CancelCauseFunc) error {
+	response, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		// The status is definitive. Cancel both PUTs before closing a response
+		// whose body may never finish.
+		err := fmt.Errorf("connector: export part %d returned HTTP %d", number, response.StatusCode)
+		cancel(err)
+		response.Body.Close()
+		return err
+	}
+	_, readErr := io.Copy(io.Discard, response.Body)
+	return errors.Join(readErr, response.Body.Close())
+}
+
 func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.DirectoryExportRequest, report func(int64, int64) error) (_ protocol.DirectoryExportResponse, err error) {
 	if err := d.initialize(); err != nil {
 		return protocol.DirectoryExportResponse{}, err
@@ -433,39 +481,65 @@ func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.Di
 	stride := max(int64(1), (remainingParts+intervals-1)/intervals)
 	var lastReport time.Time
 	client := d.transferClient()
-	for number := 1; offset < result.Size; number++ {
-		if err := ctx.Err(); err != nil {
-			return protocol.DirectoryExportResponse{}, err
+	uploads, cancel := context.WithCancelCause(ctx)
+	var workers sync.WaitGroup
+	defer func() {
+		cancel(nil)
+		workers.Wait()
+	}()
+	// Only the latest body can still be writing the digest. Drain responses in
+	// part order even when the second response arrives first.
+	var sent int64
+	var writing <-chan struct{}
+	var pending []chan error
+	for offset < result.Size {
+		if cause := context.Cause(uploads); cause != nil {
+			return protocol.DirectoryExportResponse{}, cause
 		}
-		partSize := min(request.PartSize, result.Size-offset)
-		body := io.TeeReader(io.NewSectionReader(file, offset, partSize), hasher)
-		httpRequest, err := http.NewRequestWithContext(ctx, http.MethodPut, request.Grant.URL+strconv.Itoa(number), body)
-		if err != nil {
-			return protocol.DirectoryExportResponse{}, err
+		if writing == nil && sent < result.Size && len(pending) < 2 {
+			number := int(sent/request.PartSize) + 1
+			partSize := min(request.PartSize, result.Size-sent)
+			body := &exportPartBody{reader: io.TeeReader(io.NewSectionReader(file, sent, partSize), hasher), remaining: partSize, sent: make(chan struct{})}
+			req, err := http.NewRequestWithContext(uploads, http.MethodPut, request.Grant.URL+strconv.Itoa(number), body)
+			if err != nil {
+				return protocol.DirectoryExportResponse{}, err
+			}
+			req.ContentLength = partSize
+			req.Header.Set(uploadTokenHeader, token)
+			done := make(chan error, 1)
+			pending = append(pending, done)
+			writing = body.sent
+			workers.Go(func() {
+				err := putExportPart(client, req, number, cancel)
+				body.Close()
+				if err == nil && body.remaining != 0 {
+					err = io.ErrUnexpectedEOF
+				}
+				if err != nil {
+					cancel(err)
+				}
+				done <- err
+			})
 		}
-		httpRequest.ContentLength = partSize
-		httpRequest.Header.Set(uploadTokenHeader, token)
-		response, err := client.Do(httpRequest)
-		if err != nil {
-			return protocol.DirectoryExportResponse{}, err
+		select {
+		case <-writing:
+			sent += min(request.PartSize, result.Size-sent)
+			writing = nil
+			continue
+		case <-uploads.Done():
+			return protocol.DirectoryExportResponse{}, context.Cause(uploads)
+		case err := <-pending[0]:
+			if err != nil {
+				return protocol.DirectoryExportResponse{}, context.Cause(uploads)
+			}
+			pending = pending[1:]
+			if len(pending) == 0 && writing != nil {
+				// The response won the select against its closed body signal.
+				sent += min(request.PartSize, result.Size-sent)
+				writing = nil
+			}
 		}
-		success := response.StatusCode >= 200 && response.StatusCode < 300
-		var responseBody []byte
-		var readErr error
-		if success {
-			// Acknowledge the part only after the complete response arrives.
-			_, readErr = io.Copy(io.Discard, response.Body)
-		} else {
-			responseBody, readErr = io.ReadAll(io.LimitReader(response.Body, 64<<10))
-		}
-		closeErr := response.Body.Close()
-		if readErr != nil || closeErr != nil {
-			return protocol.DirectoryExportResponse{}, errors.Join(readErr, closeErr)
-		}
-		if !success {
-			return protocol.DirectoryExportResponse{}, fmt.Errorf("connector: export part %d returned HTTP %d: %s", number, response.StatusCode, responseBody)
-		}
-		offset += partSize
+		offset += min(request.PartSize, result.Size-offset)
 		if err := ctx.Err(); err != nil {
 			return protocol.DirectoryExportResponse{}, err
 		}
@@ -477,6 +551,9 @@ func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.Di
 			}
 			lastReport = time.Now()
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return protocol.DirectoryExportResponse{}, err
 	}
 	result.SHA256 = hex.EncodeToString(hasher.Sum(nil))
 	if request.Grant.ExpectedSHA256 != "" && !strings.EqualFold(request.Grant.ExpectedSHA256, result.SHA256) {

@@ -144,6 +144,7 @@ func captureCLIReviewJourneys(t *testing.T) []reviewReceipt {
 					case prefix + previewName + "/source":
 						if r.Method == http.MethodHead {
 							w.Header().Set(wire.SourceStateHeader, archiveState)
+							w.Header().Set(wire.SourceProjectionHeader, "1")
 							w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
 							w.Header().Set(wire.SourceGenerationHeader, "2")
 							w.Header().Set("ETag", (wire.SourceVersion{Revision: testSourceRevision, Generation: 2}).ETag())
@@ -157,7 +158,7 @@ func captureCLIReviewJourneys(t *testing.T) []reviewReceipt {
 						archiveState = state
 						w.Header().Set(wire.SourceStateHeader, state)
 						w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
-						w.Header().Set(wire.SourceGenerationHeader, "2")
+						w.Header().Set(wire.SourceGenerationHeader, "1")
 						w.Header().Set(wire.SourceTaskHeader, previewTaskID)
 						w.WriteHeader(http.StatusAccepted)
 					case "/api/v1/tasks/" + previewTaskID:

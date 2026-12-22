@@ -29,65 +29,69 @@ type optionDefinition struct{ Value, Description string }
 
 // Option types drive normalization, payload protection, validation and discovery.
 var optionDefinitions = map[string]optionDefinition{
-	"--json":             {"", "Emit one versioned JSON result, including errors; diagnostics go to stderr."},
-	"--dir":              {"DIR", "Application repository directory."},
-	"--remote":           {"NAME", "Use this saved remote, retaining its application binding."},
-	"--url":              {"URL", "Airlock API origin; must agree with a selected saved remote."},
-	"--agent":            {"APP", "Select an application by slug or UUID instead of the remote's binding."},
-	"--target":           {"NAME", "Select production, the saved preview, or a concrete target name/UUID; creating a preview does not change the laptop default."},
-	"--timeout":          {"DURATION", "Bound this command's execution/observation; stopping observation does not cancel remote work."},
-	"--agentsdk-version": {"VERSION", "Published SDK version to pin in the new repository."},
-	"--slug":             {"SLUG", "Application slug for --create (2–27 lowercase letters, digits and single dashes)."},
-	"--name":             {"NAME", "Display name for an application, resource or connector."},
-	"--base-url":         {"URL", "Non-secret HTTP connection endpoint without userinfo, query or fragment."},
-	"--endpoint":         {"URL", "Non-secret MCP endpoint without userinfo, query or fragment."},
-	"--auth":             {"MODE", "Explicit authentication shape; credentials and OAuth consent are entered in the UI."},
-	"--direct-runtime":   {"on|off", "Change ordinary direct-use eligibility under resource Manage; does not grant Use."},
-	"--proxy":            {"on|off", "Set proxy routing for a connection or MCP server. Enabling requires a configured resource proxy on the server."},
-	"--description":      {"TEXT", "Application description; requires --create."},
-	"--message":          {"MESSAGE", "Nonblank single-line source submission message; alias: -m."},
-	"-m":                 {"MESSAGE", "Nonblank single-line source submission message; alias: --message."},
-	"--bind":             {"[TYPE:]SLOT=UUID[@FINGERPRINT]", "Select a resource for a candidate slot; repeat for multiple slots. A fingerprint acknowledges the exact server-owned binding contract."},
-	"--fixture":          {"NAME", "Select a source-declared fixture."},
-	"--build":            {"UUID", "Observe this exact build rather than the latest build/task."},
-	"--attempt":          {"UUID", "Read this exact retained runtime startup attempt; omission lists references only."},
-	"--limit":            {"N", "Maximum number of recent builds to list."},
-	"--input":            {"JSON", "JSON input passed to the tool or agent."},
-	"--data":             {"BODY", "Request body, or JSON arguments for an MCP call."},
-	"--header":           {"NAME:VALUE", "Add a request header; repeat for multiple headers."},
-	"--request-id":       {"UUID", "Exact admission identity; preserve it and the payload after uncertainty, never invent a replacement to retry."},
-	"--contract":         {"HASH", "Expected server-owned agent contract hash."},
-	"--revision":         {"UUID", "Pin the revision required by this operation."},
-	"--prompt":           {"TEXT", "Prompt for the selected continuation."},
-	"--resource":         {"ADDRESS", "Global resource address (/name or /UUID) to bind."},
-	"--method":           {"METHOD", "HTTP request method."},
-	"--path":             {"/PATH", "Relative resource HTTP path."},
-	"--tool":             {"NAME", "MCP tool name to invoke."},
-	"--type":             {"TYPE", "Disambiguate resource slots with the same name."},
-	"--acknowledge":      {"FINGERPRINT", "Acknowledge only the exact server fingerprint confirmed by the human."},
-	"--host":             {"UUID", "Exact enrolled host; authorization is scoped to that host."},
-	"--connector":        {"UUID", "Exact connector to update."},
-	"--need":             {"SLUG", "Declared application connector need."},
-	"--artifact":         {"UUID", "Published connector artifact file."},
-	"--adopt":            {"", "Explicit contract-compatible adoption of an unverified installation; requires selected app/need. No automatic rollback."},
-	"--settings-file":    {"PATH", "Read connector settings from a local JSON file."},
-	"--cwd":              {"DIR", "Working directory on the enrolled host."},
-	"--env":              {"KEY=VALUE", "Host command environment entry; repeat for multiple entries."},
-	"--stdin-file":       {"PATH", "Read host command stdin from a local file."},
-	"--suite":            {"NAME", "Source-declared remote test suite."},
-	"--run":              {"UUID", "Exact existing remote test run."},
-	"--launch":           {"", "Resume an existing stopped preview after source admission; a new build owns startup. Does not imply --wait."},
-	"--wait":             {"", "Observe completion within the timeout; does not launch a stopped runtime or cancel work on timeout."},
-	"--no-wait":          {"", "Submit without waiting for completion."},
-	"--create":           {"", "Create and bind a new application before uploading; use for the first preview in an unbound repository. Cannot combine with --agent."},
-	"--force":            {"", "Deploy: refresh the target ETag without changing the actual workspace source base; stale source still requires reconciliation/retesting. DANGER: pull --force discards local changes. Never an automatic retry."},
-	"--merge":            {"", "Explicitly reconcile local and current target source through native server Git; retain conflicts and recovery data without building or deploying."},
-	"--resolve":          {"", "With pull --merge, explicitly finalize the edited files for every retained conflict; no publication is submitted."},
-	"--restart":          {"", "Retain a terminal pre-apply receipt, or a fully applied unbound conflict and edited files, before preparing fresh input from the unchanged source base. With --resolve, retire only the terminal child receipt. Never resets a partial apply."},
-	"--logs":             {"", "Include logs for the observed build."},
-	"--reauthenticate":   {"", "Start a fresh browser authorization instead of using saved credentials."},
-	"--no-browser":       {"", "Print the approval URL/code without opening a browser."},
-	"--check":            {"", "Check the existing pending browser authorization without starting another one."},
+	"--json":                      {"", "Emit one versioned JSON result, including errors; diagnostics go to stderr."},
+	"--dir":                       {"DIR", "Application repository directory."},
+	"--remote":                    {"NAME", "Use this saved remote, retaining its application binding."},
+	"--url":                       {"URL", "Airlock API origin; must agree with a selected saved remote."},
+	"--agent":                     {"APP", "Select an application by slug or UUID instead of the remote's binding."},
+	"--target":                    {"NAME", "Select production, the saved preview, or a concrete target name/UUID; creating a preview does not change the laptop default."},
+	"--timeout":                   {"DURATION", "Bound this command's execution/observation; stopping observation does not cancel remote work."},
+	"--agentsdk-version":          {"VERSION", "Published SDK version to pin in the new repository."},
+	"--slug":                      {"SLUG", "Application slug for --create (2–27 lowercase letters, digits and single dashes)."},
+	"--name":                      {"NAME", "Display name for an application, resource or connector."},
+	"--base-url":                  {"URL", "Non-secret HTTP connection endpoint without userinfo, query or fragment."},
+	"--endpoint":                  {"URL", "Non-secret MCP endpoint without userinfo, query or fragment."},
+	"--auth":                      {"MODE", "Explicit authentication shape; credentials and OAuth consent are entered in the UI."},
+	"--direct-runtime":            {"on|off", "Change ordinary direct-use eligibility under resource Manage; does not grant Use."},
+	"--proxy":                     {"on|off", "Set proxy routing for a connection or MCP server. Enabling requires a configured resource proxy on the server."},
+	"--description":               {"TEXT", "Application description; requires --create."},
+	"--message":                   {"MESSAGE", "Nonblank single-line source submission message; alias: -m."},
+	"-m":                          {"MESSAGE", "Nonblank single-line source submission message; alias: --message."},
+	"--bind":                      {"[TYPE:]SLOT=UUID[@FINGERPRINT]", "Select a resource for a candidate slot; repeat for multiple slots. A fingerprint acknowledges the exact server-owned binding contract."},
+	"--fixture":                   {"NAME", "Select a source-declared fixture."},
+	"--build":                     {"UUID", "Observe this exact build rather than the latest build/task."},
+	"--attempt":                   {"UUID", "Read this exact retained runtime startup attempt; omission lists references only."},
+	"--limit":                     {"N", "Maximum number of recent builds to list."},
+	"--input":                     {"JSON", "JSON input passed to the tool or agent."},
+	"--data":                      {"BODY", "Request body, or JSON arguments for an MCP call."},
+	"--header":                    {"NAME:VALUE", "Add a request header; repeat for multiple headers."},
+	"--request-id":                {"UUID", "Exact admission identity; preserve it and the payload after uncertainty, never invent a replacement to retry."},
+	"--contract":                  {"HASH", "Expected server-owned agent contract hash."},
+	"--revision":                  {"UUID", "Pin the revision required by this operation."},
+	"--prompt":                    {"TEXT", "Prompt for the selected continuation."},
+	"--resource":                  {"ADDRESS", "Global resource address (/name or /UUID) to bind."},
+	"--method":                    {"METHOD", "HTTP request method."},
+	"--path":                      {"/PATH", "Relative resource HTTP path."},
+	"--tool":                      {"NAME", "MCP tool name to invoke."},
+	"--type":                      {"TYPE", "Disambiguate resource slots with the same name."},
+	"--acknowledge":               {"FINGERPRINT", "Acknowledge only the exact server fingerprint confirmed by the human."},
+	"--host":                      {"UUID", "Exact enrolled host; authorization is scoped to that host."},
+	"--connector":                 {"UUID", "Exact connector to update."},
+	"--need":                      {"SLUG", "Declared application connector need."},
+	"--artifact":                  {"UUID", "Published connector artifact file."},
+	"--adopt":                     {"", "Explicit contract-compatible adoption of an unverified installation; requires selected app/need. No automatic rollback."},
+	"--settings-file":             {"PATH", "Read connector settings from a local JSON file."},
+	"--cwd":                       {"DIR", "Working directory on the enrolled host."},
+	"--env":                       {"KEY=VALUE", "Host command environment entry; repeat for multiple entries."},
+	"--stdin-file":                {"PATH", "Read host command stdin from a local file."},
+	"--suite":                     {"NAME", "Source-declared remote test suite."},
+	"--run":                       {"UUID", "Exact existing remote test run."},
+	"--launch":                    {"", "Resume an existing stopped preview after source admission; a new build owns startup. Does not imply --wait."},
+	"--wait":                      {"", "Observe completion within the timeout; does not launch a stopped runtime or cancel work on timeout."},
+	"--no-wait":                   {"", "Submit without waiting for completion."},
+	"--create":                    {"", "Create and bind a new application before uploading; use for the first preview in an unbound repository. Cannot combine with --agent."},
+	"--dry-run":                   {"", "Review the whole deployment bundle against the selected target without submitting or updating local state. With --create, compare to an empty target."},
+	"--diff":                      {"", "Include bounded text diffs in a --dry-run review; binary, oversized and excluded contents are omitted."},
+	"--replace-production-source": {"", "Explicitly replace existing production source with this whole bundle. Local only; review with --dry-run first. Cannot combine with --force or --create."},
+	"--review-digest":             {"DIGEST", "Exact replacement review digest. Any change to the target, workspace base, candidate files or configuration requires a fresh review."},
+	"--force":                     {"", "Deploy: refresh the target ETag without changing the actual workspace source base; stale source still requires reconciliation/retesting. DANGER: pull --force discards local changes. Never an automatic retry."},
+	"--merge":                     {"", "Explicitly reconcile local and current target source through native server Git; retain conflicts and recovery data without building or deploying."},
+	"--resolve":                   {"", "With pull --merge, explicitly finalize the edited files for every retained conflict; no publication is submitted."},
+	"--restart":                   {"", "Retain a terminal pre-apply receipt, or a fully applied unbound conflict and edited files, before preparing fresh input from the unchanged source base. With --resolve, retire only the terminal child receipt. Never resets a partial apply."},
+	"--logs":                      {"", "Include logs for the observed build."},
+	"--reauthenticate":            {"", "Start a fresh browser authorization instead of using saved credentials."},
+	"--no-browser":                {"", "Print the approval URL/code without opening a browser."},
+	"--check":                     {"", "Check the existing pending browser authorization without starting another one."},
 }
 
 type commandDiscovery struct {
@@ -122,7 +126,7 @@ var publicCommands = []commandHelp{
 	{"preview", "preview [DIR] -m MESSAGE", "Submit to the saved preview. Acceptance is not readiness.", submitHelp + ", --launch", "source admission, optional app creation and local preview/source selection"},
 	{"preview select", "preview select TARGET", "Explicitly select an existing preview.", selectionNoTargetHelp, "local preview selection"},
 	{"preview configuration", "preview configuration REVISION", "Inspect or set pending candidate selections.", selectionNoTargetHelp + ", --bind [TYPE:]SLOT=UUID[@FINGERPRINT], --fixture [TYPE:]SLOT=NAME", "read; selection flags change candidate configuration"},
-	{"deploy", "deploy [DIR] -m MESSAGE", "Submit to a selected target; production is the laptop default.", submitHelp + ", --target NAME", "source admission, optional app creation and local source state"},
+	{"deploy", "deploy [DIR] (-m MESSAGE | --dry-run [--diff])", "Review or submit to a selected target; production is the laptop default.", submitHelp + ", --target NAME, --dry-run, --diff, --replace-production-source, --review-digest DIGEST", "read-only review with --dry-run; otherwise source admission, optional app creation and local source state"},
 	{"deploy list", "deploy list [DIR]", "List recent builds.", remoteHelp + ", --limit N, --timeout DURATION", "read"},
 	{"deploy status", "deploy status [DIR]", "Observe one pinned build; completion does not prove runtime readiness.", remoteHelp + ", --build UUID, --wait, --timeout DURATION, --logs", "read and local task reconciliation"},
 	{"status", "status [DIR]", "Show readiness; --wait observes the admitted update and active running image. --revision pins a serving canonical revision, not a pending candidate.", selectionHelp + ", --wait, --revision UUID", "read and local task reconciliation"},
@@ -224,6 +228,8 @@ func describeFlag(command, name, value string) flagHelp {
 		if strings.HasPrefix(command, "connectors") || command == "hosts exec" {
 			f.Default = "5m execution plus 30s observation settlement"
 		}
+	case "--review-digest":
+		f.RequiredWhen = "--replace-production-source without --dry-run"
 	case "--wait":
 		f.Default = "false"
 		if command == "login" {
@@ -251,6 +257,9 @@ func describeFlag(command, name, value string) flagHelp {
 	}
 	if name == "-m" || name == "--message" {
 		f.RequiredWhen = "preview/deploy: one of -m or --message is required"
+		if command == "deploy" {
+			f.RequiredWhen = "one of -m or --message is required unless --dry-run is set"
+		}
 	}
 	if name == "--suite" {
 		f.RequiredWhen = "running a remote test suite"
@@ -304,6 +313,13 @@ func describeFlag(command, name, value string) flagHelp {
 
 func helpConstraints(command string) []string {
 	switch command {
+	case "deploy":
+		return []string{
+			"--dry-run compares the entire projected bundle, including executable-bit changes and deletions. Root .airlockignore adds exclusions to .gitignore and system rules. A newly excluded deployed file is a deletion.",
+			"--diff requires --dry-run. Review is a snapshot, not an admission or reservation. Recheck stale source before publishing. Use --create --dry-run for an empty baseline; no app or preview is created.",
+			"Review replacement: airlock deploy --replace-production-source --dry-run --diff",
+			"Submit only the reviewed bundle: airlock deploy --replace-production-source --review-digest DIGEST -m 'Describe replacement'. Repeat the same target and candidate configuration flags. Review and replacement require a fresh login and do not refresh credentials.",
+		}
 	case "pull":
 		return []string{"--merge prepares source only, never builds or deploys. A pending journal directs explicit airlock recover [DIR]; use airlock recover --resolve after editing conflicts. Recovery does not depend on go.mod or guess a CLI version.", "The hidden source-sync area keeps at most one exact executable plus source snapshots/backups. Matching restarts reuse it; verified completion removes it. Unresolved/retired local user data never auto-expires or gets purged for size. Inspect airlock recover --status.", "Server reconciliation receipt API lifetime is 30 days; temporary source pins last 31 days, followed by independent existing pack-GC grace. Canonical/deployed source and local originals are not expired by these limits. Expiry preserves files and never silently restarts an operation."}
 	case "resources create":
@@ -349,6 +365,8 @@ func findPublicCommand(args []string) (commandHelp, int, bool) {
 }
 
 func validateCommandFlags(command commandHelp, args []string) error {
+	deployment := command.Command == "deploy" || command.Command == "preview" ||
+		strings.HasPrefix(command.Command, "deploy ") || strings.HasPrefix(command.Command, "preview ")
 	allowed := map[string]flagHelp{}
 	for _, flag := range declaredFlags(command) {
 		allowed[flag.Name] = flag
@@ -369,7 +387,7 @@ func validateCommandFlags(command commandHelp, args []string) error {
 			return fmt.Errorf("unknown %s flag %q; run 'airlock help %s'", command.Command, arg, command.Command)
 		}
 		if flag.TakesValue {
-			if i+1 >= len(args) {
+			if i+1 >= len(args) || deployment && missingDeployValue(args, i) {
 				return fmt.Errorf("%s requires %s", arg, flag.ValueSyntax)
 			}
 			i++

@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // StatePrefix identifies source-state hashes on the wire and in agent.toml.
@@ -72,6 +73,7 @@ type ignoreRule struct {
 	base    string
 	negated bool
 	re      *regexp.Regexp
+	grammar ignoreGrammar
 }
 
 // Digest returns the deterministic content state for root.
@@ -215,7 +217,7 @@ func extractArchiveState(r io.Reader, dst string, maxFiles int, maxBytes int64) 
 			return "", fmt.Errorf("read tar: %w", err)
 		}
 		rel := filepath.ToSlash(filepath.Clean(hdr.Name))
-		if rel == "." || rel == "" || strings.HasPrefix(rel, "/") || rel == ".." || strings.HasPrefix(rel, "../") || !filepath.IsLocal(filepath.FromSlash(rel)) || strings.Contains(rel, "\\") || fixedExcluded(rel) {
+		if rel == "." || rel == "" || strings.HasPrefix(rel, "/") || rel == ".." || strings.HasPrefix(rel, "../") || !filepath.IsLocal(filepath.FromSlash(rel)) || (filepath.Separator == '\\' && strings.Contains(hdr.Name, "\\")) || fixedExcluded(rel) {
 			return "", fmt.Errorf("source archive contains invalid path %q", hdr.Name)
 		}
 		if hdr.Typeflag != tar.TypeReg && hdr.Typeflag != tar.TypeRegA {
@@ -409,45 +411,48 @@ func loadIgnoreRules(root string) ([]ignoreRule, error) {
 			base = filepath.ToSlash(base)
 		}
 		for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-			rule, ok, err := compileIgnoreRule(base, line)
+			pattern, negated := sourceGrammar.parse(line)
+			if pattern == "" {
+				continue
+			}
+			rule, err := sourceGrammar.compile(base, pattern, negated)
 			if err != nil {
 				return nil, fmt.Errorf("parse %s: %w", file, err)
 			}
-			if ok {
-				rules = append(rules, rule)
-			}
+			rules = append(rules, rule)
 		}
 	}
 	return rules, nil
 }
 
-func compileIgnoreRule(base, line string) (ignoreRule, bool, error) {
+// Source revisions depend on byte-wise literal matching and processing
+// leading escapes before negation. Deployment v1 matches Unicode literals
+// and leaves escapes for the glob compiler.
+type ignoreGrammar uint8
+
+const (
+	sourceGrammar ignoreGrammar = iota
+	deploymentGrammar
+)
+
+func (g ignoreGrammar) parse(line string) (pattern string, negated bool) {
 	line = strings.TrimSuffix(line, "\r")
-	if line == "" {
-		return ignoreRule{}, false, nil
-	}
-	if strings.HasPrefix(line, `\#`) || strings.HasPrefix(line, `\!`) {
+	if g == sourceGrammar && (strings.HasPrefix(line, `\#`) || strings.HasPrefix(line, `\!`)) {
 		line = line[1:]
 	} else if strings.HasPrefix(line, "#") {
-		return ignoreRule{}, false, nil
+		return "", false
 	}
-	negated := strings.HasPrefix(line, "!")
-	if negated {
-		line = strings.TrimPrefix(line, "!")
-	}
-	line = strings.TrimSpace(line)
-	if line == "" {
-		return ignoreRule{}, false, nil
-	}
+	line, negated = strings.CutPrefix(line, "!")
+	return strings.TrimSpace(line), negated
+}
+
+func (g ignoreGrammar) compile(base, line string, negated bool) (ignoreRule, error) {
 	dirOnly := strings.HasSuffix(line, "/")
 	line = strings.TrimSuffix(line, "/")
 	anchored := strings.HasPrefix(line, "/")
 	line = strings.TrimPrefix(line, "/")
 	hasSlash := strings.Contains(line, "/")
-	body, err := globRegex(line)
-	if err != nil {
-		return ignoreRule{}, false, err
-	}
+	body := g.globRegex(line)
 	var expr string
 	if anchored || hasSlash {
 		expr = "^" + body
@@ -461,12 +466,12 @@ func compileIgnoreRule(base, line string) (ignoreRule, bool, error) {
 	}
 	re, err := regexp.Compile(expr)
 	if err != nil {
-		return ignoreRule{}, false, err
+		return ignoreRule{}, err
 	}
-	return ignoreRule{base: base, negated: negated, re: re}, true, nil
+	return ignoreRule{base: base, negated: negated, re: re, grammar: g}, nil
 }
 
-func globRegex(pattern string) (string, error) {
+func (g ignoreGrammar) globRegex(pattern string) string {
 	var b strings.Builder
 	for i := 0; i < len(pattern); i++ {
 		switch pattern[i] {
@@ -500,17 +505,23 @@ func globRegex(pattern string) (string, error) {
 			b.WriteByte(']')
 			i = end
 		case '\\':
-			if i+1 < len(pattern) {
-				i++
-				b.WriteString(regexp.QuoteMeta(string(pattern[i])))
-			} else {
+			if i+1 == len(pattern) {
 				b.WriteString(`\\`)
+				continue
 			}
+			i++
+			fallthrough
 		default:
-			b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+			if g == sourceGrammar {
+				b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+				continue
+			}
+			_, size := utf8.DecodeRuneInString(pattern[i:])
+			b.WriteString(regexp.QuoteMeta(pattern[i : i+size]))
+			i += size - 1
 		}
 	}
-	return b.String(), nil
+	return b.String()
 }
 
 func ignored(rel string, isDir bool, rules []ignoreRule) bool {
@@ -519,6 +530,11 @@ func ignored(rel string, isDir bool, rules []ignoreRule) bool {
 		target := rel
 		if rule.base != "" {
 			if rel == rule.base {
+				// Deployment policies are loaded only after entering the
+				// directory. Its own rules govern children, not admission.
+				if rule.grammar == deploymentGrammar {
+					continue
+				}
 				target = ""
 			} else if strings.HasPrefix(rel, rule.base+"/") {
 				target = strings.TrimPrefix(rel, rule.base+"/")

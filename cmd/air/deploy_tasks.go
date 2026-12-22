@@ -46,5 +46,8 @@ func getDeploymentTask(ctx context.Context, baseURL, token, taskID string) (depl
 	if strings.TrimPrefix(info.Id, "task:") != taskID {
 		return deploymentTask{}, errors.New("deployment task response selected a different task")
 	}
+	if response.StatusCode != http.StatusOK || len(response.Header.Values("X-Airlock-Build-ID")) > 1 {
+		return deploymentTask{}, errors.New("unexpected deployment task response")
+	}
 	return deploymentTask{Info: &info, Error: response.Header.Get("X-Airlock-Task-Error"), BuildID: response.Header.Get("X-Airlock-Build-ID")}, nil
 }

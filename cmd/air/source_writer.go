@@ -66,14 +66,15 @@ func cmdPullCLI(args []string) error {
 
 // Command admission covers local generation and commands whose target
 // observation/submission can save source provenance or preview selection.
-// Pull/recovery own this same lock directly because recovery admits a journal.
+// Pull/recovery admit a journal directly. Build shares source access with
+// nested runtime staging and serializes generation under its build lock.
 func lockWorkspaceCommand(args []string) (*sourcebundle.SourceSync, error) {
 	command, consumed, ok := findPublicCommand(args)
 	if !ok {
 		return nil, nil
 	}
 	switch args[0] {
-	case "version", "login", "logout", "init", "clone", "pull":
+	case "version", "login", "logout", "init", "clone", "pull", "build":
 		return nil, nil
 	}
 	dir := "."
@@ -97,22 +98,26 @@ func lockWorkspaceCommand(args []string) (*sourcebundle.SourceSync, error) {
 		}
 	}
 	switch command.Command {
-	case "build", "test", "update", "preview", "deploy", "deploy list", "deploy status", "status", "inspect", "start", "stop", "restart", "suspend":
+	case "test", "update", "preview", "deploy", "deploy list", "deploy status", "status", "inspect", "start", "stop", "restart", "suspend":
 		if len(positional) > 0 {
 			dir = positional[0]
 		}
 	}
 	switch args[0] {
-	case "build", "test", "update", "toolchain", "preview", "deploy", "status", "inspect", "start", "stop", "restart", "suspend", "remote":
+	case "test", "update", "toolchain", "preview", "deploy", "status", "inspect", "start", "stop", "restart", "suspend", "remote":
 		return lockSourceWriter(dir)
 	default:
-		for _, name := range []string{"journal.json", "executable.json"} {
-			if _, err := os.Lstat(filepath.Join(dir, ".airlock/local/source-sync", name)); err == nil {
-				return nil, errors.New("pending source synchronization requires explicit airlock recover before ordinary commands")
-			} else if !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
-		}
-		return nil, nil
+		return nil, checkSourceRecovery(dir)
 	}
+}
+
+func checkSourceRecovery(dir string) error {
+	for _, name := range []string{"journal.json", "executable.json"} {
+		if _, err := os.Lstat(filepath.Join(dir, ".airlock/local/source-sync", name)); err == nil {
+			return errors.New("pending source synchronization requires explicit airlock recover before ordinary commands")
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }

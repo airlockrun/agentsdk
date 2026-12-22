@@ -527,6 +527,23 @@ func accessTokenForURLAfterRejection(ctx context.Context, baseURL, rejectedAcces
 	if _, err := checkLauncher(ctx, baseURL); err != nil {
 		return "", err
 	}
+	if isDeploymentReview(ctx) {
+		if rejectedAccessToken != "" {
+			return "", errRefreshUnavailable
+		}
+		creds, err := readCredentialsForSelection()
+		if err != nil {
+			return "", err
+		}
+		session, ok := creds.Sessions[baseURL]
+		if !ok {
+			return "", fmt.Errorf("not logged in to %s; run airlock login %s", baseURL, baseURL)
+		}
+		if fresh, reason := locallyFreshAccessToken(session.AccessToken, time.Now()); !fresh {
+			return "", fmt.Errorf("reviewed deployment cannot refresh a %s access token; run airlock login %s separately", reason, baseURL)
+		}
+		return session.AccessToken, nil
+	}
 	opCtx, cancel := context.WithTimeout(ctx, authMutationTimeout)
 	defer cancel()
 	err = withCredentialsLock(opCtx, func(path string) error {

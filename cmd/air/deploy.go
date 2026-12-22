@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -34,6 +36,10 @@ type deployFlags struct {
 	create        bool
 	generatedSlug bool
 	force         bool
+	dryRun        bool
+	diff          bool
+	replaceSource bool
+	reviewDigest  string
 	slug          string
 	agent         string
 	url           string
@@ -69,20 +75,70 @@ func deployCommand(args []string, ensurePreview bool) error {
 		return fmt.Errorf("directory name %q is reserved; use ./%s for a directory or put the subcommand immediately after its parent", f.dir, f.dir)
 	}
 	f.ensurePreview = ensurePreview
+	if ensurePreview && f.replaceSource {
+		return errors.New("--replace-production-source requires air deploy against production")
+	}
 	if f.launch && !ensurePreview {
 		return errors.New("--launch requires air preview")
+	}
+	if f.dryRun && ensurePreview {
+		return errors.New("use air deploy --target preview --dry-run to review a saved preview")
 	}
 	f.target = defaultTarget(f.target)
 	if err := requireTarget(f.target); err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(f.dir, "go.mod")); err != nil {
-		return fmt.Errorf("deploy requires an agent repo with go.mod in %s: %w", f.dir, err)
+	return deployToTarget(f)
+}
+
+func freezeDeployment(dir string) (*sourcebundle.Deployment, error) {
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+		return nil, fmt.Errorf("deploy requires an agent repo with go.mod in %s: %w", dir, err)
 	}
-	if _, err := buildconfig.Load(f.dir); err != nil {
+	candidate, err := sourcebundle.FreezeDeployment(dir)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateDeployment(candidate); err != nil {
+		return nil, err
+	}
+	return candidate, nil
+}
+
+func validateDeployment(candidate *sourcebundle.Deployment) error {
+	var module, manifest bool
+	for _, file := range candidate.Files() {
+		switch file.Path {
+		case "go.mod":
+			module = true
+		case buildconfig.Filename:
+			manifest = true
+		}
+	}
+	if !module {
+		return errors.New("deploy requires go.mod in the projected source bundle")
+	}
+	if !manifest {
+		return nil
+	}
+	// Runtime files must resolve in the exact submitted tree, including
+	// exclusions, even if the workspace changes during admission.
+	dir, err := os.MkdirTemp("", "air-runtime-files-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if err := sourcebundle.ExtractArchive(bytes.NewReader(candidate.Archive()), dir); err != nil {
+		return err
+	}
+	if _, err := buildconfig.Load(dir); err != nil {
 		return fmt.Errorf("validate runtime files: %w", err)
 	}
-	return deployToTarget(f)
+	return nil
+}
+
+func missingDeployValue(args []string, i int) bool {
+	return i+1 >= len(args) || args[i+1] == "" || args[i+1] == "-m" || args[i+1] == "-h" || strings.HasPrefix(args[i+1], "--")
 }
 
 func parseDeployFlags(args []string) (deployFlags, error) {
@@ -96,7 +152,7 @@ func parseDeployFlags(args []string) (deployFlags, error) {
 			break
 		}
 		if a == "-m" {
-			if i+1 >= len(args) {
+			if missingDeployValue(args, i) {
 				return deployFlags{}, errors.New("flag -m needs a value")
 			}
 			i++
@@ -109,6 +165,21 @@ func parseDeployFlags(args []string) (deployFlags, error) {
 			continue
 		}
 		key := a[2:]
+		if key == "replace-production-source" {
+			if f.replaceSource {
+				return deployFlags{}, errors.New("duplicate --replace-production-source")
+			}
+			f.replaceSource = true
+			continue
+		}
+		if key == "dry-run" {
+			f.dryRun = true
+			continue
+		}
+		if key == "diff" {
+			f.diff = true
+			continue
+		}
 		if key == "json" {
 			f.json = true
 			continue
@@ -129,12 +200,17 @@ func parseDeployFlags(args []string) (deployFlags, error) {
 			f.wait = true
 			continue
 		}
-		if i+1 >= len(args) {
+		if missingDeployValue(args, i) {
 			return deployFlags{}, fmt.Errorf("flag --%s needs a value", key)
 		}
 		i++
 		value := args[i]
 		switch key {
+		case "review-digest":
+			if f.reviewDigest != "" || !wire.ValidSourceReviewDigest(value) {
+				return deployFlags{}, errors.New("--review-digest requires one exact production source review digest")
+			}
+			f.reviewDigest = value
 		case "slug":
 			f.slug = value
 		case "agent":
@@ -185,11 +261,28 @@ func parseDeployFlags(args []string) (deployFlags, error) {
 	if f.remote != "" && !validRemoteName(f.remote) {
 		return deployFlags{}, fmt.Errorf("invalid remote %q: use letters, digits, dashes, and underscores", f.remote)
 	}
-	if !messageSet {
+	if f.diff && !f.dryRun {
+		return deployFlags{}, errors.New("--diff requires --dry-run")
+	}
+	if f.reviewDigest != "" && (!f.replaceSource || f.dryRun) {
+		return deployFlags{}, errors.New("--review-digest requires --replace-production-source without --dry-run")
+	}
+	if f.replaceSource {
+		if f.create || f.force || f.launch || defaultTarget(f.target) != "production" || os.Getenv("AIRLOCK_DEVELOPMENT_SESSION") != "" || os.Getenv("AIRLOCK_DEVELOPER_RUN_ID") != "" {
+			return deployFlags{}, errors.New("--replace-production-source requires local production without --create, --launch or --force")
+		}
+		if !f.dryRun && f.reviewDigest == "" {
+			return deployFlags{}, errors.New("--replace-production-source requires --review-digest from a matching --replace-production-source --dry-run")
+		}
+	}
+	if f.dryRun && (f.wait || f.launch) {
+		return deployFlags{}, errors.New("--dry-run cannot launch or wait for a deployment")
+	}
+	if !messageSet && !f.dryRun {
 		return deployFlags{}, errors.New("deploy requires -m or --message")
 	}
 	f.message = strings.TrimSpace(f.message)
-	if f.message == "" {
+	if messageSet && f.message == "" {
 		return deployFlags{}, errors.New("deploy message must not be blank")
 	}
 	if strings.ContainsAny(f.message, "\r\n") {
@@ -494,27 +587,16 @@ type staleSourceError struct {
 func (e *staleSourceError) Error() string { return "source state is stale" }
 
 type acceptedSource struct {
-	State      string
-	Revision   string
-	Generation string
-	TaskID     string
+	State       string
+	Projection  string
+	Revision    string
+	Generation  string
+	TaskID      string
+	Publication wire.SourceVersion
 }
 
-func uploadSource(ctx context.Context, baseURL, token, sourcePath, dir, sourceETag, commitMessage, candidateConfig string, sourceBase workspaceSourceBase) (acceptedSource, error) {
-	archive, err := os.CreateTemp("", "air-source-upload-*.tar.gz")
-	if err != nil {
-		return acceptedSource{}, err
-	}
-	archivePath := archive.Name()
-	defer os.Remove(archivePath)
-	defer archive.Close()
-	if err := archive.Chmod(0o600); err != nil {
-		return acceptedSource{}, err
-	}
-	state, err := sourcebundle.WriteArchive(archive, dir)
-	if err != nil {
-		return acceptedSource{}, err
-	}
+func uploadSource(ctx context.Context, baseURL, token, sourcePath string, candidate *sourcebundle.Deployment, sourceETag, commitMessage, candidateConfig string, sourceBase workspaceSourceBase, reviewDigest string) (acceptedSource, error) {
+	archive, state := candidate.Archive(), candidate.Digest()
 	if invocationOutput != nil {
 		if invocationOutput.Operation == nil || invocationOutput.Operation.Kind != "source_upload" {
 			panic("source upload requires CLI operation coordinates")
@@ -523,15 +605,17 @@ func uploadSource(ctx context.Context, baseURL, token, sourcePath, dir, sourceET
 		invocationOutput.Operation.UploadedSourceState = state
 	}
 	resp, err := doAuthenticatedHTTP(ctx, baseURL, token, func(token string) (*http.Request, error) {
-		if _, err := archive.Seek(0, io.SeekStart); err != nil {
-			return nil, err
-		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPut, normalizeBaseURL(baseURL)+sourcePath, io.NopCloser(archive))
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, normalizeBaseURL(baseURL)+sourcePath, io.NopCloser(bytes.NewReader(archive)))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/gzip")
+		req.Header.Set(wire.SourceProjectionHeader, strconv.Itoa(sourcebundle.DeploymentVersion))
+		if reviewDigest != "" {
+			req.Header.Set(wire.SourceIntentHeader, wire.ReplaceProductionSourceIntent)
+			req.Header.Set(wire.SourceReviewDigestHeader, reviewDigest)
+		}
 		if sourceBase.RuntimeID != "" || sourceBase.RevisionID != "" {
 			if !deployUUIDRe.MatchString(sourceBase.RuntimeID) || !deployUUIDRe.MatchString(sourceBase.RevisionID) {
 				return nil, errors.New("invalid saved workspace source base; clone/pull the target and reconcile local changes")
@@ -569,15 +653,47 @@ func uploadSource(ctx context.Context, baseURL, token, sourcePath, dir, sourceET
 		State: strings.TrimSpace(resp.Header.Get(wire.SourceStateHeader)), Revision: strings.TrimSpace(resp.Header.Get(wire.SourceRevisionHeader)),
 		Generation: strings.TrimSpace(resp.Header.Get(wire.SourceGenerationHeader)), TaskID: strings.TrimSpace(resp.Header.Get(wire.SourceTaskHeader)),
 	}
+	accepted.Projection, err = sourceProjection(resp.Header)
+	if err != nil {
+		return acceptedSource{}, err
+	}
+	if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK ||
+		resp.StatusCode == http.StatusOK && (accepted.TaskID != "" || reviewDigest != "") {
+		return acceptedSource{}, errors.New("upload source: unexpected publication response")
+	}
+	for _, name := range []string{wire.SourceStateHeader, wire.SourceRevisionHeader, wire.SourceGenerationHeader, wire.SourceTaskHeader, "ETag"} {
+		if len(resp.Header.Values(name)) > 1 {
+			return acceptedSource{}, errors.New("upload source: ambiguous candidate metadata")
+		}
+	}
 	if accepted.State == "" || accepted.Revision == "" || accepted.Generation == "" || resp.StatusCode == http.StatusAccepted && accepted.TaskID == "" {
 		return acceptedSource{}, errors.New("upload source: Airlock response omitted candidate metadata")
 	}
-	if generation, err := strconv.ParseInt(accepted.Generation, 10, 64); err != nil || generation < 0 || !deployUUIDRe.MatchString(accepted.Revision) {
+	generation, err := strconv.ParseInt(accepted.Generation, 10, 64)
+	if err != nil || generation < 0 || strconv.FormatInt(generation, 10) != accepted.Generation || !deployUUIDRe.MatchString(accepted.Revision) {
 		return acceptedSource{}, errors.New("upload source: invalid candidate revision/generation")
+	}
+	version := wire.SourceVersion{Revision: accepted.Revision, Generation: generation}
+	if reviewDigest != "" {
+		reviewed, err := wire.ParseSourceETag(sourceETag)
+		if err != nil || reviewed.Generation != generation || reviewed.Revision == accepted.Revision {
+			return acceptedSource{}, errors.New("upload source: replacement response does not match the reviewed target")
+		}
+	}
+	if tag := resp.Header.Get("ETag"); tag != "" && unquoteETag(tag) != version.ETag() {
+		return acceptedSource{}, errors.New("upload source: inconsistent candidate ETag")
 	}
 	if accepted.State != state {
 		return acceptedSource{}, fmt.Errorf("upload source: server state %s does not match uploaded archive %s", accepted.State, state)
 	}
+	if accepted.TaskID != "" {
+		if !deployUUIDRe.MatchString(accepted.TaskID) || generation == math.MaxInt64 {
+			return acceptedSource{}, errors.New("upload source: invalid task identity or generation")
+		}
+		// Admission reports the target generation before the candidate's CAS.
+		version.Generation++
+	}
+	accepted.Publication = version
 	return accepted, nil
 }
 

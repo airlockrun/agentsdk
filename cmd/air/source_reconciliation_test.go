@@ -339,6 +339,11 @@ func TestPullMergeFileOnlyIdentityRecoveryAndResolution(t *testing.T) {
 			if conflicted {
 				mustWrite(t, filepath.Join(result, "shared.txt"), "<<<<<<< HEAD\nremote\n=======\nlocal\n>>>>>>> incoming\n")
 			}
+			if scenario == "conflict" {
+				mustWrite(t, filepath.Join(root, ".airlockignore"), "private/\n")
+				mustWrite(t, filepath.Join(result, ".airlockignore"), "private/\n")
+				mustWrite(t, filepath.Join(root, "private/key"), "private bytes")
+			}
 			resultState, err := sourcebundle.Digest(result)
 			if err != nil {
 				t.Fatal(err)
@@ -347,7 +352,7 @@ func TestPullMergeFileOnlyIdentityRecoveryAndResolution(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			initialState, err := sourcebundle.Digest(root)
+			initialState, err := sourcebundle.DeploymentDigest(root)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -425,6 +430,14 @@ func TestPullMergeFileOnlyIdentityRecoveryAndResolution(t *testing.T) {
 						}
 						input := t.TempDir()
 						state, err := sourcebundle.ExtractArchiveState(part, input)
+						if scenario == "conflict" {
+							if _, statErr := os.Stat(filepath.Join(input, "private/key")); !os.IsNotExist(statErr) {
+								t.Error("private input sent to reconciliation")
+							}
+							if r.Header.Get(wire.SourceProjectionHeader) != "1" {
+								t.Error("missing reconciliation projection")
+							}
+						}
 						if err != nil || state != request.InputSourceState || request.OperationId != id {
 							t.Error("input identity", err)
 							http.Error(w, "identity", 400)
@@ -860,6 +873,11 @@ func TestPullMergeFileOnlyIdentityRecoveryAndResolution(t *testing.T) {
 			}
 			if count != wantPosts || published != 0 {
 				t.Fatal("unexpected duplicate operation or publication", count, published)
+			}
+			if scenario == "conflict" {
+				if data, err := os.ReadFile(filepath.Join(root, "private/key")); err != nil || string(data) != "private bytes" {
+					t.Fatal("private file lost after resolution", err)
+				}
 			}
 			if scenario != "local changed" {
 				if _, err := os.Stat(filepath.Join(root, ".airlock/local/source-sync/journal.json")); !os.IsNotExist(err) {

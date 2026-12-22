@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -23,6 +24,186 @@ import (
 	"github.com/airlockrun/agentsdk/wire"
 	"github.com/google/uuid"
 )
+
+func TestOrdinaryPullRecovery(t *testing.T) {
+	const app = "11111111-1111-4111-8111-111111111111"
+	for _, phase := range []string{"preparing", "staged", "applying", "binding published"} {
+		t.Run(phase, func(t *testing.T) {
+			config, root, incoming := t.TempDir(), t.TempDir(), t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", config)
+			t.Setenv("APPDATA", config)
+			t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				t.Error("pull recovery contacted the server", r.Method, r.URL.Path)
+				http.Error(w, "unexpected request", http.StatusForbidden)
+			}))
+			defer server.Close()
+			mustWrite(t, filepath.Join(config, "profile"), "unchanged")
+			profile := sourceRecoveryTreeState(t, config)
+			for _, dir := range []string{root, incoming} {
+				mustWrite(t, filepath.Join(dir, ".airlockignore"), "private/\n")
+			}
+			mustWrite(t, filepath.Join(root, "private/key"), "private bytes")
+			mustWrite(t, filepath.Join(root, "value"), "old")
+			mustWrite(t, filepath.Join(incoming, "value"), "new")
+			before, err := sourcebundle.DeploymentDigest(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			after, err := sourcebundle.DeploymentDigest(incoming)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding := agentBinding{}
+			binding.putRemote(defaultRemoteName, agentRemoteBinding{AirlockURL: server.URL, AgentID: app, Slug: "pull"})
+			if err := writeAgentBinding(root, binding); err != nil {
+				t.Fatal(err)
+			}
+			original, err := os.ReadFile(filepath.Join(root, agentBindingPath))
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding.SourceBase = workspaceSourceBase{Origin: server.URL, RuntimeID: app, RevisionID: testSourceRevision}
+			remote, _ := binding.remote(defaultRemoteName)
+			remote.Targets = map[string]targetSourceBinding{app: {
+				Name: "production", SourceProjection: "1", SourceState: after,
+				SourceETag: (wire.SourceVersion{Revision: testSourceRevision, Generation: 7}).ETag(),
+			}}
+			binding.putRemote(defaultRemoteName, remote)
+			final, err := encodeSourceBinding(binding)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, err := sourcebundle.OpenSourceSync(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.StagePull(incoming, sourcebundle.SyncState{State: before, ProjectionVersion: 1}, sourcebundle.SyncState{State: after, ProjectionVersion: 1}, final); err != nil {
+				t.Fatal(err)
+			}
+			descriptor, err := s.ValidateRecoveryExecutable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch phase {
+			case "preparing":
+				s.Journal.State = "preparing"
+				s.Journal.Paths = nil
+			case "applying":
+				s.Journal.State = "applying"
+				key := sha256.Sum256([]byte("value"))
+				if err := os.Mkdir(filepath.Join(s.Area, "backup"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Rename(filepath.Join(root, "value"), filepath.Join(s.Area, "backup", hex.EncodeToString(key[:]))); err != nil {
+					t.Fatal(err)
+				}
+			case "binding published":
+				if err := s.Apply(); err != nil {
+					t.Fatal(err)
+				}
+				mustWrite(t, filepath.Join(root, agentBindingPath), string(final))
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			writeJournal := func(j sourcebundle.SyncJournal) {
+				t.Helper()
+				raw, err := json.Marshal(j)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mustWrite(t, filepath.Join(s.Area, "journal.json"), string(raw))
+			}
+			writeJournal(s.Journal)
+			args := []string{root, s.Journal.ID, descriptor.SHA256}
+			mustRefuse := func(args []string) {
+				t.Helper()
+				saved := sourceRecoveryTreeState(t, root)
+				if err := cmdSourceRecovery(args); err == nil {
+					t.Fatal("invalid recovery accepted")
+				}
+				if !maps.Equal(saved, sourceRecoveryTreeState(t, root)) {
+					t.Fatal("rejected recovery changed workspace or receipt")
+				}
+			}
+			if writer, err := lockSourceWriter(root); err == nil {
+				writer.Close()
+				t.Fatal("ordinary writer bypassed recovery")
+			}
+			mustRefuse(append(args, "--resolve"))
+			if phase == "preparing" {
+				mustRefuse(args)
+				if err := cmdSourceRecovery(append(args, "--restart")); err != nil {
+					t.Fatal(err)
+				}
+				if data, err := os.ReadFile(filepath.Join(root, "value")); err != nil || string(data) != "old" {
+					t.Fatal("retirement applied the pull", err)
+				}
+			} else {
+				if phase == "staged" {
+					mustRefuse([]string{root, uuid.NewString(), descriptor.SHA256})
+					damaged := s.Journal
+					damaged.NewBinding = []byte("different origin and revision")
+					writeJournal(damaged)
+					mustRefuse(args)
+					damaged = s.Journal
+					damaged.Paths = nil
+					writeJournal(damaged)
+					mustRefuse(args)
+					writeJournal(s.Journal)
+					mustWrite(t, filepath.Join(root, "value"), "late edit")
+					mustRefuse(args)
+					mustWrite(t, filepath.Join(root, "value"), "old")
+				}
+				if phase == "applying" {
+					mustRefuse(append(args, "--restart"))
+					mustWrite(t, filepath.Join(root, agentBindingPath), "different binding")
+					mustRefuse(args)
+					if runtime.GOOS != "windows" {
+						name := filepath.Join(root, agentBindingPath)
+						if err := os.Remove(name); err != nil {
+							t.Fatal(err)
+						}
+						mustWrite(t, filepath.Join(filepath.Dir(name), "alias"), string(original))
+						if err := os.Symlink("alias", name); err != nil {
+							t.Fatal(err)
+						}
+						mustRefuse(args)
+						if err := os.Remove(name); err != nil {
+							t.Fatal(err)
+						}
+					}
+					mustWrite(t, filepath.Join(root, agentBindingPath), string(original))
+					mustWrite(t, filepath.Join(root, "value"), "late file")
+					mustRefuse(args)
+					if err := os.Remove(filepath.Join(root, "value")); err != nil {
+						t.Fatal(err)
+					}
+				}
+				mustWrite(t, filepath.Join(incoming, "value"), "changed after staging")
+				if err := cmdSourceRecovery(args); err != nil {
+					t.Fatal(err)
+				}
+				if data, err := os.ReadFile(filepath.Join(root, "value")); err != nil || string(data) != "new" {
+					t.Fatal("recovery did not install the staged result", err)
+				}
+				if data, err := os.ReadFile(filepath.Join(root, agentBindingPath)); err != nil || string(data) != string(final) {
+					t.Fatal("recovery changed the final binding", err)
+				}
+			}
+			if data, err := os.ReadFile(filepath.Join(root, "private/key")); err != nil || string(data) != "private bytes" {
+				t.Fatal("recovery changed private bytes", err)
+			}
+			if !maps.Equal(profile, sourceRecoveryTreeState(t, config)) {
+				t.Fatal("local recovery changed the profile")
+			}
+			if err := checkSourceRecovery(root); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
 
 func TestRecoveryApplyLockHandoff(t *testing.T) {
 	if os.Getenv("AIRLOCK_TEST_RECOVERY_CHILD") == "1" {

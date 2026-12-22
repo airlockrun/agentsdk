@@ -116,7 +116,7 @@ func TestLauncherServerPolicyAndNoEffects(t *testing.T) {
 	}
 }
 
-const futureLauncherMinimum = "v0.17.0"
+const futureLauncherMinimum = "v0.18.0"
 
 func TestLauncherObservationMultipleServersAndRecovery(t *testing.T) {
 	image := installTestLauncher(t, false)

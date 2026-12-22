@@ -22,6 +22,7 @@ import (
 type sourceMetadata struct {
 	ETag       string
 	State      string
+	Projection string
 	Revision   string
 	Generation string
 }
@@ -116,7 +117,7 @@ func cmdClone(args []string) (retErr error) {
 	}
 	cloneComplete := false
 	defer func() {
-		if cloneComplete {
+		if cloneComplete || writer.Journal.ID != "" {
 			return
 		}
 		var cleanupErr error
@@ -135,16 +136,26 @@ func cmdClone(args []string) (retErr error) {
 		return err
 	}
 	defer os.RemoveAll(tmp)
-	if err := sourcebundle.Mirror(tmp, dst); err != nil {
-		return fmt.Errorf("write cloned source: %w", err)
-	}
 	target.AirlockURL = baseURL
-	target.Targets = map[string]targetSourceBinding{selected.info.Id: {Name: selected.info.Name, OwnerUserID: selected.info.OwnerUserId, SourceETag: metadata.ETag, SourceState: metadata.State}}
+	target.Targets = map[string]targetSourceBinding{selected.info.Id: {Name: selected.info.Name, OwnerUserID: selected.info.OwnerUserId, SourceETag: metadata.ETag, SourceState: metadata.State, SourceProjection: metadata.Projection}}
 	binding := agentBinding{}
 	binding.SourceBase = workspaceSourceBase{Origin: baseURL, RuntimeID: selected.info.Id, RevisionID: metadata.Revision}
 	binding.putRemote(remoteName, target)
-	if err := writeAgentBinding(dst, binding); err != nil {
-		return err
+	if metadata.Projection != "" {
+		local, err := sourcebundle.DeploymentDigest(dst)
+		if err != nil {
+			return err
+		}
+		if err := applyDownloadedSource(writer, tmp, sourcebundle.SyncState{State: local, ProjectionVersion: sourcebundle.DeploymentVersion}, metadata, binding); err != nil {
+			return fmt.Errorf("write cloned deployment: %w", err)
+		}
+	} else {
+		if err := sourcebundle.Mirror(tmp, dst); err != nil {
+			return fmt.Errorf("write cloned source: %w", err)
+		}
+		if err := writeAgentBinding(dst, binding); err != nil {
+			return err
+		}
 	}
 	cloneComplete = true
 	selected.flags.dir = dst
@@ -250,17 +261,25 @@ func cmdPull(args []string) error {
 		case "queued", "running":
 			return errors.New("accepted target deployment is still running; observe deploy status before pulling")
 		case "succeeded", "failed", "cancelled":
-			state.PendingTask, state.PendingSourceState = "", ""
+			state.clearPending()
 		default:
 			return errors.New("accepted deployment task has an unknown status")
 		}
 	}
-	localState, err := sourcebundle.Digest(dir)
+	localVersion := workspacePullProjection(selected.binding, state)
+	local := sourcebundle.SyncState{}
+	if localVersion != "" {
+		if !validSourceProjection(localVersion) {
+			return errors.New("unsupported local source projection")
+		}
+		local.ProjectionVersion = sourcebundle.DeploymentVersion
+	}
+	local.State, err = sourcebundle.SyncDigest(dir, local.ProjectionVersion)
 	if err != nil {
 		return fmt.Errorf("hash local source: %w", err)
 	}
-	if localState == remoteState {
-		state.SourceState, state.SourceETag = remoteState, metadata.ETag
+	if localVersion == metadata.Projection && local.State == remoteState {
+		state.SourceState, state.SourceETag, state.SourceProjection = remoteState, metadata.ETag, metadata.Projection
 		if err := selected.saveSource(state); err != nil {
 			return err
 		}
@@ -272,34 +291,94 @@ func cmdPull(args []string) error {
 		return nil
 	}
 	baseState := state.SourceState
-	if remoteState == baseState && !f.force {
+	if localVersion == metadata.Projection && remoteState == baseState && !f.force {
 		fmt.Println("Airlock source is unchanged; local source has unpushed changes")
 		setResult(map[string]string{"directory": dir, "source": "local_changes"}, "completed")
 		return nil
 	}
-	if !f.force && (baseState == "" || localState != baseState) {
+	if !f.force && (baseState == "" || local.State != baseState) {
 		return fmt.Errorf("local and remote source both changed for target %s; use pull --merge --target %s to preserve both histories, or explicitly pull --force to discard synchronized local edits", f.target, f.target)
 	}
-	if err := sourcebundle.Mirror(tmp, dir); err != nil {
-		return fmt.Errorf("update local source: %w", err)
-	}
-	actual, err := sourcebundle.Digest(dir)
+	binding, remote, err := selected.sourceBinding()
 	if err != nil {
 		return err
 	}
-	if actual != remoteState {
-		return fmt.Errorf("pulled source state %s, want %s", actual, remoteState)
+	if binding.SourceBase != selected.binding.SourceBase || remote.Targets[selected.info.Id] != selected.app.Targets[selected.info.Id] {
+		return errors.New("saved deployment changed during pull")
 	}
-	state.SourceState, state.SourceETag = remoteState, metadata.ETag
-	if err := selected.saveSource(state); err != nil {
-		return err
+	state.SourceState, state.SourceETag, state.SourceProjection = remoteState, metadata.ETag, metadata.Projection
+	if remote.Targets == nil {
+		remote.Targets = make(map[string]targetSourceBinding)
 	}
-	if err := selected.saveSourceBase(metadata.Revision); err != nil {
-		return err
+	remote.Targets[selected.info.Id] = state
+	binding.putRemote(selected.remoteName, remote)
+	binding.SourceBase = workspaceSourceBase{Origin: selected.baseURL, RuntimeID: selected.info.Id, RevisionID: metadata.Revision}
+	if err := applyDownloadedSource(sync, tmp, local, metadata, binding); err != nil {
+		return fmt.Errorf("update local source: %w", err)
 	}
+	selected.binding, selected.app.Targets = binding, remote.Targets
 	setSelectedContext(selected)
 	setResult(map[string]string{"directory": dir, "source": "updated"}, "completed")
 	fmt.Println("Source updated.")
+	return nil
+}
+
+// Target observations can advance independently of the files on disk. Only
+// an exact workspace revision can establish historical membership. Bindings
+// without a workspace base can establish historical membership only when
+// the saved target has source state and no other observation indicates v1.
+func workspacePullProjection(binding agentBinding, selected targetSourceBinding) string {
+	base := binding.SourceBase
+	protected := strconv.Itoa(sourcebundle.DeploymentVersion)
+	if base == (workspaceSourceBase{}) && selected.SourceState != "" {
+		for _, remote := range binding.Remotes {
+			for _, target := range remote.Targets {
+				if target.SourceProjection != "" {
+					return target.SourceProjection
+				}
+			}
+		}
+		return selected.SourceProjection
+	}
+	found := false
+	for _, remote := range binding.Remotes {
+		if remote.AirlockURL != base.Origin {
+			continue
+		}
+		state := remote.Targets[base.RuntimeID]
+		version, err := wire.ParseSourceETag(state.SourceETag)
+		if err != nil || version.Revision != base.RevisionID || state.SourceState == "" {
+			continue
+		}
+		if state.SourceProjection != "" {
+			return state.SourceProjection
+		}
+		found = true
+	}
+	if found {
+		return ""
+	}
+	return protected
+}
+
+func applyDownloadedSource(sync *sourcebundle.SourceSync, source string, local sourcebundle.SyncState, metadata sourceMetadata, binding agentBinding) error {
+	incoming := sourcebundle.SyncState{State: metadata.State}
+	if metadata.Projection != "" {
+		if !validSourceProjection(metadata.Projection) {
+			return errors.New("unsupported incoming source projection")
+		}
+		incoming.ProjectionVersion = sourcebundle.DeploymentVersion
+	}
+	data, err := encodeSourceBinding(binding)
+	if err != nil {
+		return err
+	}
+	if err := sync.StagePull(source, local, incoming, data); err != nil {
+		return err
+	}
+	if err := sync.FinishPull(); err != nil {
+		return fmt.Errorf("pull interrupted; use airlock recover to resume the retained local operation: %w", err)
+	}
 	return nil
 }
 
@@ -449,27 +528,15 @@ func downloadSource(ctx context.Context, baseURL, token, sourcePath string) (str
 		}
 		return "", sourceMetadata{}, fmt.Errorf("download source: %s: %s", resp.Status, strings.TrimSpace(string(body)))
 	}
-	metadata := sourceMetadata{
-		ETag:       unquoteETag(resp.Header.Get("ETag")),
-		State:      strings.TrimSpace(resp.Header.Get(wire.SourceStateHeader)),
-		Revision:   strings.TrimSpace(resp.Header.Get(wire.SourceRevisionHeader)),
-		Generation: strings.TrimSpace(resp.Header.Get(wire.SourceGenerationHeader)),
-	}
-	version, err := wire.ParseSourceETag(metadata.ETag)
+	metadata, err := targetSourceMetadata(resp.Header)
 	if err != nil {
 		return "", sourceMetadata{}, fmt.Errorf("download source: %w", err)
-	}
-	if metadata.State == "" || metadata.Revision == "" || metadata.Generation == "" {
-		return "", sourceMetadata{}, errors.New("download source: Airlock response omitted source revision metadata")
-	}
-	if metadata.Revision != version.Revision || metadata.Generation != strconv.FormatInt(version.Generation, 10) {
-		return "", sourceMetadata{}, errors.New("download source: Airlock response contained inconsistent source revision metadata")
 	}
 	tmp, err := os.MkdirTemp("", "air-source-*")
 	if err != nil {
 		return "", sourceMetadata{}, err
 	}
-	got, err := sourcebundle.ExtractArchiveState(resp.Body, tmp)
+	got, err := sourcebundle.ExtractArchiveStateBounded(resp.Body, tmp, 10000, 100<<20)
 	if err != nil {
 		os.RemoveAll(tmp)
 		return "", sourceMetadata{}, err
@@ -477,6 +544,12 @@ func downloadSource(ctx context.Context, baseURL, token, sourcePath string) (str
 	if got != metadata.State {
 		os.RemoveAll(tmp)
 		return "", sourceMetadata{}, fmt.Errorf("downloaded source state %s, response declared %s", got, metadata.State)
+	}
+	if metadata.Projection != "" {
+		if projected, err := sourcebundle.DeploymentDigest(tmp); err != nil || projected != got {
+			os.RemoveAll(tmp)
+			return "", sourceMetadata{}, errors.New("downloaded archive differs from its declared deployment projection")
+		}
 	}
 	return tmp, metadata, nil
 }

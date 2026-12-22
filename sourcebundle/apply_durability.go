@@ -123,17 +123,14 @@ func (s *SourceSync) flushApplyBackup(backup, expected string, barrier func(*os.
 // edits, followed by its directory chain and surviving deletion parents. Object
 // identity and the final digest are rechecked before callers advance or clean.
 func (s *SourceSync) verifyDurableWorkspace(expected string, barrier func(*os.File) error) error {
-	actual, err := Digest(s.Root)
+	d, err := syncSnapshot(s.Root, s.Journal.ProjectionVersion)
 	if err != nil {
 		return err
 	}
-	if actual != expected {
+	if d.Digest() != expected {
 		return ErrSyncLocalChanged
 	}
-	files, err := Files(s.Root)
-	if err != nil {
-		return err
-	}
+	files := d.files
 	identities := make(map[string]os.FileInfo)
 	directories := make(map[string]bool)
 	record := func(path string, directory bool) error {
@@ -205,7 +202,7 @@ func (s *SourceSync) verifyDurableWorkspace(expected string, barrier func(*os.Fi
 			return err
 		}
 	}
-	actual, err = Digest(s.Root)
+	actual, err := SyncDigest(s.Root, s.Journal.ProjectionVersion)
 	if err != nil {
 		return err
 	}

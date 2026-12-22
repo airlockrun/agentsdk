@@ -96,15 +96,18 @@ func TestPreviewUploadsCompleteCandidateAndScopesSource(t *testing.T) {
 			}
 			w.Header().Set("ETag", quoteETag(version.ETag()))
 			w.Header().Set(wire.SourceStateHeader, archiveState)
+			w.Header().Set(wire.SourceProjectionHeader, "1")
 			w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
 			w.Header().Set(wire.SourceGenerationHeader, "7")
 			if r.Method == http.MethodPut {
+				w.Header().Set("ETag", quoteETag((wire.SourceVersion{Revision: testSourceRevision, Generation: 6}).ETag()))
+				w.Header().Set(wire.SourceGenerationHeader, "6")
 				w.Header().Set(wire.SourceTaskHeader, previewTaskID)
 				w.WriteHeader(http.StatusAccepted)
 			}
 		case "/api/v1/tasks/" + previewTaskID:
 			w.Header().Set("X-Airlock-Build-ID", testBuildID)
-			fmt.Fprintf(w, `{"id":%q,"status":"succeeded","kind":"agent_deploy"}`, previewTaskID)
+			fmt.Fprintf(w, `{"id":%q,"status":"succeeded","kind":"build"}`, previewTaskID)
 		case concretePrefix + "/builds/" + testBuildID:
 			fmt.Fprintf(w, `{"build":{"id":%q,"agentId":%q,"status":"complete"}}`, testBuildID, previewRuntimeID)
 		default:
@@ -138,6 +141,9 @@ func TestPreviewUploadsCompleteCandidateAndScopesSource(t *testing.T) {
 	}
 	remote, _ := updated.remote("corp")
 	preview := remote.Targets[previewRuntimeID]
+	if updated.SourceBase != (workspaceSourceBase{Origin: server.URL, RuntimeID: previewRuntimeID, RevisionID: testSourceRevision}) {
+		t.Fatalf("published source base = %+v", updated.SourceBase)
+	}
 	if preview.SourceETag != version.ETag() || preview.SourceState != archiveState || preview.PendingTask != "" || preview.OwnerUserID != previewOwnerID {
 		t.Fatalf("preview source = %+v", preview)
 	}
@@ -150,6 +156,223 @@ func TestPreviewUploadsCompleteCandidateAndScopesSource(t *testing.T) {
 }
 
 func boolPointer(value bool) *bool { return &value }
+
+func TestDelayedPublicationReceipt(t *testing.T) {
+	for _, scenario := range []string{"status", "watch", "edited", "another base", "failed", "cancelled", "unknown", "another revision", "another generation", "another digest", "another task", "new receipt", "missing v1", "historical rebuild", "historical mismatch", "v1 rebuild", "missing receipt projection", "unknown admission", "unchanged"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			t.Setenv("AIRLOCK_DEVELOPMENT_SESSION", "")
+			dir := t.TempDir()
+			mustWrite(t, filepath.Join(dir, "go.mod"), "module candidate\n")
+			mustWrite(t, filepath.Join(dir, ".airlockignore"), "private\n")
+			mustWrite(t, filepath.Join(dir, "private"), "not part of the frozen publication")
+			index := filepath.Join(dir, ".git", "index")
+			mustWrite(t, index, "staged")
+			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/production"
+			before := wire.SourceVersion{Revision: previewWorkspaceID, Generation: 4}
+			published := wire.SourceVersion{Revision: testSourceRevision, Generation: 5}
+			historical := scenario == "historical rebuild" || scenario == "historical mismatch" || scenario == "missing receipt projection"
+			prior := targetSourceBinding{Name: "production", SourceETag: before.ETag(), SourceState: "old"}
+			if historical || scenario == "v1 rebuild" {
+				digest, err := sourcebundle.DeploymentDigest(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				prior.SourceState = digest
+			}
+			var uploaded string
+			uploads := 0
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
+					t.Error("missing selected credential")
+				}
+				switch r.Method + " " + r.URL.Path {
+				case "GET /api/v1/agents/" + testBuildAgentID:
+					fmt.Fprintf(w, `{"agent":{"id":%q,"slug":"candidate"}}`, testBuildAgentID)
+				case "GET /api/v1/agent-sdk":
+					fmt.Fprintf(w, `{"version":%q}`, agentsdk.Version)
+				case "GET " + prefix:
+					revision, task := published.Revision, previewTaskID
+					if uploads == 0 || scenario == "another revision" {
+						revision = before.Revision
+					}
+					if scenario == "another task" {
+						task = previewOwnerID
+					}
+					fmt.Fprintf(w, `{"deployment":{"id":%q,"runtimeAgentId":%q,"appId":%q,"kind":"production","name":"production","status":"active","running":true,"imageRef":"image","sourceRevisionId":%q,"buildTaskId":%q}}`, testBuildAgentID, testBuildAgentID, testBuildAgentID, revision, task)
+				case "PUT " + prefix + "/source":
+					uploads++
+					var err error
+					uploaded, err = sourcebundle.ExtractArchiveState(r.Body, t.TempDir())
+					if err != nil {
+						t.Error(err)
+					}
+					w.Header().Set(wire.SourceStateHeader, uploaded)
+					w.Header().Set(wire.SourceRevisionHeader, published.Revision)
+					w.Header().Set(wire.SourceGenerationHeader, "4")
+					if scenario == "unknown admission" {
+						w.WriteHeader(http.StatusCreated)
+						return
+					}
+					if scenario == "unchanged" {
+						w.Header().Set(wire.SourceRevisionHeader, before.Revision)
+						w.Header().Set(wire.SourceProjectionHeader, "1")
+						w.WriteHeader(http.StatusOK)
+						return
+					}
+					if !historical && scenario != "missing v1" {
+						w.Header().Set(wire.SourceProjectionHeader, "1")
+					}
+					w.Header().Set(wire.SourceTaskHeader, previewTaskID)
+					w.WriteHeader(http.StatusAccepted)
+				case "GET /api/v1/tasks/" + previewTaskID:
+					status := "succeeded"
+					if scenario == "failed" || scenario == "cancelled" || scenario == "unknown" {
+						status = scenario
+					}
+					w.Header().Set("X-Airlock-Build-ID", testBuildID)
+					fmt.Fprintf(w, `{"id":%q,"kind":"upgrade","status":%q}`, previewTaskID, status)
+				case "GET " + prefix + "/builds/" + testBuildID:
+					fmt.Fprintf(w, `{"build":{"id":%q,"agentId":%q,"status":"complete"}}`, testBuildID, testBuildAgentID)
+				case "HEAD " + prefix + "/source":
+					if scenario == "another revision" || scenario == "another task" {
+						t.Error("queried unrelated target source")
+					}
+					if scenario == "new receipt" {
+						latest, _, err := loadAgentBinding(dir)
+						if err != nil {
+							t.Error(err)
+							return
+						}
+						newer := latest.Remotes["corp"].Targets[testBuildAgentID]
+						newer.PendingTask = previewWorkspaceID
+						latest.Remotes["corp"].Targets[testBuildAgentID] = newer
+						if err := writeAgentBinding(dir, latest); err != nil {
+							t.Error(err)
+						}
+					}
+					version, digest := published, uploaded
+					if scenario == "another generation" {
+						version.Generation++
+					}
+					if scenario == "another digest" {
+						digest = "sha256:different"
+					}
+					w.Header().Set("ETag", quoteETag(version.ETag()))
+					w.Header().Set(wire.SourceRevisionHeader, version.Revision)
+					w.Header().Set(wire.SourceGenerationHeader, fmt.Sprint(version.Generation))
+					w.Header().Set(wire.SourceStateHeader, digest)
+					if scenario != "missing v1" && (!historical || scenario == "historical mismatch") {
+						w.Header().Set(wire.SourceProjectionHeader, "1")
+					}
+				default:
+					t.Errorf("unexpected request %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			if err := saveLoginCredentials(server.URL, "developer@example.test", testAccessToken, ""); err != nil {
+				t.Fatal(err)
+			}
+			base := workspaceSourceBase{Origin: server.URL, RuntimeID: previewRuntimeID, RevisionID: previewOwnerID}
+			other := targetSourceBinding{Name: previewName, PendingTask: previewOwnerID}
+			binding := agentBinding{SourceBase: base}
+			binding.putRemote("corp", agentRemoteBinding{AirlockURL: server.URL, AgentID: testBuildAgentID, Targets: map[string]targetSourceBinding{
+				testBuildAgentID: prior,
+				previewRuntimeID: other,
+			}})
+			if err := writeAgentBinding(dir, binding); err != nil {
+				t.Fatal(err)
+			}
+			_, err := captureCommandStdoutResult(t, func() error {
+				return deployToTarget(deployFlags{dir: dir, remote: "corp", target: "production", message: "Publish", timeout: time.Minute})
+			})
+			if (err != nil) != (scenario == "unknown admission") {
+				t.Fatalf("admission: %v", err)
+			}
+			saved, _, err := loadAgentBinding(dir)
+			if err != nil || saved.SourceBase != base {
+				t.Fatalf("admission changed workspace base: %+v %v", saved, err)
+			}
+			receipt := saved.Remotes["corp"].Targets[testBuildAgentID]
+			if scenario == "unknown admission" || scenario == "unchanged" {
+				if scenario == "unchanged" && (receipt.SourceProjection != "1" || receipt.SourceState != uploaded) {
+					t.Fatal("unchanged response lost the settled source projection")
+				}
+				if receipt.PendingTask != "" || uploads != 1 {
+					t.Fatal("unexpected submission or receipt")
+				}
+				return
+			}
+			wantProjection := "1"
+			if historical {
+				wantProjection = historicalPendingProjection
+			}
+			if receipt.PendingTask != previewTaskID || receipt.PendingPublication != published.ETag() || receipt.PendingBase != base || receipt.PendingSourceState != uploaded || receipt.SourceETag != before.ETag() || receipt.PendingProjection != wantProjection {
+				t.Fatalf("wrong pending receipt: %+v", receipt)
+			}
+			if scenario == "missing receipt projection" {
+				receipt.PendingProjection = ""
+				saved.Remotes["corp"].Targets[testBuildAgentID] = receipt
+				if err := writeAgentBinding(dir, saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			mustWrite(t, index, "new staged work")
+			if scenario == "edited" {
+				mustWrite(t, filepath.Join(dir, "go.mod"), "module edited\n")
+			}
+			if scenario == "another base" {
+				base.RevisionID = testBuildID
+				saved.SourceBase = base
+				if err := writeAgentBinding(dir, saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, err = captureCommandStdoutResult(t, func() error {
+				if scenario == "watch" {
+					return cmdDeploy([]string{"status", dir, "--target", "production", "--wait"})
+				}
+				return cmdTargetStatus([]string{"--dir", dir, "--target", "production", "--wait", "--timeout", "1s"})
+			})
+			adopt := scenario == "status" || scenario == "watch" || scenario == "historical rebuild" || scenario == "v1 rebuild"
+			success := adopt || scenario == "edited" || scenario == "another base"
+			if (err == nil) != success || uploads != 1 {
+				t.Fatalf("observation: uploads=%d err=%v", uploads, err)
+			}
+			if adopt {
+				base = workspaceSourceBase{Origin: server.URL, RuntimeID: testBuildAgentID, RevisionID: published.Revision}
+			}
+			after, _, err := loadAgentBinding(dir)
+			if err != nil || after.SourceBase != base || after.Remotes["corp"].Targets[previewRuntimeID] != other {
+				t.Fatalf("observation changed unrelated state: %+v %v", after, err)
+			}
+			if success {
+				receipt.SourceETag, receipt.SourceState = published.ETag(), uploaded
+				if !historical {
+					receipt.SourceProjection = "1"
+				}
+			}
+			if success || scenario == "failed" || scenario == "cancelled" {
+				receipt.clearPending()
+			}
+			if scenario == "new receipt" {
+				receipt.PendingTask = previewWorkspaceID
+			}
+			if got := after.Remotes["corp"].Targets[testBuildAgentID]; got != receipt {
+				t.Fatalf("state = %+v, want %+v", got, receipt)
+			}
+			if data, err := os.ReadFile(index); err != nil || string(data) != "new staged work" {
+				t.Fatal("index changed during observation")
+			}
+			if scenario == "edited" {
+				if data, err := os.ReadFile(filepath.Join(dir, "go.mod")); err != nil || string(data) != "module edited\n" {
+					t.Fatal("newer workspace edits were lost")
+				}
+			}
+		})
+	}
+}
 
 func TestHostedPreviewUsesAdmittedContextWithoutRemoteOrLogin(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -279,6 +502,8 @@ func TestHostedPreviewLaunchSourceAdmissionBeforeStart(t *testing.T) {
 		{"stopped available", "stopped", http.StatusOK, 1, false},
 		{"suspended available", "active", http.StatusOK, 1, false},
 		{"stopped missing", "stopped", http.StatusAccepted, 1, false},
+		{"pinned historical rebuild", "stopped", http.StatusAccepted, 1, false},
+		{"pin mismatch", "stopped", 0, 0, false},
 		{"stopped build failure", "stopped", http.StatusAccepted, 0, true},
 		{"suspended missing", "active", http.StatusAccepted, 0, false},
 		{"source conflict", "stopped", http.StatusPreconditionFailed, 0, false},
@@ -306,9 +531,19 @@ func TestHostedPreviewLaunchSourceAdmissionBeforeStart(t *testing.T) {
 			}
 			dir := t.TempDir()
 			mustWrite(t, filepath.Join(dir, "go.mod"), "module candidate\n")
+			historical := tt.name == "pinned historical rebuild"
+			baselineState := "observed-state"
+			if historical {
+				var err error
+				baselineState, err = sourcebundle.DeploymentDigest(dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
 			prefix := "/api/v1/agents/" + testBuildAgentID + "/deployments/" + previewName
 			starts, uploads, observations := 0, 0, 0
 			built := false
+			var uploaded string
 			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Header.Get("Authorization") != "Bearer "+testAccessToken {
 					t.Error("missing admitted credential")
@@ -330,9 +565,21 @@ func TestHostedPreviewLaunchSourceAdmissionBeforeStart(t *testing.T) {
 				case "HEAD " + prefix + "/source":
 					observations++
 					w.Header().Set("ETag", quoteETag(version.ETag()))
-					w.Header().Set(wire.SourceStateHeader, "observed-state")
+					w.Header().Set(wire.SourceStateHeader, baselineState)
 					w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
 					w.Header().Set(wire.SourceGenerationHeader, "7")
+					if tt.name == "pin mismatch" {
+						w.Header().Set("ETag", quoteETag((wire.SourceVersion{Revision: testSourceRevision, Generation: 9}).ETag()))
+						w.Header().Set(wire.SourceGenerationHeader, "9")
+					}
+					if built {
+						w.Header().Set("ETag", quoteETag((wire.SourceVersion{Revision: testSourceRevision, Generation: 8}).ETag()))
+						w.Header().Set(wire.SourceGenerationHeader, "8")
+						w.Header().Set(wire.SourceStateHeader, uploaded)
+						if !historical {
+							w.Header().Set(wire.SourceProjectionHeader, "1")
+						}
+					}
 				case "PUT " + prefix + "/source":
 					uploads++
 					if r.Header.Get("If-Match") != quoteETag(version.ETag()) {
@@ -346,6 +593,7 @@ func TestHostedPreviewLaunchSourceAdmissionBeforeStart(t *testing.T) {
 						t.Error(err)
 					}
 					w.Header().Set(wire.SourceStateHeader, state)
+					uploaded = state
 					w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
 					w.Header().Set(wire.SourceGenerationHeader, "7")
 					if tt.uploadStatus == http.StatusAccepted {
@@ -359,7 +607,7 @@ func TestHostedPreviewLaunchSourceAdmissionBeforeStart(t *testing.T) {
 					} else {
 						built = true
 						w.Header().Set("X-Airlock-Build-ID", previewTaskID)
-						fmt.Fprintf(w, `{"id":%q,"status":"succeeded"}`, "task:"+previewTaskID)
+						fmt.Fprintf(w, `{"id":%q,"status":"succeeded","kind":"upgrade"}`, "task:"+previewTaskID)
 					}
 				case "GET " + prefix + "/builds/" + previewTaskID:
 					fmt.Fprintf(w, `{"build":{"id":%q,"agentId":%q,"status":"complete"}}`, previewTaskID, previewRuntimeID)
@@ -370,7 +618,22 @@ func TestHostedPreviewLaunchSourceAdmissionBeforeStart(t *testing.T) {
 			}))
 			defer server.Close()
 			t.Setenv("AIRLOCK_API_URL", server.URL)
+			if historical || tt.name == "pin mismatch" {
+				binding := agentBinding{}
+				binding.putRemote("hosted", agentRemoteBinding{AirlockURL: server.URL, AgentID: testBuildAgentID, Targets: map[string]targetSourceBinding{
+					previewRuntimeID: {Name: previewName, OwnerUserID: previewOwnerID, SourceETag: (wire.SourceVersion{Revision: testSourceRevision, Generation: 6}).ETag(), SourceState: "stale", SourceProjection: "1"},
+				}})
+				if err := writeAgentBinding(dir, binding); err != nil {
+					t.Fatal(err)
+				}
+			}
 			_, err := captureCommandStdoutResult(t, func() error { return cmdPreview([]string{dir, "-m", "Launch", "--launch"}) })
+			if tt.name == "pin mismatch" {
+				if err == nil || !strings.Contains(err.Error(), "pinned") || observations != 1 || uploads != 0 || starts != 0 {
+					t.Fatalf("moved pin: observations=%d uploads=%d starts=%d err=%v", observations, uploads, starts, err)
+				}
+				return
+			}
 			if (err != nil) != (tt.uploadStatus >= 400 || tt.buildFails) {
 				t.Fatalf("launch error = %v", err)
 			}
@@ -387,9 +650,16 @@ func TestHostedPreviewLaunchSourceAdmissionBeforeStart(t *testing.T) {
 					t.Fatalf("missing durable build handle: %+v", binding)
 				}
 			}
-			wantObservations := 0
-			if status == "active" || built {
-				wantObservations = 1
+			if historical {
+				binding, _, err := loadAgentBinding(dir)
+				state := binding.Remotes["hosted"].Targets[previewRuntimeID]
+				if err != nil || state.PendingTask != "" || state.SourceState != baselineState || state.SourceProjection != "" || state.SourceETag != (wire.SourceVersion{Revision: testSourceRevision, Generation: 8}).ETag() || binding.SourceBase.RevisionID != testSourceRevision {
+					t.Fatalf("historical rebuild did not settle: %+v %v", binding, err)
+				}
+			}
+			wantObservations := 1
+			if built {
+				wantObservations++
 			}
 			if observations != wantObservations {
 				t.Fatalf("unexpected source observation count %d", observations)

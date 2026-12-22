@@ -171,7 +171,16 @@ func (s *SourceSync) finishExecutableCleanup() error {
 	if s.Journal.State != "executable_cleanup" {
 		return errors.New("source executable cleanup requires its durable completion receipt")
 	}
-	state, err := Digest(s.Root)
+	var state string
+	var err error
+	switch s.Journal.ProjectionVersion {
+	case 0:
+		state, err = Digest(s.Root)
+	case DeploymentVersion:
+		state, err = DeploymentDigest(s.Root)
+	default:
+		return errors.New("unsupported source recovery projection")
+	}
 	if err != nil || state != s.Journal.Result || !s.bindingMatches(s.Journal.NewBinding) {
 		return ErrSyncLocalChanged
 	}

@@ -77,7 +77,7 @@ func doProto(ctx context.Context, baseURL, method, path, token string, in proto.
 		body = b
 	}
 	err := doProtoOnce(ctx, baseURL, method, path, token, body, in != nil, out)
-	if err == nil || token == "" || !hasHTTPStatus(err, http.StatusUnauthorized) {
+	if err == nil || token == "" || isDeploymentReview(ctx) || !hasHTTPStatus(err, http.StatusUnauthorized) {
 		return err
 	}
 	refreshed, refreshErr := accessTokenForURLAfterRejection(ctx, baseURL, token)
@@ -165,6 +165,9 @@ func requestClient(req *http.Request, token string) *http.Client {
 	client := *apiClient
 	previous := client.CheckRedirect
 	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if isDeploymentReview(req.Context()) {
+			return errors.New("refusing to redirect a reviewed deployment request")
+		}
 		nextOrigin, err := requestOrigin(next.URL)
 		if originErr != nil || err != nil || nextOrigin != origin {
 			return errors.New("refusing to redirect an authenticated request to a different origin")
@@ -202,7 +205,7 @@ func doAuthenticatedHTTP(ctx context.Context, baseURL, token string, newRequest 
 		if err != nil {
 			return nil, err
 		}
-		if attempt != 0 || resp.StatusCode != http.StatusUnauthorized {
+		if attempt != 0 || resp.StatusCode != http.StatusUnauthorized || isDeploymentReview(ctx) {
 			return resp, nil
 		}
 		refreshed, refreshErr := accessTokenForURLAfterRejection(ctx, baseURL, token)

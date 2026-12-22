@@ -23,24 +23,28 @@ var ErrSyncLocalChanged = errors.New("source synchronization stopped: local file
 // SyncJournal is the durable identity and file-application receipt for one local
 // operation. Request and Response contain coordinates, never credentials.
 type SyncJournal struct {
-	ExecutableSHA256      string            `json:"executableSha256,omitempty"`
-	ID                    string            `json:"id"`
-	Request               json.RawMessage   `json:"request"`
-	Response              json.RawMessage   `json:"response,omitempty"`
-	InputState            string            `json:"inputState"`
-	State                 string            `json:"state"`
-	Result                string            `json:"resultState,omitempty"`
-	Binding               []byte            `json:"binding,omitempty"`
-	NewBinding            []byte            `json:"newBinding,omitempty"`
-	Paths                 []SyncPath        `json:"paths,omitempty"`
-	ResolutionID          string            `json:"resolutionId,omitempty"`
-	ResolutionRequest     json.RawMessage   `json:"resolutionRequest,omitempty"`
-	ResolutionState       string            `json:"resolutionState,omitempty"`
-	ResolutionResponse    json.RawMessage   `json:"resolutionResponse,omitempty"`
-	ResolutionRetiring    bool              `json:"resolutionRetiring,omitempty"`
-	NativeAdopted         string            `json:"nativeAdopted,omitempty"`
-	ConflictArtifactState string            `json:"conflictArtifactState,omitempty"`
-	CleanupFiles          map[string]string `json:"cleanupFiles"`
+	Pull                   bool              `json:"pull,omitempty"`
+	InputProjectionVersion int               `json:"inputProjectionVersion"`
+	ProjectionVersion      int               `json:"projectionVersion"`
+	ResultPolicies         map[string][]byte `json:"resultPolicies,omitempty"`
+	ExecutableSHA256       string            `json:"executableSha256,omitempty"`
+	ID                     string            `json:"id"`
+	Request                json.RawMessage   `json:"request"`
+	Response               json.RawMessage   `json:"response,omitempty"`
+	InputState             string            `json:"inputState"`
+	State                  string            `json:"state"`
+	Result                 string            `json:"resultState,omitempty"`
+	Binding                []byte            `json:"binding,omitempty"`
+	NewBinding             []byte            `json:"newBinding,omitempty"`
+	Paths                  []SyncPath        `json:"paths,omitempty"`
+	ResolutionID           string            `json:"resolutionId,omitempty"`
+	ResolutionRequest      json.RawMessage   `json:"resolutionRequest,omitempty"`
+	ResolutionState        string            `json:"resolutionState,omitempty"`
+	ResolutionResponse     json.RawMessage   `json:"resolutionResponse,omitempty"`
+	ResolutionRetiring     bool              `json:"resolutionRetiring,omitempty"`
+	NativeAdopted          string            `json:"nativeAdopted,omitempty"`
+	ConflictArtifactState  string            `json:"conflictArtifactState,omitempty"`
+	CleanupFiles           map[string]string `json:"cleanupFiles"`
 }
 
 type SyncPath struct {
@@ -58,6 +62,7 @@ type SourceSync struct {
 	Journal SyncJournal
 	lock    *flock.Flock
 	fsRoot  *os.Root
+	sourceFileOps
 }
 
 // OpenSourceSync takes the cooperating CLI lock without creating a new request.
@@ -67,7 +72,7 @@ func OpenSourceSync(root string) (*SourceSync, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &SourceSync{Root: absolute, Area: filepath.Join(absolute, ".airlock", "local", "source-sync")}
+	s := &SourceSync{Root: absolute, Area: filepath.Join(absolute, ".airlock", "local", "source-sync"), sourceFileOps: platformFileOps()}
 	s.fsRoot, err = os.OpenRoot(absolute)
 	if err != nil {
 		return nil, err
@@ -101,6 +106,127 @@ func OpenSourceSync(root string) (*SourceSync, error) {
 }
 
 func (s *SourceSync) Close() error { return errors.Join(s.lock.Unlock(), s.fsRoot.Close()) }
+
+// WithSourceRead guards a private capture against cooperating source writers.
+// The first writer creates a permanent lock before changing source. If no lock
+// exists, even capture errors are speculative until absence is confirmed again.
+// Callers must publish nothing from capture until WithSourceRead succeeds.
+func WithSourceRead(dir string, capture func() error) error {
+	return withSourceLock(dir, "lock", false, func() error {
+		return withSourceLock(dir, "build-lock", false, capture, nil)
+	}, nil)
+}
+
+// WithSourceBuild checks the workspace under the shared source lock before
+// installing a permanent build lock. The latter excludes other generators and
+// reviews while allowing build subprocesses to stage runtime files.
+func WithSourceBuild(dir string, check, build func() error) error {
+	return withSourceLock(dir, "lock", true, func() error {
+		if err := check(); err != nil {
+			return err
+		}
+		return withSourceLock(dir, "build-lock", true, build, nil)
+	}, nil)
+}
+
+// StageSourceRead publishes only a verified private capture. Existing source
+// locks remain held through publication, including inside a local build.
+func StageSourceRead(dir string, capture, publish func() error) error {
+	return withSourceLock(dir, "lock", false, capture, publish)
+}
+
+func withSourceLock(dir, name string, build bool, capture, publish func() error) error {
+	dir = filepath.Clean(dir)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	identity, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	lockPath := ".airlock/local/source-sync/" + name
+	changed := errors.New("source synchronization changed during capture; retry when the workspace is idle")
+	inspect := func() (os.FileInfo, error) {
+		current, err := os.Lstat(dir)
+		if err != nil || !current.IsDir() || !os.SameFile(identity, current) {
+			return nil, changed
+		}
+		if err := syncSafeRootParents(root, lockPath, false); err != nil {
+			return nil, err
+		}
+		info, err := root.Lstat(lockPath)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, errors.New("source synchronization lock is not a regular file")
+		}
+		return info, nil
+	}
+	initial, err := inspect()
+	if err != nil {
+		return err
+	}
+	if build && initial == nil {
+		if err := syncSafeRootParents(root, lockPath, true); err != nil {
+			return err
+		}
+		file, err := root.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_RDONLY, 0600)
+		if err == nil {
+			if err := file.Close(); err != nil {
+				return err
+			}
+		} else if !errors.Is(err, os.ErrExist) {
+			return err
+		}
+		initial, err = inspect()
+		if err != nil || initial == nil {
+			return changed
+		}
+	}
+	if initial != nil {
+		exclusive := build && name == "build-lock"
+		flags := os.O_RDONLY
+		if exclusive {
+			flags = os.O_RDWR
+		}
+		lock := flock.New(filepath.Join(dir, lockPath), flock.SetFlag(flags))
+		try := lock.TryRLock
+		if exclusive {
+			try = lock.TryLock
+		}
+		locked, err := try()
+		if err != nil {
+			return err
+		}
+		if !locked {
+			return errors.New("another source synchronization command owns this directory")
+		}
+		defer lock.Unlock()
+		held, err := lock.Stat()
+		if err != nil || !os.SameFile(initial, held) {
+			return changed
+		}
+		current, err := inspect()
+		if err != nil || !os.SameFile(held, current) {
+			return changed
+		}
+	}
+	captureErr := capture()
+	final, err := inspect()
+	if err != nil || (initial == nil) != (final == nil) || initial != nil && !os.SameFile(initial, final) {
+		return changed
+	}
+	if captureErr != nil || publish == nil {
+		return captureErr
+	}
+	return publish()
+}
 
 func (s *SourceSync) SupportsExecutableBits() (bool, error) {
 	path := filepath.Join(".airlock", "local", "source-sync", ".mode-probe-"+rand.Text())
@@ -269,18 +395,23 @@ func (s *SourceSync) Begin(id string, request json.RawMessage) error {
 		}
 		return s.finishInputPreparation()
 	}
-	state, err := Digest(s.Root)
+	state, err := DeploymentDigest(s.Root)
 	if err != nil {
 		return err
 	}
-	if info, err := s.fsRoot.Lstat(filepath.Join(".airlock", "local", "agent.toml")); err == nil && !info.Mode().IsRegular() {
-		return errors.New("source synchronization binding is not a regular file")
-	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := s.startJournal(SyncJournal{ProjectionVersion: DeploymentVersion, InputProjectionVersion: DeploymentVersion, ID: id, Request: append([]byte(nil), request...), InputState: state, State: "preparing"}); err != nil {
 		return err
 	}
-	binding, err := s.fsRoot.ReadFile(filepath.Join(".airlock", "local", "agent.toml"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	return s.finishInputPreparation()
+}
+
+func (s *SourceSync) startJournal(journal SyncJournal) error {
+	binding, err := s.readBinding()
+	if err != nil {
 		return err
+	}
+	if journal.Pull && !bytes.Equal(journal.Binding, binding) {
+		return ErrSyncLocalChanged
 	}
 	var executableSHA256 string
 	if _, err := s.fsRoot.Lstat(".airlock/local/source-sync/executable.json"); err == nil {
@@ -292,15 +423,19 @@ func (s *SourceSync) Begin(id string, request json.RawMessage) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	s.Journal = SyncJournal{ID: id, Request: append([]byte(nil), request...), InputState: state, State: "preparing", Binding: binding, ExecutableSHA256: executableSHA256}
-	if err := s.save(); err != nil {
-		return err
+	journal.Binding, journal.ExecutableSHA256 = binding, executableSHA256
+	if journal.Pull {
+		journal.Request, err = s.pullRequest(journal)
+		if err != nil {
+			return err
+		}
 	}
-	return s.finishInputPreparation()
+	s.Journal = journal
+	return s.save()
 }
 
 func (s *SourceSync) finishInputPreparation() error {
-	current, err := Digest(s.Root)
+	current, err := DeploymentDigest(s.Root)
 	if err != nil {
 		return err
 	}
@@ -310,11 +445,11 @@ func (s *SourceSync) finishInputPreparation() error {
 	if err := syncCopyTree(s.Root, filepath.Join(s.Area, "input")); err != nil {
 		return err
 	}
-	frozen, err := Digest(filepath.Join(s.Area, "input"))
+	frozen, err := DeploymentDigest(filepath.Join(s.Area, "input"))
 	if err != nil {
 		return err
 	}
-	current, err = Digest(s.Root)
+	current, err = DeploymentDigest(s.Root)
 	if err != nil || frozen != s.Journal.InputState || current != frozen || !s.bindingMatches(s.Journal.Binding) {
 		return ErrSyncLocalChanged
 	}
@@ -335,7 +470,7 @@ func (s *SourceSync) BeginResolution(id string, request json.RawMessage) error {
 	if !s.bindingMatches(s.Journal.Binding) {
 		return ErrSyncLocalChanged
 	}
-	state, err := Digest(s.Root)
+	state, err := s.resolutionDigest()
 	if err != nil {
 		return err
 	}
@@ -347,18 +482,18 @@ func (s *SourceSync) BeginResolution(id string, request json.RawMessage) error {
 }
 
 func (s *SourceSync) finishResolutionPreparation() error {
-	current, err := Digest(s.Root)
+	current, err := s.resolutionDigest()
 	if err != nil || current != s.Journal.ResolutionState || !s.resolutionBindingMatches() {
 		return ErrSyncLocalChanged
 	}
 	if err := syncCopyTree(s.Root, filepath.Join(s.Area, "resolution-input")); err != nil {
 		return err
 	}
-	frozen, err := Digest(filepath.Join(s.Area, "resolution-input"))
+	frozen, err := DeploymentDigest(filepath.Join(s.Area, "resolution-input"))
 	if err != nil {
 		return err
 	}
-	current, err = Digest(s.Root)
+	current, err = s.resolutionDigest()
 	if err != nil || current != frozen || frozen != s.Journal.ResolutionState {
 		return ErrSyncLocalChanged
 	}
@@ -376,7 +511,7 @@ func (s *SourceSync) finishResolution(response json.RawMessage, expectedState st
 	if len(s.Journal.ResolutionResponse) != 0 && !bytes.Equal(response, s.Journal.ResolutionResponse) {
 		return errors.New("source resolution response changed")
 	}
-	current, err := Digest(s.Root)
+	current, err := s.resolutionDigest()
 	if err != nil || current != expectedState || !s.resolutionBindingMatches() {
 		return ErrSyncLocalChanged
 	}
@@ -614,7 +749,7 @@ func (s *SourceSync) finishCleanup(barrier func(*os.File) error) error {
 	if s.Journal.State != "cleaning" || s.Journal.CleanupFiles == nil {
 		return errors.New("source cleanup requires its durable verified file receipt")
 	}
-	actual, err := Digest(s.Root)
+	actual, err := SyncDigest(s.Root, s.Journal.ProjectionVersion)
 	if err != nil || actual != s.Journal.Result || !s.bindingMatches(s.Journal.NewBinding) {
 		return ErrSyncLocalChanged
 	}
@@ -668,11 +803,20 @@ func (s *SourceSync) finishCleanup(barrier func(*os.File) error) error {
 
 func (s *SourceSync) verifyFrozenTree(name, state string) (map[string]string, error) {
 	root := filepath.Join(s.Area, name)
-	actual, err := Digest(root)
-	if err != nil || actual != state {
-		return nil, ErrSyncLocalChanged
+	var expected map[string]string
+	var err error
+	if name == "conflicts" {
+		if actual, err := Digest(root); err != nil || actual != state {
+			return nil, ErrSyncLocalChanged
+		}
+		expected, err = conflictFingerprints(root)
+	} else {
+		d, snapshotErr := syncSnapshot(root, s.Journal.InputProjectionVersion)
+		if snapshotErr != nil || d.Digest() != state {
+			return nil, ErrSyncLocalChanged
+		}
+		expected = d.fingerprints()
 	}
-	expected, err := syncFingerprints(root)
 	if err != nil {
 		return nil, err
 	}
@@ -738,45 +882,70 @@ func (s *SourceSync) StageResult(source, expectedState string) error {
 	if s.Journal.ID == "" || len(s.Journal.Response) == 0 || s.Journal.State != "prepared" {
 		return errors.New("source result staging requires a prepared operation and retained response")
 	}
-	state, err := Digest(source)
+	result, err := snapshotDeployment(source)
 	if err != nil {
 		return err
 	}
+	state := result.Digest()
 	if state != expectedState {
 		return errors.New("source synchronization result digest differs")
 	}
-	if err := syncCopyTree(source, filepath.Join(s.Area, "result")); err != nil {
-		return err
+	input, err := snapshotDeployment(filepath.Join(s.Area, "input"))
+	if err != nil || input.Digest() != s.Journal.InputState {
+		return ErrSyncLocalChanged
 	}
-	if actual, err := Digest(filepath.Join(s.Area, "result")); err != nil || actual != state {
-		return errors.New("staged source synchronization result differs")
-	}
-	input, err := syncFingerprints(filepath.Join(s.Area, "input"))
-	if err != nil {
-		return err
-	}
-	output, err := syncFingerprints(filepath.Join(s.Area, "result"))
-	if err != nil {
-		return err
-	}
+	return s.stageSnapshots(input, result)
+}
+
+func (s *SourceSync) stageSnapshots(input, result *Deployment) error {
+	output := result.fingerprints()
 	if err := validateSyncResultPaths(output); err != nil {
 		return err
 	}
+	plan := syncPlan(input.fingerprints(), output, result)
+	if !s.Journal.Pull {
+		if err := s.probeReplacements(plan); err != nil {
+			return err
+		}
+	}
+	if err := syncCopySnapshot(result, filepath.Join(s.Area, "result"), fileBarrier); err != nil {
+		return err
+	}
+	if actual, err := SyncDigest(filepath.Join(s.Area, "result"), s.Journal.ProjectionVersion); err != nil || actual != result.Digest() {
+		return errors.New("staged source synchronization result differs")
+	}
+	if !s.Journal.Pull {
+		s.Journal.ResultPolicies = make(map[string][]byte)
+		for name, data := range result.content {
+			if deploymentPolicy(name) {
+				s.Journal.ResultPolicies[name] = data
+			}
+		}
+	}
+	s.Journal.Paths = plan
+	s.Journal.Result, s.Journal.State = result.Digest(), "staged"
+	return s.save()
+}
+
+func syncPlan(input, output map[string]string, result *Deployment) []SyncPath {
+	var changes []SyncPath
 	paths := make(map[string]bool)
 	for path := range input {
-		paths[path] = true
+		if !result.excluded(path) {
+			paths[path] = true
+		}
 	}
 	for path := range output {
 		paths[path] = true
 	}
 	for path := range paths {
 		if input[path] != output[path] {
-			s.Journal.Paths = append(s.Journal.Paths, SyncPath{Path: path, Old: input[path], New: output[path]})
+			changes = append(changes, SyncPath{Path: path, Old: input[path], New: output[path]})
 		}
 	}
 	// Remove old files before additions so file/directory and rename transitions
 	// have a deterministic application plan. Every original remains in backup.
-	slices.SortFunc(s.Journal.Paths, func(a, b SyncPath) int {
+	slices.SortFunc(changes, func(a, b SyncPath) int {
 		if (a.New == "") != (b.New == "") {
 			if a.New == "" {
 				return -1
@@ -785,8 +954,7 @@ func (s *SourceSync) StageResult(source, expectedState string) error {
 		}
 		return strings.Compare(a.Path, b.Path)
 	})
-	s.Journal.Result, s.Journal.State = state, "staged"
-	return s.save()
+	return changes
 }
 
 // A portable result cannot rely on distinguishing ancestor names only by case.
@@ -825,14 +993,25 @@ func (s *SourceSync) apply(barrier func(*os.File) error) error {
 		}
 	}
 	if s.Journal.State == "files_applied" || s.Journal.State == "complete" {
-		return s.verifyDurableWorkspace(s.Journal.Result, barrier)
+		if err := s.verifyInstalledPolicies(); err != nil {
+			return err
+		}
+		if err := s.verifyDurableWorkspace(s.Journal.Result, barrier); err != nil {
+			return err
+		}
+		return s.verifyInstalledPolicies()
 	}
 	if s.Journal.State != "staged" && s.Journal.State != "applying" {
 		return errors.New("source synchronization has no staged apply plan")
 	}
+	if err := s.checkApplyProjection(); err != nil {
+		return err
+	}
+	if err := s.probeReplacements(s.Journal.Paths); err != nil {
+		return err
+	}
 	if s.Journal.State == "staged" {
-		state, err := Digest(s.Root)
-		if err != nil || state != s.Journal.InputState || !s.bindingMatches(s.Journal.Binding) {
+		if !s.bindingMatches(s.Journal.Binding) {
 			return ErrSyncLocalChanged
 		}
 		// Preflight every destination, including ignored files and symlinks.
@@ -846,6 +1025,11 @@ func (s *SourceSync) apply(barrier func(*os.File) error) error {
 			return err
 		}
 	}
+	if s.renameOriginal != nil {
+		if err := s.checkApplyingFence(); err != nil {
+			return err
+		}
+	}
 	for _, path := range s.Journal.Paths {
 		if err := s.applyPath(path, barrier); err != nil {
 			return err
@@ -854,13 +1038,20 @@ func (s *SourceSync) apply(barrier func(*os.File) error) error {
 	if err := s.verifyDurableWorkspace(s.Journal.Result, barrier); err != nil {
 		return err
 	}
+	if err := s.verifyInstalledPolicies(); err != nil {
+		return err
+	}
 	s.Journal.State = "files_applied"
 	return s.save()
 }
 
+func syncBackupPath(name string) string {
+	key := sha256.Sum256([]byte(name))
+	return filepath.Join(".airlock", "local", "source-sync", "backup", hex.EncodeToString(key[:]))
+}
+
 func (s *SourceSync) applyPath(path SyncPath, barrier func(*os.File) error) error {
-	key := sha256.Sum256([]byte(path.Path))
-	backup := filepath.Join(".airlock", "local", "source-sync", "backup", hex.EncodeToString(key[:]))
+	backup := syncBackupPath(path.Path)
 	// A completed deletion can be hidden behind its replacement file/directory
 	// after a crash. Its exact original must still exist in the backup receipt.
 	if path.New == "" {
@@ -885,12 +1076,23 @@ func (s *SourceSync) applyPath(path SyncPath, barrier func(*os.File) error) erro
 			return err
 		}
 	}
+	policy := deploymentPolicy(path.Path) && path.Old != "" && path.New != ""
+	if policy && s.renameOriginal != nil {
+		if err := s.checkPolicyReceipt(path, false); err != nil {
+			return err
+		}
+	}
 	actual, err := s.sourceFingerprint(destination)
 	if err != nil {
 		return err
 	}
 	if actual == path.New {
 		if path.Old != "" {
+			if policy && s.exchange != nil {
+				if err := s.finishPolicyExchange(backup, barrier); err != nil {
+					return err
+				}
+			}
 			if err := s.flushApplyBackup(backup, path.Old, barrier); err != nil {
 				return err
 			}
@@ -905,6 +1107,15 @@ func (s *SourceSync) applyPath(path SyncPath, barrier func(*os.File) error) erro
 	if actual != "" && actual != path.Old {
 		return ErrSyncLocalChanged
 	}
+	replacePolicy := policy && s.exchange != nil
+	if replacePolicy && actual == "" {
+		// A backup-only receipt can resume with a no-replace link. An
+		// outstanding exchange also owns a displaced entry; never skip it.
+		if _, err := s.fsRoot.Lstat(backup + ".next"); !errors.Is(err, os.ErrNotExist) {
+			return ErrSyncLocalChanged
+		}
+		replacePolicy = false
+	}
 	if path.Old != "" {
 		old, err := s.sourceFingerprint(backup)
 		if err != nil {
@@ -917,16 +1128,29 @@ func (s *SourceSync) applyPath(path SyncPath, barrier func(*os.File) error) erro
 			if err := syncSafeRootParentsBarrier(s.fsRoot, backup, true, barrier); err != nil {
 				return err
 			}
-			if err := s.fsRoot.Rename(destination, backup); err != nil {
+			switch {
+			case replacePolicy:
+				err = s.fsRoot.Link(destination, backup)
+			case s.renameOriginal != nil:
+				err = s.preserveOriginal(destination, backup, path.Old)
+			case policy:
+				return errors.ErrUnsupported
+			default:
+				err = s.fsRoot.Rename(destination, backup)
+			}
+			if err != nil {
 				return err
 			}
 			old, err = s.sourceFingerprint(backup)
 			if err != nil || old != path.Old {
 				// Retain a racing editor's bytes in backup. Never overwrite a new
 				// destination while attempting rollback.
+				if s.renameOriginal != nil && err == nil && old != "" {
+					return errors.Join(ErrSyncLocalChanged, s.flushApplyBackup(backup, old, barrier), s.flushApplyParents(path.Path, barrier))
+				}
 				return ErrSyncLocalChanged
 			}
-		} else if old != path.Old {
+		} else if old != path.Old || s.renameOriginal != nil && actual != "" {
 			return ErrSyncLocalChanged
 		}
 		if err := s.flushApplyBackup(backup, path.Old, barrier); err != nil {
@@ -934,6 +1158,11 @@ func (s *SourceSync) applyPath(path SyncPath, barrier func(*os.File) error) erro
 		}
 		if err := s.flushApplyParents(path.Path, barrier); err != nil {
 			return err
+		}
+		if s.renameOriginal != nil {
+			if saved, err := s.sourceFingerprint(backup); err != nil || saved != path.Old {
+				return ErrSyncLocalChanged
+			}
 		}
 	}
 	if path.New == "" {
@@ -943,15 +1172,88 @@ func (s *SourceSync) applyPath(path SyncPath, barrier func(*os.File) error) erro
 	if actual, err := s.sourceFingerprint(staged); err != nil || actual != path.New {
 		return errors.New("staged reconciliation source changed")
 	}
-	// Link is an atomic no-replace installation on this same filesystem. A late
-	// newly-created destination causes failure rather than being overwritten.
-	if err := s.fsRoot.Link(staged, destination); err != nil {
-		return fmt.Errorf("install source without replacement: %w", err)
+	if replacePolicy {
+		if err := s.replacePolicy(path, staged, backup, destination, barrier); err != nil {
+			return err
+		}
+	} else if err := s.fsRoot.Link(staged, destination); err != nil {
+		return fmt.Errorf("install source without replacement: %w", errors.Join(ErrSyncLocalChanged, err))
 	}
 	if err := s.flushApplyFile(destination, barrier); err != nil {
 		return err
 	}
+	if policy && s.renameOriginal != nil {
+		if err := s.checkPolicyReceipt(path, true); err != nil {
+			return err
+		}
+	}
 	return s.flushApplyParents(path.Path, barrier)
+}
+
+func (s *SourceSync) replacePolicy(change SyncPath, staged, backup, destination string, barrier func(*os.File) error) error {
+	pending := backup + ".next"
+	if err := s.fsRoot.Link(staged, pending); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	for _, pair := range []struct{ a, b, want string }{
+		{pending, staged, change.New},
+		{destination, backup, change.Old},
+	} {
+		a, err := s.fsRoot.Lstat(pair.a)
+		if err != nil {
+			return err
+		}
+		b, err := s.fsRoot.Lstat(pair.b)
+		if err != nil || !os.SameFile(a, b) {
+			return ErrSyncLocalChanged
+		}
+		if actual, err := s.sourceFingerprint(pair.a); err != nil || actual != pair.want {
+			return ErrSyncLocalChanged
+		}
+	}
+	// Persist the pending link before swapping. An editor can still replace
+	// destination after the checks above; exchange retains that exact inode.
+	if err := s.flushApplyParents(pending, barrier); err != nil {
+		return err
+	}
+	from, err := s.fsRoot.OpenFile(filepath.Dir(pending), os.O_RDONLY|deploymentOpenFlags, 0)
+	if err != nil {
+		return err
+	}
+	defer from.Close()
+	to, err := s.fsRoot.OpenFile(filepath.Dir(destination), os.O_RDONLY|deploymentOpenFlags, 0)
+	if err != nil {
+		return err
+	}
+	defer to.Close()
+	if err := s.exchange(int(from.Fd()), filepath.Base(pending), int(to.Fd()), filepath.Base(destination)); err != nil {
+		return fmt.Errorf("policy replacement requires atomic file exchange: %w", err)
+	}
+	return s.finishPolicyExchange(backup, barrier)
+}
+
+// Only the original backup inode may be unlinked after publication. A
+// different displaced entry belongs to a racing writer, even for equal bytes.
+func (s *SourceSync) finishPolicyExchange(backup string, barrier func(*os.File) error) error {
+	pending := backup + ".next"
+	displaced, err := s.fsRoot.Lstat(pending)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := s.flushApplyParents(pending, barrier); err != nil {
+		return err
+	}
+	original, err := s.fsRoot.Lstat(backup)
+	if err != nil || !os.SameFile(original, displaced) {
+		return fmt.Errorf("%w: displaced policy retained at %s; preserve it outside the workspace before resuming", ErrSyncLocalChanged, pending)
+	}
+	if err := s.fsRoot.Remove(pending); err != nil {
+		return err
+	}
+	return s.flushApplyParents(backup, barrier)
 }
 
 func (s *SourceSync) plannedDeletion(path string) (string, bool) {
@@ -994,8 +1296,11 @@ func (s *SourceSync) preflightPath(path SyncPath) error {
 				return nil
 			}
 			want, deleted := s.plannedDeletion(name)
+			if !deleted {
+				return ErrSyncLocalChanged
+			}
 			actual, err := s.sourceFingerprint(filepath.FromSlash(name))
-			if !deleted || err != nil || actual != want {
+			if err != nil || actual != want {
 				return ErrSyncLocalChanged
 			}
 			return nil
@@ -1064,8 +1369,35 @@ func (s *SourceSync) commitBinding(binding []byte, barrier func(*os.File) error)
 }
 
 func (s *SourceSync) bindingMatches(want []byte) bool {
-	data, err := s.fsRoot.ReadFile(filepath.Join(".airlock", "local", "agent.toml"))
-	return (err == nil || errors.Is(err, os.ErrNotExist)) && bytes.Equal(data, want)
+	data, err := s.readBinding()
+	return err == nil && bytes.Equal(data, want)
+}
+
+func (s *SourceSync) readBinding() ([]byte, error) {
+	const name = ".airlock/local/agent.toml"
+	if err := syncSafeRootParents(s.fsRoot, name, false); err != nil {
+		return nil, err
+	}
+	info, err := s.fsRoot.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("source synchronization binding is not a regular file")
+	}
+	f, err := s.fsRoot.OpenFile(name, os.O_RDONLY|deploymentOpenFlags, 0)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return nil, errors.Join(ErrSyncLocalChanged, err, f.Close())
+	}
+	data, err := io.ReadAll(f)
+	return data, errors.Join(err, f.Close())
 }
 
 func (s *SourceSync) save() error {
@@ -1200,7 +1532,7 @@ func syncFileFingerprint(f *os.File, info os.FileInfo) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func syncFingerprints(root string) (map[string]string, error) {
+func conflictFingerprints(root string) (map[string]string, error) {
 	files, err := Files(root)
 	if err != nil {
 		return nil, err
@@ -1221,10 +1553,15 @@ func syncCopyTree(src, dst string) error {
 }
 
 func syncCopyTreeBarrier(src, dst string, barrier func(*os.File) error) error {
-	files, err := Files(src)
+	d, err := snapshotDeployment(src)
 	if err != nil {
 		return err
 	}
+	return syncCopySnapshot(d, dst, barrier)
+}
+
+func syncCopySnapshot(d *Deployment, dst string, barrier func(*os.File) error) error {
+	files := d.files
 	parent, err := os.OpenRoot(filepath.Dir(dst))
 	if err != nil {
 		return err
@@ -1260,17 +1597,11 @@ func syncCopyTreeBarrier(src, dst string, barrier func(*os.File) error) error {
 		if err := syncSafeRootParentsBarrier(parent, filepath.ToSlash(filepath.Join(filepath.Base(dst), file.Path)), true, barrier); err != nil {
 			return err
 		}
-		data, err := os.ReadFile(filepath.Join(src, filepath.FromSlash(file.Path)))
-		if err != nil {
-			return err
-		}
+		data := d.content[file.Path]
 		if actual, err := syncFingerprint(path); err != nil {
 			return err
 		} else if actual != "" {
-			want, err := syncFingerprint(filepath.Join(src, filepath.FromSlash(file.Path)))
-			if err != nil {
-				return err
-			}
+			want := deploymentFingerprint(file, data)
 			if actual != want {
 				return ErrSyncLocalChanged
 			}

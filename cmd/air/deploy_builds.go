@@ -171,7 +171,7 @@ func runDeployBuilds(ctx context.Context, command string, f deployBuildFlags, po
 				continue
 			case "failed", "cancelled":
 				taskID := state.PendingTask
-				state.PendingTask, state.PendingSourceState = "", ""
+				state.clearPending()
 				if err := s.saveSource(state); err != nil {
 					return err
 				}
@@ -183,11 +183,8 @@ func runDeployBuilds(ctx context.Context, command string, f deployBuildFlags, po
 				}
 				return fmt.Errorf("deployment task %s %s: %s", taskID, task.Info.Status, task.Error)
 			case "succeeded":
-				if err := s.reconcileTask(ctx, &state, false, pollInterval); err != nil {
+				if err := s.confirmPublication(ctx, &state, task); err != nil {
 					return err
-				}
-				if !deployUUIDRe.MatchString(task.BuildID) {
-					return errors.New("completed deployment task omitted its build ID")
 				}
 				f.build = task.BuildID
 			default:
