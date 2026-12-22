@@ -19,6 +19,13 @@ go get github.com/airlockrun/agentsdk
 
 Requires Go 1.26.12+.
 
+### v0.17.1 release notes
+
+Use `RegisterSharedUIChangeTopic` and `Publish(ctx, tx)` to refresh shared
+views for authenticated users of one app runtime after commit. Personal and
+shared topics can use the same [live UI stream](reference/html-ui.md#live-updates-without-disrupting-work).
+No app-source migration is required.
+
 ## Air CLI
 
 `airlock build` and `airlock test` run deterministic generation/domain

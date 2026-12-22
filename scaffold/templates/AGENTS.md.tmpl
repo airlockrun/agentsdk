@@ -177,7 +177,9 @@ attribute and event APIs. Procedural examples belong in those references, not he
   `color-scheme`, or add theme-sync JavaScript. Verify both modes.
 - Give action buttons an idle Lucide icon, accessible labels and a request
   spinner without layout shifts; use the scaffold's `views.ActionIcon` pattern.
-- Publish user-scoped UI changes in the domain mutation's app DB transaction;
-  subscribe read-only fragments with `data-airlock-topic` and `airlock:change`.
+- Publish UI changes in the domain mutation's app DB transaction. Use
+  `RegisterUIChangeTopic` for one affected human and `RegisterSharedUIChangeTopic`
+  only when all users of the same runtime may observe change timing. Authorize
+  each fragment read; subscribe with `data-airlock-topic` and `airlock:change`.
   Do not poll for domain changes. Keep forms/focus/scroll outside swap targets;
   follow the HTML UI guide for tiny fields, lists and active filters.

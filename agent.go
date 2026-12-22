@@ -58,7 +58,7 @@ type Agent struct {
 	client       *airlockClient
 
 	db               *AgentDB
-	uiChangeTopics   map[string]struct{}
+	uiChangeTopics   map[string]uiChangeScope
 	uiChangeStreams  chan struct{}
 	uiChangesContext context.Context
 	uiChangesCancel  context.CancelFunc
@@ -214,7 +214,7 @@ func newAgentRegistrationState(cfg Config) *Agent {
 		topics:           make(map[string]*Topic),
 		staticAssets:     make(map[string]*StaticAsset),
 		connectors:       make(map[string]*Connector),
-		uiChangeTopics:   make(map[string]struct{}),
+		uiChangeTopics:   make(map[string]uiChangeScope),
 		uiChangeStreams:  make(chan struct{}, 64),
 		uiChangesContext: uiContext,
 		uiChangesCancel:  uiCancel,
