@@ -78,8 +78,9 @@ even to tracked files. A `!` exception cannot override another layer or restore
 children of a pruned directory. Included links and special files fail capture.
 
 For example, put `/scratch/` in the root `.airlockignore` to keep notes in
-development but out of previews and production. They can still enter Git,
-autosave and reconciliation uploads. Keep secrets outside the workspace.
+development but out of previews and production. The notes can still enter Git
+and autosave. Reconciliation uploads only files in the deployment projection.
+Keep secrets outside the workspace.
 Reachable `.gitignore` files and the root `.airlockignore` ship with the app;
 Git must allow the latter. Nested `.airlockignore` files have no policy effect.
 Excluding a deployed path proposes its deletion. See the
@@ -92,7 +93,7 @@ Cloning `--target preview` requires an existing reference for that app/remote; u
 concrete target name to clone source outside it. A clone downloads source, not
 ownership/preview association; use explicit `preview select` to share intentionally.
 Preserve your edits, stop other writers and run `airlock pull --merge --target
-production` or select the conflicting preview instead. This uploads development
+production` or select the conflicting preview instead. This uploads projected
 source for a private merge without deploying. Inspect `airlock recover --status`
 after interruption. Edit conflicts only at the listed workspace paths, then run
 `airlock recover --resolve`. Keep `.airlock/local/source-sync` intact. Rebuild,
