@@ -26,6 +26,27 @@ func cmdSourceRecovery(args []string) error {
 	if err := sync.VerifyRunningRecovery(id, digest); err != nil {
 		return err
 	}
+	if sync.Journal.Pull {
+		switch {
+		case len(args) == 3:
+			err = sync.FinishPull()
+		case len(args) == 4 && args[3] == "--restart":
+			err = sync.RetirePull()
+			if err == nil {
+				fmt.Println("Unapplied pull retained. Run a separate pull when ready.")
+			}
+		default:
+			return errors.New("ordinary pull recovery accepts only an explicit pre-apply --restart or no options")
+		}
+		if errors.Is(err, sourcebundle.ErrRecoveryExecutableBusy) {
+			if sync.Journal.ID == "" {
+				return errors.New("unapplied pull retained; run airlock recover again to remove the verified executable after this process exits")
+			}
+			fmt.Println("Pull recovered. The launcher will remove the verified executable after this process exits.")
+			return nil
+		}
+		return err
+	}
 	if sync.Journal.State == "complete" || sync.Journal.State == "cleaning" || sync.Journal.State == "executable_cleanup" {
 		err := sync.Cleanup()
 		if errors.Is(err, sourcebundle.ErrRecoveryExecutableBusy) {

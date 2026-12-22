@@ -88,6 +88,7 @@ func captureStatusGuidanceJourneys(t *testing.T) []reviewReceipt {
 							t.Errorf("unexpected source request: %s", r.Method)
 						}
 						w.Header().Set(wire.SourceStateHeader, "sha256:canonical-source")
+						w.Header().Set(wire.SourceProjectionHeader, "1")
 						w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
 						w.Header().Set(wire.SourceGenerationHeader, "2")
 						w.Header().Set("ETag", (wire.SourceVersion{Revision: testSourceRevision, Generation: 2}).ETag())
@@ -103,6 +104,11 @@ func captureStatusGuidanceJourneys(t *testing.T) []reviewReceipt {
 				state := targetSourceBinding{Name: previewName, OwnerUserID: previewOwnerID}
 				if strings.Contains(scenario, "saved") || scenario == "ready stale terminal cache" || scenario == "own wait timeout" || stateScenario == "own wait completed" {
 					state.PendingTask, state.PendingSourceState = previewTaskID, "sha256:accepted-source"
+				}
+				if stateScenario == "own wait completed" {
+					state.PendingPublication = (wire.SourceVersion{Revision: testSourceRevision, Generation: 2}).ETag()
+					state.PendingProjection = "1"
+					state.PendingSourceState = "sha256:canonical-source"
 				}
 				if scenario == "invalid saved task" {
 					state.PendingTask = "invalid-cache-id"

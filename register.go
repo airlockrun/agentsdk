@@ -180,6 +180,8 @@ func (a *Agent) RegisterEnvVar(e *EnvVar) *EnvVarHandle {
 // "reports/q1". A leading slash is rejected — the LLM and builders share
 // one canonical form. Files under the directory are addressed as
 // "uploads/doc.pdf", never "/uploads/doc.pdf".
+// RegisterDirectory panics for the host-owned top-level directory
+// "Development" and its descendants. The name is case-sensitive.
 //
 // Builder Go code reads and writes registered directories through the trusted
 // file API (agent.OpenFile / ReadFile / WriteFile / StatFile / StatPath / ListDir /
@@ -203,6 +205,9 @@ func (a *Agent) RegisterDirectory(path string, opts DirectoryOpts) *DirectoryHan
 	canon, err := normalizePath(path)
 	if err != nil {
 		panic("agentsdk: RegisterDirectory: " + err.Error())
+	}
+	if pathHasPrefix(canon, "Development") {
+		panic("agentsdk: RegisterDirectory: Airlock reserves Development and its descendants: " + canon)
 	}
 	for _, d := range a.directories {
 		if d.Path == canon {

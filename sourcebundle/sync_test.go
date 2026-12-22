@@ -395,6 +395,103 @@ func TestSourceSyncApplyAndRecovery(t *testing.T) {
 	}
 }
 
+func TestStageSourceReadPublication(t *testing.T) {
+	dir := t.TempDir()
+	published := false
+	err := StageSourceRead(dir, func() error {
+		writer, err := OpenSourceSync(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return writer.Close()
+	}, func() error {
+		published = true
+		return nil
+	})
+	if err == nil || published {
+		t.Fatalf("first writer did not invalidate staged output: %v", err)
+	}
+	denied := func() error { t.Fatal("competing command admitted"); return nil }
+	check := func() error { return nil }
+	err = WithSourceBuild(dir, check, func() error {
+		if WithSourceBuild(dir, check, denied) == nil || WithSourceRead(dir, denied) == nil {
+			t.Fatal("build did not exclude other generators and reviews")
+		}
+		return StageSourceRead(dir, func() error { return nil }, func() error {
+			if writer, err := OpenSourceSync(dir); err == nil {
+				writer.Close()
+				t.Fatal("writer entered during publication")
+			}
+			published = true
+			return nil
+		})
+	})
+	if err != nil || !published {
+		t.Fatalf("nested stage: %v", err)
+	}
+}
+
+func TestSourceReadCaptureIdentity(t *testing.T) {
+	for _, scenario := range []string{"absent", "first writer", "replace root", "replace lock", "symlink lock", "symlink parent"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "workspace")
+			writeTestFile(t, dir, "go.mod", "module fixture\n")
+			lock := filepath.Join(dir, ".airlock/local/source-sync/lock")
+			switch scenario {
+			case "replace lock", "symlink lock":
+				writeTestFile(t, dir, ".airlock/local/source-sync/lock", "")
+				if scenario == "symlink lock" {
+					if err := os.Remove(lock); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.Symlink(filepath.Join(dir, "go.mod"), lock); err != nil {
+						t.Skip(err)
+					}
+				}
+			case "symlink parent":
+				if err := os.Symlink(t.TempDir(), filepath.Join(dir, ".airlock")); err != nil {
+					t.Skip(err)
+				}
+			}
+			private := errors.New("private capture error")
+			called := false
+			err := WithSourceRead(dir, func() error {
+				called = true
+				switch scenario {
+				case "first writer":
+					writer, err := OpenSourceSync(dir)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := writer.Close(); err != nil {
+						t.Fatal(err)
+					}
+				case "replace root":
+					if err := os.Rename(dir, dir+"-old"); err != nil {
+						t.Skip(err)
+					}
+					writeTestFile(t, dir, "go.mod", "module fixture\n")
+				case "replace lock":
+					if err := os.Rename(lock, lock+"-old"); err != nil {
+						t.Skip(err)
+					}
+					writeTestFile(t, dir, ".airlock/local/source-sync/lock", "")
+				}
+				return private
+			})
+			if scenario == "absent" {
+				if _, statErr := os.Lstat(filepath.Join(dir, ".airlock")); !os.IsNotExist(statErr) || err != private {
+					t.Fatalf("read changed workspace or suppressed stable error: %v %v", statErr, err)
+				}
+				return
+			}
+			if err == nil || errors.Is(err, private) || strings.Contains(err.Error(), private.Error()) || called == strings.HasPrefix(scenario, "symlink") {
+				t.Fatalf("invalid capture: called=%v err=%v", called, err)
+			}
+		})
+	}
+}
+
 func TestSourceSyncExactIdentityAndLock(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, "value", "source")

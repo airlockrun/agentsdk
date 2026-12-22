@@ -28,47 +28,24 @@ func lockPreviewSelection(ctx context.Context, dir string) (func(), error) {
 	return func() { _ = lock.Unlock() }, nil
 }
 
-func (s *selectedDeployment) persistRemote(savePreview bool) error {
-	latest, _, err := loadAgentBinding(s.flags.dir)
-	if err != nil {
-		return err
-	}
-	s.binding = latest
-	bound, ok := s.binding.remote(s.remoteName)
-	if !ok {
-		bound = agentRemoteBinding{AirlockURL: s.baseURL}
-	}
-	if bound.AgentID == "" {
-		bound.AgentID, bound.Slug = s.app.AgentID, s.app.Slug
-	}
-	bound.AirlockURL = s.baseURL
-	if ref, ok := s.app.Previews[s.app.AgentID]; savePreview && ok {
-		if bound.Previews == nil {
-			bound.Previews = map[string]previewReference{}
-		}
-		bound.Previews[s.app.AgentID] = ref
-	}
-	if s.info != nil {
-		if state, ok := s.app.Targets[s.info.Id]; ok {
-			if bound.Targets == nil {
-				bound.Targets = map[string]targetSourceBinding{}
-			}
-			bound.Targets[s.info.Id] = state
-		}
-	}
-	s.binding.putRemote(s.remoteName, bound)
-	return writeAgentBinding(s.flags.dir, s.binding)
-}
-
 func (s *selectedDeployment) savePreviewReference() error {
 	if s.info == nil || s.info.Kind != "personal_preview" {
 		return errors.New("resolved preview is required")
 	}
-	if s.app.Previews == nil {
-		s.app.Previews = map[string]previewReference{}
+	latest, bound, err := s.sourceBinding()
+	if err != nil {
+		return err
 	}
-	s.app.Previews[s.app.AgentID] = previewReference{DeploymentID: s.info.Id, Name: s.info.Name}
-	return s.persistRemote(true)
+	if bound.Previews == nil {
+		bound.Previews = map[string]previewReference{}
+	}
+	bound.Previews[s.app.AgentID] = previewReference{DeploymentID: s.info.Id, Name: s.info.Name}
+	latest.putRemote(s.remoteName, bound)
+	if err := writeAgentBinding(s.flags.dir, latest); err != nil {
+		return err
+	}
+	s.binding, s.app.Previews, s.app.Targets = latest, bound.Previews, bound.Targets
+	return nil
 }
 
 func cmdPreviewSelect(args []string) error {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,48 @@ import (
 )
 
 const testSourceRevision = "33333333-3333-3333-3333-333333333333"
+
+func TestDownloadSourceUsesDeclaredProjection(t *testing.T) {
+	root := t.TempDir()
+	mustWrite(t, filepath.Join(root, ".airlockignore"), "private\n")
+	mustWrite(t, filepath.Join(root, "private"), "historical member")
+	var archive bytes.Buffer
+	historical, err := sourcebundle.WriteArchive(&archive, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, projection := range []string{"", "1"} {
+		t.Run("projection="+projection, func(t *testing.T) {
+			server := newCLITestServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("ETag", quoteETag((wire.SourceVersion{Revision: testSourceRevision, Generation: 1}).ETag()))
+				w.Header().Set(wire.SourceStateHeader, historical)
+				w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
+				w.Header().Set(wire.SourceGenerationHeader, "1")
+				if projection != "" {
+					w.Header().Set(wire.SourceProjectionHeader, projection)
+				}
+				_, _ = w.Write(archive.Bytes())
+			}))
+			defer server.Close()
+			tmp, metadata, err := downloadSource(t.Context(), server.URL, testAccessToken, "/source")
+			if tmp != "" {
+				defer os.RemoveAll(tmp)
+			}
+			if projection != "" {
+				if err == nil || !strings.Contains(err.Error(), "declared deployment projection") {
+					t.Fatal("inconsistent projection accepted", err)
+				}
+				return
+			}
+			if err != nil || metadata.Projection != "" || metadata.State != historical {
+				t.Fatal(metadata, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(tmp, "private")); err != nil || string(data) != "historical member" {
+				t.Fatal("historical archive was reprojected", err)
+			}
+		})
+	}
+}
 
 func TestCmdCloneCreatesBoundWorkspace(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -210,6 +253,186 @@ func TestCmdPullRefusesTwoSidedChange(t *testing.T) {
 	}
 }
 
+func TestCmdPullHistoricalAirlockignoreMembers(t *testing.T) {
+	const agentID = "11111111-1111-1111-1111-111111111111"
+	for _, scenario := range []string{"fast forward", "force", "protected transition", "unbound historical target", "observed historical target"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			root, remote := t.TempDir(), t.TempDir()
+			for _, dir := range []string{root, remote} {
+				mustWrite(t, filepath.Join(dir, ".airlockignore"), "private/\n")
+				mustWrite(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+			}
+			mustWrite(t, filepath.Join(root, "private/key"), "original")
+			mustWrite(t, filepath.Join(remote, "private/key"), "historical member")
+			base, err := sourcebundle.Digest(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			projection := ""
+			if scenario == "protected transition" {
+				projection = "1"
+				base, err = sourcebundle.DeploymentDigest(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			state, err := sourcebundle.Digest(remote)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := sourceServer(t, agentID, "agent", remote, state)
+			defer srv.Close()
+			if err := saveLoginCredentials(srv.URL, "dev@example.com", testAccessToken, ""); err != nil {
+				t.Fatal(err)
+			}
+			binding := agentBinding{}
+			targets := map[string]targetSourceBinding{agentID: {Name: "production", SourceState: base, SourceProjection: projection}}
+			crossTarget := scenario == "unbound historical target" || scenario == "observed historical target"
+			if crossTarget {
+				const preview = "22222222-2222-4222-8222-222222222222"
+				binding.SourceBase = workspaceSourceBase{Origin: srv.URL, RuntimeID: preview, RevisionID: testSourceRevision}
+				projected, err := sourcebundle.DeploymentDigest(root)
+				if err != nil {
+					t.Fatal(err)
+				}
+				targets[preview] = targetSourceBinding{Name: "preview", SourceState: projected, SourceProjection: "1",
+					SourceETag: (wire.SourceVersion{Revision: testSourceRevision, Generation: 1}).ETag()}
+				if scenario == "unbound historical target" {
+					delete(targets, agentID)
+				}
+			}
+			binding.putRemote(defaultRemoteName, agentRemoteBinding{
+				AirlockURL: srv.URL, AgentID: agentID, Slug: "agent",
+				Targets: targets,
+			})
+			if err := writeAgentBinding(root, binding); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{root, "--target", "production"}
+			if scenario != "fast forward" {
+				mustWrite(t, filepath.Join(root, "private/key"), "local edit")
+				args = append(args, "--force")
+			}
+			err = cmdPull(args)
+			want := "historical member"
+			if scenario == "protected transition" || crossTarget {
+				if err == nil || !strings.Contains(err.Error(), "excluded local data") {
+					t.Fatal("expected protection before mutation", err)
+				}
+				want = "local edit"
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if body, err := os.ReadFile(filepath.Join(root, "private/key")); err != nil || string(body) != want {
+				t.Fatal("wrong historical file", err)
+			}
+			got, _, err := loadAgentBinding(root)
+			if err != nil || got.Remotes[defaultRemoteName].Targets[agentID].SourceProjection != projection {
+				t.Fatal(got.SourceBase, err)
+			}
+			if crossTarget && got.SourceBase != binding.SourceBase {
+				t.Fatal("refusal changed workspace coordinates")
+			}
+			if scenario != "protected transition" && got.SourceBase.RevisionID != testSourceRevision {
+				t.Fatal("historical base not adopted")
+			}
+		})
+	}
+}
+
+func TestCmdPullDeploymentPreservesLocalExclusions(t *testing.T) {
+	const agentID = "11111111-1111-1111-1111-111111111111"
+	for _, scenario := range []string{"fast forward", "force", "force collision", "force policy removal", "unknown projection"} {
+		t.Run(scenario, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			root, remote := t.TempDir(), t.TempDir()
+			for _, dir := range []string{root, remote} {
+				mustWrite(t, filepath.Join(dir, ".gitignore"), "*.env\n!é.env\n")
+				mustWrite(t, filepath.Join(dir, "go.mod"), "module fixture\n")
+			}
+			mustWrite(t, filepath.Join(root, ".airlockignore"), "private/\n")
+			mustWrite(t, filepath.Join(root, "é.env"), "previous")
+			mustWrite(t, filepath.Join(root, "private/key"), "private bytes")
+			mustWrite(t, filepath.Join(remote, "é.env"), "incoming")
+			if scenario != "force collision" && scenario != "force policy removal" {
+				mustWrite(t, filepath.Join(remote, ".airlockignore"), "private/\n")
+			}
+			if scenario == "force collision" {
+				mustWrite(t, filepath.Join(remote, "private/key"), "replacement")
+			}
+			base, err := sourcebundle.DeploymentDigest(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := sourcebundle.FreezeDeployment(remote)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv := newProductionTargetServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/agents/"+agentID {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = w.Write([]byte(`{"agent":{"id":"` + agentID + `","slug":"agent"}}`))
+					return
+				}
+				if r.URL.Path != "/api/v1/agents/"+agentID+"/source" {
+					http.NotFound(w, r)
+					return
+				}
+				w.Header().Set("ETag", quoteETag((wire.SourceVersion{Revision: testSourceRevision, Generation: 1}).ETag()))
+				w.Header().Set(wire.SourceStateHeader, d.Digest())
+				w.Header().Set(wire.SourceRevisionHeader, testSourceRevision)
+				w.Header().Set(wire.SourceGenerationHeader, "1")
+				w.Header().Set(wire.SourceProjectionHeader, "1")
+				if scenario == "unknown projection" {
+					w.Header().Set(wire.SourceProjectionHeader, "99")
+				}
+				_, _ = w.Write(d.Archive())
+			}))
+			defer srv.Close()
+			if err := saveLoginCredentials(srv.URL, "dev@example.com", testAccessToken, ""); err != nil {
+				t.Fatal(err)
+			}
+			binding := agentBinding{}
+			binding.putRemote(defaultRemoteName, agentRemoteBinding{
+				AirlockURL: srv.URL, AgentID: agentID, Slug: "agent",
+				Targets: map[string]targetSourceBinding{agentID: {Name: "production", SourceState: base, SourceProjection: "1"}},
+			})
+			if err := writeAgentBinding(root, binding); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{root, "--target", "production"}
+			if strings.HasPrefix(scenario, "force") {
+				mustWrite(t, filepath.Join(root, "edited"), "discardable")
+				args = append(args, "--force")
+			}
+			err = cmdPull(args)
+			success := scenario == "fast forward" || scenario == "force"
+			if (err == nil) != success {
+				t.Fatalf("success=%t err=%v", success, err)
+			}
+			if !success && !strings.Contains(err.Error(), "excluded local data") && !strings.Contains(err.Error(), "unsupported or ambiguous target source projection") {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(filepath.Join(root, "private/key")); err != nil || string(data) != "private bytes" {
+				t.Fatal("lost private file", err)
+			}
+			got, _, err := loadAgentBinding(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if success {
+				state, err := sourcebundle.DeploymentDigest(root)
+				if err != nil || state != d.Digest() || got.SourceBase.RevisionID != testSourceRevision || got.Remotes[defaultRemoteName].Targets[agentID].SourceProjection != "1" {
+					t.Fatal(state, got.SourceBase, err)
+				}
+			} else if data, err := os.ReadFile(filepath.Join(root, "é.env")); err != nil || string(data) != "previous" || got.SourceBase.RevisionID != "" {
+				t.Fatal("conflicting pull changed source or base", err)
+			}
+		})
+	}
+}
+
 func TestResolveSourceAirlockCloneDoesNotRebindCurrentWorkspace(t *testing.T) {
 	dir := t.TempDir()
 	mustWrite(t, filepath.Join(dir, agentBindingPath), "not valid TOML")
@@ -248,7 +471,11 @@ func TestUploadSourceSendsPrecondition(t *testing.T) {
 	}))
 	defer srv.Close()
 	base := workspaceSourceBase{RuntimeID: testBuildAgentID, RevisionID: previewOwnerID}
-	got, err := uploadSource(context.Background(), srv.URL, "token", "/api/v1/agents/agent/source", dir, version.ETag(), "Add reminders", "", base)
+	candidate, err := sourcebundle.FreezeDeployment(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := uploadSource(context.Background(), srv.URL, "token", "/api/v1/agents/agent/source", candidate, version.ETag(), "Add reminders", "", base, "")
 	if err != nil {
 		t.Fatal(err)
 	}

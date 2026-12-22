@@ -7,6 +7,27 @@ complete final migration from earlier stable and prerelease SDKs. Apply only the
 instructions relevant to the application's source. An application already on
 v0.8.1 receives no instructions when rebuilding against v0.8.1.
 
+## v0.17.0
+
+**App directories.** `RegisterDirectory` panics for `Development` and its
+descendants. If your app registers one of these paths, choose an app-owned
+top-level name and update the registration and all path references together.
+Plan data transfer separately; changing the declaration does not move files.
+The reserved first segment is case-sensitive. See [files](reference/files.md).
+
+**Connector exports.** Deploy matching Airlock replicas together before enabling
+rebuilt connectors. Allow two consecutive PUTs in flight, with one body sent at
+a time. Wait for all acknowledgements before completion.
+
+**Deployment tooling (no app-source migration required).** Upgrade the installed
+`airlock` launcher and repository-pinned CLI with a compatible server. Preserve
+dirty files and finish pending recovery with the recorded tool before switching.
+Review `.gitignore` and root `.airlockignore` with `airlock deploy --dry-run --diff`;
+new exclusions can delete deployed files. Update deployment scripts to supply a
+single-line `-m` message and stop on stale source or unsupported capabilities.
+Never automate replacement or retry uncertain submissions. See
+[remote development](reference/remote-development.md#review-a-deployment).
+
 ## v0.16.0
 
 For native MiniApp file downloads, rebuild with this SDK and Airlock v0.9.6,

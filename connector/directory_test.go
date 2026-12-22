@@ -1,6 +1,7 @@
 package connector
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -11,8 +12,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -102,17 +105,129 @@ type exportTransport func(*http.Request) (*http.Response, error)
 
 func (f exportTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+// Compare the same SDK over loopback HTTP/1.1 with one connection (serialized
+// requests) and two (overlap). Only the ordered storage latency is synthetic.
+func BenchmarkExportPartLatency(b *testing.B) {
+	const partSize, parts = 16 << 20, 8
+	root := b.TempDir()
+	file, err := os.Create(filepath.Join(root, "file"))
+	if err != nil {
+		b.Fatal(err)
+	}
+	whole := sha256.New()
+	var hashes [parts][sha256.Size]byte
+	for i := range parts {
+		data := bytes.Repeat([]byte{byte(i + 1)}, partSize)
+		hashes[i] = sha256.Sum256(data)
+		if _, err := io.MultiWriter(file, whole).Write(data); err != nil {
+			b.Fatal(err)
+		}
+	}
+	if err := file.Close(); err != nil {
+		b.Fatal(err)
+	}
+	for _, connections := range []int{1, 2} {
+		b.Run("connections="+strconv.Itoa(connections), func(b *testing.B) {
+			var storage sync.Mutex
+			var received atomic.Int64
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				part, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, exportPath))
+				hash := sha256.New()
+				n, readErr := io.Copy(hash, r.Body)
+				if err != nil || part < 1 || part > parts || r.ProtoMajor != 1 || readErr != nil || n != partSize || !bytes.Equal(hash.Sum(nil), hashes[part-1][:]) {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+				storage.Lock()
+				defer storage.Unlock()
+				if received.Load()%parts+1 != int64(part) {
+					w.WriteHeader(http.StatusConflict)
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+				received.Add(1)
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			defer server.Close()
+			client := server.Client()
+			client.Transport.(*http.Transport).MaxConnsPerHost = connections
+			d := LocalDirectory(root, LocalDirectoryOptions{HTTPClient: client})
+			defer d.Close()
+			d.setOrigins([]string{server.URL})
+			request := protocol.DirectoryExportRequest{Path: "file", PartSize: partSize, Grant: testExportGrant(server.URL)}
+			request.Grant.ExpectedSHA256 = hex.EncodeToString(whole.Sum(nil))
+			b.SetBytes(parts * partSize)
+			for b.Loop() {
+				if _, err := d.Export(b.Context(), request); err != nil {
+					b.Fatal(err)
+				}
+			}
+			if received.Load() != int64(b.N)*parts {
+				b.Fatal("incomplete export")
+			}
+		})
+	}
+}
+
+func TestExportStalledErrorCancelsSibling(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	siblingStarted := make(chan struct{})
+	siblingCanceled := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		if r.URL.Path == exportPath+"2" {
+			close(siblingStarted)
+			select {
+			case <-r.Context().Done():
+				close(siblingCanceled)
+			case <-ctx.Done():
+			}
+			return
+		}
+		select {
+		case <-siblingStarted:
+		case <-ctx.Done():
+			return
+		}
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, "incomplete")
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-ctx.Done():
+		}
+	}))
+	defer server.Close()
+	defer cancel()
+	d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
+	defer d.Close()
+	d.setOrigins([]string{server.URL})
+	if _, err := d.Write("file", []byte("ab"), false); err != nil {
+		t.Fatal(err)
+	}
+	_, err := d.Export(ctx, protocol.DirectoryExportRequest{Path: "file", PartSize: 1, Grant: testExportGrant(server.URL)})
+	if err == nil || !strings.Contains(err.Error(), "part 1 returned HTTP 503") || ctx.Err() != nil {
+		t.Fatalf("expected immediate status failure, got %v (context: %v)", err, ctx.Err())
+	}
+	select {
+	case <-siblingCanceled:
+	case <-ctx.Done():
+		t.Fatal("sibling PUT was not canceled")
+	}
+}
+
 func TestExportPartBoundaries(t *testing.T) {
 	const origin = "https://airlock.example"
 	for _, size := range []int{513, 10000, 10001} {
 		t.Run(strconv.Itoa(size), func(t *testing.T) {
-			puts := 0
+			var puts atomic.Int64
 			client := &http.Client{Transport: exportTransport(func(r *http.Request) (*http.Response, error) {
 				defer r.Body.Close()
-				puts++
+				number := puts.Add(1)
 				body, err := io.ReadAll(r.Body)
-				if err != nil || string(body) != "x" || r.ContentLength != 1 || r.URL.String() != origin+exportPath+strconv.Itoa(puts) {
-					t.Fatalf("part %d: %s body %q, err=%v", puts, r.URL, body, err)
+				if err != nil || string(body) != "x" || r.ContentLength != 1 || r.URL.String() != origin+exportPath+strconv.FormatInt(number, 10) {
+					t.Errorf("part %d: %s body %q, err=%v", number, r.URL, body, err)
 				}
 				return &http.Response{StatusCode: http.StatusNoContent, Body: http.NoBody}, nil
 			})}
@@ -126,20 +241,119 @@ func TestExportPartBoundaries(t *testing.T) {
 			reports := 0
 			out, err := d.export(t.Context(), protocol.DirectoryExportRequest{Path: "file", PartSize: 1, Grant: testExportGrant(origin)}, func(n, total int64) error {
 				reports++
-				if n != int64(puts) || total != int64(size) {
-					t.Fatalf("progress %d/%d after %d PUTs", n, total, puts)
+				if started := puts.Load(); n > started || started-n > 1 || total != int64(size) {
+					t.Fatalf("progress %d/%d after %d PUTs", n, total, started)
 				}
 				return nil
 			})
 			if size > 10000 {
-				if err == nil || puts != 0 || reports != 0 {
-					t.Fatalf("preflight error = %v, PUTs = %d, reports = %d", err, puts, reports)
+				if err == nil || puts.Load() != 0 || reports != 0 {
+					t.Fatalf("preflight error = %v, PUTs = %d, reports = %d", err, puts.Load(), reports)
 				}
 				return
 			}
 			sum := sha256.Sum256([]byte(data))
-			if err != nil || puts != size || out.Size != int64(size) || out.SHA256 != hex.EncodeToString(sum[:]) || reports < 3 || reports > maxExportProgressEvents {
-				t.Fatalf("output = %+v, error = %v, PUTs = %d, reports = %d", out, err, puts, reports)
+			if err != nil || puts.Load() != int64(size) || out.Size != int64(size) || out.SHA256 != hex.EncodeToString(sum[:]) || reports < 3 || reports > maxExportProgressEvents {
+				t.Fatalf("output = %+v, error = %v, PUTs = %d, reports = %d", out, err, puts.Load(), reports)
+			}
+		})
+	}
+}
+
+func TestExportTwoPartWindow(t *testing.T) {
+	const origin = "https://airlock.example"
+	for _, mode := range []string{"reverse responses", "first fails", "second fails", "cancel", "cancel final report", "early success"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			second := make(chan struct{})
+			var completed, active, calls atomic.Int32
+			client := &http.Client{Transport: exportTransport(func(r *http.Request) (*http.Response, error) {
+				active.Add(1)
+				defer active.Add(-1)
+				defer r.Body.Close()
+				calls.Add(1)
+				if mode == "early success" {
+					return &http.Response{StatusCode: 204, Body: http.NoBody}, nil
+				}
+				part, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, exportPath))
+				body, err := io.ReadAll(r.Body)
+				if err != nil || part < 1 || part > 3 || string(body) != []string{"ab", "cd", "e"}[part-1] {
+					t.Errorf("part %d: %q, %v", part, body, err)
+				}
+				status := http.StatusNoContent
+				switch part {
+				case 1:
+					if mode == "second fails" || mode == "cancel" {
+						<-r.Context().Done()
+						return nil, r.Context().Err()
+					}
+					select {
+					case <-second:
+					case <-r.Context().Done():
+						return nil, r.Context().Err()
+					}
+					if mode == "first fails" {
+						status = 503
+					}
+				case 2:
+					if completed.Load() != 0 {
+						t.Error("unacknowledged progress")
+					}
+					close(second)
+					switch mode {
+					case "first fails":
+						<-r.Context().Done()
+						return nil, r.Context().Err()
+					case "second fails":
+						status = 503
+					case "cancel":
+						cancel()
+						return nil, context.Canceled
+					}
+				case 3:
+					if completed.Load() < 2 {
+						t.Error("third PUT before first acknowledgement")
+					}
+				}
+				return &http.Response{StatusCode: status, Body: http.NoBody}, nil
+			})}
+			d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: client})
+			defer d.Close()
+			d.setOrigins([]string{origin})
+			if _, err := d.Write("file", []byte("abcde"), false); err != nil {
+				t.Fatal(err)
+			}
+			var progress []int64
+			out, err := d.export(ctx, protocol.DirectoryExportRequest{Path: "file", PartSize: 2, Grant: testExportGrant(origin)}, func(n, total int64) error {
+				progress = append(progress, n)
+				completed.Store(int32(n))
+				if mode == "cancel final report" && n == total {
+					cancel()
+				}
+				return nil
+			})
+			if active.Load() != 0 {
+				t.Fatal("returned before workers exited")
+			}
+			if mode == "cancel final report" {
+				if !errors.Is(err, context.Canceled) || out.SHA256 != "" {
+					t.Fatalf("completed canceled export: %+v, %v", out, err)
+				}
+				return
+			}
+			if mode == "reverse responses" {
+				sum := sha256.Sum256([]byte("abcde"))
+				if err != nil || out.SHA256 != hex.EncodeToString(sum[:]) || !slices.Equal(progress, []int64{0, 2, 4, 5}) {
+					t.Fatalf("out=%+v progress=%v err=%v", out, progress, err)
+				}
+				return
+			}
+			if err == nil || errors.Is(err, context.DeadlineExceeded) || len(progress) != 1 || calls.Load() > 2 || out.SHA256 != "" {
+				t.Fatalf("unexpected completion: %+v progress=%v err=%v", out, progress, err)
+			}
+			if mode == "cancel" && !errors.Is(err, context.Canceled) || mode == "early success" && !errors.Is(err, io.ErrUnexpectedEOF) || strings.HasSuffix(mode, "fails") && !strings.Contains(err.Error(), "503") {
+				t.Fatalf("lost failure: %v", err)
 			}
 		})
 	}
@@ -234,6 +448,7 @@ func TestDirectoryTransferLimitsAndRedirects(t *testing.T) {
 }
 
 func TestExportProgressWaitsForCompleteAcknowledgement(t *testing.T) {
+	firstReported := make(chan struct{})
 	ack := strings.Repeat("x", (64<<10)+2)
 	var completed atomic.Int64
 	completed.Store(-1)
@@ -249,6 +464,11 @@ func TestExportProgressWaitsForCompleteAcknowledgement(t *testing.T) {
 				t.Errorf("before first acknowledgement: completed = %d, want 0", got)
 			}
 		} else {
+			select {
+			case <-firstReported:
+			case <-r.Context().Done():
+				return
+			}
 			if got := completed.Load(); got != 1 {
 				t.Errorf("before second acknowledgement: completed = %d, want 1", got)
 			}
@@ -272,6 +492,9 @@ func TestExportProgressWaitsForCompleteAcknowledgement(t *testing.T) {
 	}
 	_, err := directory.export(t.Context(), request, func(n, total int64) error {
 		completed.Store(n)
+		if n == 1 {
+			close(firstReported)
+		}
 		return nil
 	})
 	if !errors.Is(err, io.ErrUnexpectedEOF) || completed.Load() != 1 {
@@ -292,7 +515,7 @@ func TestExportStopsOnProgressErrorOrCancellation(t *testing.T) {
 			directory := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
 			t.Cleanup(func() { _ = directory.Close() })
 			directory.setOrigins([]string{server.URL})
-			if _, err := directory.Write("file", []byte("ab"), false); err != nil {
+			if _, err := directory.Write("file", []byte("abc"), false); err != nil {
 				t.Fatal(err)
 			}
 			request := protocol.DirectoryExportRequest{
@@ -313,7 +536,7 @@ func TestExportStopsOnProgressErrorOrCancellation(t *testing.T) {
 				}
 				return failure
 			})
-			if !errors.Is(err, failure) || calls != 2 || puts.Load() != 1 {
+			if !errors.Is(err, failure) || calls != 2 || puts.Load() < 1 || puts.Load() > 2 {
 				t.Fatalf("error = %v, reports = %d, PUTs = %d", err, calls, puts.Load())
 			}
 		})

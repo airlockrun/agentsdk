@@ -44,10 +44,28 @@ type agentRemoteBinding struct {
 // A reference selects a target; it is not its ownership or authorization record.
 type previewReference struct{ DeploymentID, Name string }
 
+// A historical rebuild must be distinguishable from an incomplete receipt.
+const historicalPendingProjection = "historical"
+
+func validPendingProjection(value string) bool {
+	return value == historicalPendingProjection || validSourceProjection(value)
+}
+
 // Targets are keyed by the server-issued concrete runtime ID, so personal
 // previews belonging to different logins never share source synchronization.
 type targetSourceBinding struct {
 	Name, OwnerUserID, SourceETag, SourceState, PendingTask, PendingSourceState string
+	SourceProjection                                                            string
+	// PendingPublication is the exact canonical version expected on success.
+	// PendingBase fences delayed observations against other workspace syncs.
+	PendingPublication string
+	PendingProjection  string
+	PendingBase        workspaceSourceBase
+}
+
+func (t *targetSourceBinding) clearPending() {
+	t.PendingTask, t.PendingSourceState, t.PendingPublication, t.PendingProjection = "", "", "", ""
+	t.PendingBase = workspaceSourceBase{}
 }
 
 func loadAgentBinding(dir string) (agentBinding, bool, error) {
@@ -170,12 +188,28 @@ func loadAgentBinding(dir string) (agentBinding, bool, error) {
 				target.SourceETag = unquoted
 			case "source_state":
 				target.SourceState = unquoted
+			case "source_projection":
+				target.SourceProjection = unquoted
 			case "pending_task":
 				target.PendingTask = unquoted
 			case "pending_source_state":
 				target.PendingSourceState = unquoted
+			case "pending_publication":
+				target.PendingPublication = unquoted
+			case "pending_projection":
+				target.PendingProjection = unquoted
+			case "pending_base_origin":
+				target.PendingBase.Origin = unquoted
+			case "pending_base_runtime":
+				target.PendingBase.RuntimeID = unquoted
+			case "pending_base_revision":
+				target.PendingBase.RevisionID = unquoted
 			default:
 				return agentBinding{}, false, fmt.Errorf("%s: unknown target key %q", path, key)
+			}
+			if key == "source_projection" && !validSourceProjection(unquoted) ||
+				key == "pending_projection" && !validPendingProjection(unquoted) {
+				return agentBinding{}, false, fmt.Errorf("%s: unsupported target source projection", path)
 			}
 			remote.Targets[currentTarget] = target
 			b.Remotes[currentRemote] = remote
@@ -308,10 +342,21 @@ func writeAgentBinding(dir string, b agentBinding) error {
 		sort.Strings(ids)
 		for _, id := range ids {
 			target := remote.Targets[id]
+			if target.SourceProjection != "" && !validSourceProjection(target.SourceProjection) ||
+				target.PendingProjection != "" && !validPendingProjection(target.PendingProjection) {
+				return errors.New("unsupported target source projection")
+			}
+			if err := validateWorkspaceSourceBase(target.PendingBase); err != nil {
+				return err
+			}
 			fmt.Fprintf(&content, "\n[remotes.%s.targets.%s]\n", name, id)
 			for _, field := range []struct{ key, value string }{
 				{"name", target.Name}, {"owner_user_id", target.OwnerUserID}, {"source_etag", target.SourceETag},
-				{"source_state", target.SourceState}, {"pending_task", target.PendingTask}, {"pending_source_state", target.PendingSourceState},
+				{"source_state", target.SourceState}, {"source_projection", target.SourceProjection},
+				{"pending_task", target.PendingTask}, {"pending_source_state", target.PendingSourceState},
+				{"pending_publication", target.PendingPublication}, {"pending_base_origin", target.PendingBase.Origin},
+				{"pending_projection", target.PendingProjection},
+				{"pending_base_runtime", target.PendingBase.RuntimeID}, {"pending_base_revision", target.PendingBase.RevisionID},
 			} {
 				if field.value != "" {
 					fmt.Fprintf(&content, "%s = %s\n", field.key, strconv.Quote(field.value))

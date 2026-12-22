@@ -105,10 +105,20 @@ func deployToTarget(f deployFlags) error {
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, f.timeout)
 	defer cancel()
+	if f.dryRun || f.replaceSource {
+		ctx = context.WithValue(ctx, deploymentReviewKey{}, true)
+	}
 	if os.Getenv("AIRLOCK_DEVELOPMENT_SESSION") != "" && f.create {
 		return errors.New("hosted developer credentials cannot create unrelated applications")
 	}
 	configHeader, err := candidateConfigHeader(f.binds, f.fixtures)
+	if err != nil {
+		return err
+	}
+	if f.dryRun {
+		return reviewDeployment(ctx, f, configHeader)
+	}
+	candidate, err := freezeDeployment(f.dir)
 	if err != nil {
 		return err
 	}
@@ -171,34 +181,47 @@ func deployToTarget(f deployFlags) error {
 		return err
 	}
 	state := s.app.Targets[s.info.Id]
-	etag, etagPinned := os.LookupEnv("AIRLOCK_DEPLOYMENT_SOURCE_ETAG")
-	if etagPinned && os.Getenv("AIRLOCK_DEVELOPMENT_SESSION") != "" {
-		state.SourceETag = etag
-	}
-	// Hosted checkpoints exclude local CLI state. Observe this exact admitted
-	// target when a restored workspace has no cached source version; existing
-	// cached versions retain their normal conflict checks.
-	if state.SourceETag == "" && !etagPinned && os.Getenv("AIRLOCK_DEVELOPMENT_SESSION") != "" && s.info.SourceRevisionId != "" {
-		metadata, err := s.sourceMetadata(ctx)
-		if err != nil {
-			return err
-		}
-		state.SourceETag = metadata.ETag
-	}
 	if state.Name != "" && (state.Name != s.info.Name || state.OwnerUserID != s.info.OwnerUserId) {
 		return errors.New("saved target source state has inconsistent ownership")
 	}
 	if state.PendingTask != "" {
+		if f.replaceSource {
+			return errors.New("observe the pending production deployment before reviewing replacement again")
+		}
 		if err := s.reconcileTask(ctx, &state, false, 2*time.Second); err != nil {
 			return err
 		}
 	}
-	if f.force {
+	baseline := sourceMetadata{ETag: state.SourceETag, State: state.SourceState, Projection: state.SourceProjection}
+	etag, etagPinned := os.LookupEnv("AIRLOCK_DEPLOYMENT_SOURCE_ETAG")
+	// A hosted pin identifies the whole baseline, including the digest and
+	// projection needed to recognize an unchanged historical rebuild.
+	switch {
+	case s.workspaceID != "" && etagPinned:
+		if etag == "" {
+			baseline = sourceMetadata{}
+		} else if etag != baseline.ETag || baseline.State == "" || f.force {
+			metadata, err := s.sourceMetadata(ctx)
+			if err != nil {
+				return err
+			}
+			if metadata.ETag != etag {
+				return errors.New("hosted source no longer matches the pinned deployment version; inspect before deploying")
+			}
+			baseline = metadata
+		}
+	case f.force:
 		metadata, err := s.sourceMetadata(ctx)
 		if err != nil && !hasHTTPStatus(err, http.StatusNotFound) {
 			return err
 		}
-		state.SourceETag = metadata.ETag
+		baseline = metadata
+	case s.workspaceID != "" && baseline.ETag == "" && s.info.SourceRevisionId != "":
+		metadata, err := s.sourceMetadata(ctx)
+		if err != nil {
+			return err
+		}
+		baseline = metadata
 	}
 	binding, _, err := loadAgentBinding(f.dir)
 	if err != nil {
@@ -208,10 +231,28 @@ func deployToTarget(f deployFlags) error {
 	if sourceBase.Origin != "" && normalizeBaseURL(sourceBase.Origin) != s.baseURL {
 		return errors.New("workspace source base belongs to a different Airlock origin; clone the selected target and reconcile source before deploying")
 	}
-	if invocationOutput != nil {
-		invocationOutput.Operation = &cliOperation{Kind: "source_upload", Admission: "preparing", RuntimeID: s.info.Id, Target: s.info.Name, ExpectedSourceETag: state.SourceETag}
+	expectedETag := baseline.ETag
+	if f.replaceSource {
+		if err := s.requireReplacementTarget(); err != nil {
+			return err
+		}
+		_, metadata, err := s.reviewBaseline(ctx)
+		if err != nil {
+			return err
+		}
+		digest, err := s.replacementDigest(metadata, sourceBase, candidate, configHeader)
+		if err != nil {
+			return err
+		}
+		if digest != f.reviewDigest {
+			return errors.New("production source review no longer matches this deployment; review again with --replace-production-source --dry-run")
+		}
+		expectedETag = metadata.ETag
 	}
-	accepted, err := uploadSource(ctx, s.baseURL, s.token, s.path("/source"), f.dir, state.SourceETag, f.message, configHeader, sourceBase)
+	if invocationOutput != nil {
+		invocationOutput.Operation = &cliOperation{Kind: "source_upload", Admission: "preparing", RuntimeID: s.info.Id, Target: s.info.Name, ExpectedSourceETag: expectedETag}
+	}
+	accepted, err := uploadSource(ctx, s.baseURL, s.token, s.path("/source"), candidate, expectedETag, f.message, configHeader, sourceBase, f.reviewDigest)
 	if err != nil {
 		err = admissionFailure(err)
 		if operationNotApproved(err) {
@@ -240,18 +281,26 @@ func deployToTarget(f deployFlags) error {
 	s.expectedRevision = ""
 	state.Name, state.OwnerUserID = s.info.Name, s.info.OwnerUserId
 	if accepted.TaskID == "" {
-		generation, err := strconv.ParseInt(accepted.Generation, 10, 64)
-		if err != nil || generation < 0 || !deployUUIDRe.MatchString(accepted.Revision) {
-			return errors.New("upload returned invalid source revision/generation")
-		}
 		state.SourceState = accepted.State
-		state.SourceETag = (wire.SourceVersion{Revision: accepted.Revision, Generation: generation}).ETag()
+		state.SourceProjection = accepted.Projection
+		state.SourceETag = accepted.Publication.ETag()
 		s.expectedRevision = accepted.Revision
 	} else {
-		if !deployUUIDRe.MatchString(accepted.TaskID) {
-			return errors.New("upload returned invalid task identity")
-		}
 		state.PendingTask, state.PendingSourceState = accepted.TaskID, accepted.State
+		state.PendingProjection = accepted.Projection
+		if accepted.Projection == "" {
+			// Only a rebuild of the exact historical CAS target can publish
+			// unversioned source. New publications require v1 evidence at HEAD.
+			prior, err := wire.ParseSourceETag(expectedETag)
+			if err == nil && deployUUIDRe.MatchString(prior.Revision) && prior.Generation == accepted.Publication.Generation-1 &&
+				baseline.Projection == "" && baseline.State == accepted.State && !f.replaceSource {
+				state.PendingProjection = historicalPendingProjection
+			} else {
+				state.PendingProjection = strconv.Itoa(sourcebundle.DeploymentVersion)
+			}
+		}
+		state.PendingBase = sourceBase
+		state.PendingPublication = accepted.Publication.ETag()
 	}
 	if invocationOutput != nil {
 		invocationOutput.Operation = &cliOperation{Kind: "source_upload", Admission: "accepted", TaskID: accepted.TaskID, RevisionID: accepted.Revision, Generation: accepted.Generation, RuntimeID: s.info.Id, Target: s.info.Name, UploadedSourceState: accepted.State}
@@ -265,9 +314,6 @@ func deployToTarget(f deployFlags) error {
 			invocationOutput.Guidance = []cliAction{selectedAction(s, "inspect", "Source is admitted; resolve the local state-file error, then inspect without resubmitting")}
 		}
 		return fmt.Errorf("source admitted (%s), but local state could not be saved; deployment may continue. Resolve the local state-file error and inspect without resubmitting: %s: %w", handle, shellCommand(selectedAction(s, "inspect", "")), err)
-	}
-	if err := s.saveSourceBase(accepted.Revision); err != nil {
-		return fmt.Errorf("source admitted (revision %s), but workspace source base could not be saved; inspect without resubmitting: %w", accepted.Revision, err)
 	}
 	setResult(map[string]any{"taskId": accepted.TaskID, "revisionId": accepted.Revision, "generation": accepted.Generation, "runtimeId": s.info.Id, "target": s.info.Name, "routeBaseUrl": s.info.RouteBaseUrl, "serving": map[string]any{"status": s.info.Status, "running": s.info.Running, "imageRef": s.info.ImageRef, "revisionId": s.info.SourceRevisionId}}, "accepted")
 	if invocationOutput != nil {
@@ -357,11 +403,53 @@ func candidateConfigHeader(binds, fixtures []string) (string, error) {
 }
 
 func (s *selectedDeployment) saveSource(state targetSourceBinding) error {
-	if s.app.Targets == nil {
-		s.app.Targets = map[string]targetSourceBinding{}
+	return s.persistSource(state, false)
+}
+
+func (s selectedDeployment) sourceBinding() (agentBinding, agentRemoteBinding, error) {
+	binding, _, err := loadAgentBinding(s.flags.dir)
+	if err != nil {
+		return agentBinding{}, agentRemoteBinding{}, err
 	}
-	s.app.Targets[s.info.Id] = state
-	return s.persistRemote(false)
+	remote, _ := binding.remote(s.remoteName)
+	if remote.AirlockURL != "" && remote.AirlockURL != s.baseURL {
+		return agentBinding{}, agentRemoteBinding{}, errors.New("saved remote origin changed during observation")
+	}
+	if remote.AgentID == "" {
+		remote.AgentID, remote.Slug = s.app.AgentID, s.app.Slug
+	}
+	remote.AirlockURL = s.baseURL
+	return binding, remote, nil
+}
+
+func (s *selectedDeployment) persistSource(state targetSourceBinding, published bool) error {
+	binding, remote, err := s.sourceBinding()
+	if err != nil {
+		return err
+	}
+	previous := s.app.Targets[s.info.Id]
+	if remote.Targets[s.info.Id] != previous {
+		return errors.New("saved deployment changed during observation; inspect without resubmitting")
+	}
+	if published && binding.SourceBase == previous.PendingBase {
+		local, err := sourcebundle.DeploymentDigest(s.flags.dir)
+		if err != nil {
+			return err
+		}
+		if local == previous.PendingSourceState {
+			binding.SourceBase = workspaceSourceBase{Origin: s.baseURL, RuntimeID: s.info.Id, RevisionID: s.expectedRevision}
+		}
+	}
+	if remote.Targets == nil {
+		remote.Targets = map[string]targetSourceBinding{}
+	}
+	remote.Targets[s.info.Id] = state
+	binding.putRemote(s.remoteName, remote)
+	if err := writeAgentBinding(s.flags.dir, binding); err != nil {
+		return err
+	}
+	s.binding, s.app.Targets = binding, remote.Targets
+	return nil
 }
 
 func (s selectedDeployment) saveSourceBase(revision string) error {
@@ -389,9 +477,38 @@ func (s selectedDeployment) sourceMetadata(ctx context.Context) (sourceMetadata,
 		raw, _ := io.ReadAll(response.Body)
 		return sourceMetadata{}, newHTTPStatusError(response.StatusCode, response.Status, raw)
 	}
-	metadata := sourceMetadata{State: response.Header.Get(wire.SourceStateHeader), ETag: unquoteETag(response.Header.Get("ETag")), Revision: response.Header.Get(wire.SourceRevisionHeader), Generation: response.Header.Get(wire.SourceGenerationHeader)}
+	return targetSourceMetadata(response.Header)
+}
+
+func validSourceProjection(value string) bool {
+	return value == strconv.Itoa(sourcebundle.DeploymentVersion)
+}
+
+func sourceProjection(header http.Header) (string, error) {
+	values := header.Values(wire.SourceProjectionHeader)
+	if len(values) == 0 {
+		return "", nil
+	}
+	if len(values) != 1 || !validSourceProjection(values[0]) {
+		return "", errors.New("unsupported or ambiguous target source projection")
+	}
+	return values[0], nil
+}
+
+func targetSourceMetadata(header http.Header) (sourceMetadata, error) {
+	for _, name := range []string{"ETag", wire.SourceStateHeader, wire.SourceRevisionHeader, wire.SourceGenerationHeader} {
+		if len(header.Values(name)) != 1 {
+			return sourceMetadata{}, errors.New("target source metadata is missing or ambiguous")
+		}
+	}
+	metadata := sourceMetadata{State: header.Get(wire.SourceStateHeader), ETag: unquoteETag(header.Get("ETag")), Revision: header.Get(wire.SourceRevisionHeader), Generation: header.Get(wire.SourceGenerationHeader)}
+	projection, err := sourceProjection(header)
+	if err != nil {
+		return sourceMetadata{}, err
+	}
+	metadata.Projection = projection
 	version, err := wire.ParseSourceETag(metadata.ETag)
-	if err != nil || metadata.State == "" || version.Revision != metadata.Revision || strconv.FormatInt(version.Generation, 10) != metadata.Generation {
+	if err != nil || metadata.State == "" || !deployUUIDRe.MatchString(metadata.Revision) || version.Revision != metadata.Revision || strconv.FormatInt(version.Generation, 10) != metadata.Generation {
 		return sourceMetadata{}, errors.New("target source metadata is inconsistent")
 	}
 	return metadata, nil
@@ -410,50 +527,13 @@ func (s *selectedDeployment) reconcileTask(ctx context.Context, state *targetSou
 			}
 		case "failed", "cancelled":
 			id := state.PendingTask
-			state.PendingTask, state.PendingSourceState = "", ""
+			state.clearPending()
 			if err := s.saveSource(*state); err != nil {
 				return err
 			}
 			return &deploymentTaskFailure{id: id, status: task.Info.Status, message: task.Error}
 		case "succeeded":
-			if !deployUUIDRe.MatchString(task.BuildID) {
-				return errors.New("completed deployment task omitted its build identity")
-			}
-			var build airlockv1.GetAgentBuildResponse
-			if err := doProto(ctx, s.baseURL, http.MethodGet, s.path("/builds/"+task.BuildID), s.token, nil, &build); err != nil {
-				return err
-			}
-			if build.Build == nil || build.Build.Id != task.BuildID || build.Build.AgentId != s.info.Id || build.Build.Status != "complete" {
-				return errors.New("deployment task build does not match the selected runtime")
-			}
-			if err := s.refresh(ctx, http.MethodGet); err != nil {
-				return err
-			}
-			if build.Build.SourceRef != "" && s.info.SourceRef != build.Build.SourceRef {
-				return errors.New("selected target no longer runs the accepted task's built source")
-			}
-			metadata, err := s.sourceMetadata(ctx)
-			if err != nil {
-				return err
-			}
-			if metadata.Revision != s.info.SourceRevisionId {
-				return errors.New("target source changed while reconciling deployment")
-			}
-			s.expectedRevision = metadata.Revision
-			// Host housekeeping may produce a prepared source revision. Observe
-			// the actual target canonical state, not a guessed uploaded digest.
-			state.SourceState, state.SourceETag = metadata.State, metadata.ETag
-			state.PendingTask, state.PendingSourceState = "", ""
-			localState, err := sourcebundle.Digest(s.flags.dir)
-			if err != nil {
-				return err
-			}
-			if localState == metadata.State {
-				if err := s.saveSourceBase(metadata.Revision); err != nil {
-					return err
-				}
-			}
-			return s.saveSource(*state)
+			return s.confirmPublication(ctx, state, task)
 		default:
 			return fmt.Errorf("unknown deployment task status %q", task.Info.Status)
 		}
@@ -463,6 +543,52 @@ func (s *selectedDeployment) reconcileTask(ctx context.Context, state *targetSou
 		case <-time.After(interval):
 		}
 	}
+}
+
+func (s *selectedDeployment) confirmPublication(ctx context.Context, state *targetSourceBinding, task deploymentTask) error {
+	if task.Info.Kind != "build" && task.Info.Kind != "upgrade" || task.Info.Settling || task.Info.CancelRequested || task.Info.StoppedForApproval || task.Error != "" {
+		return errors.New("deployment task did not confirm a settled source publication")
+	}
+	version, err := wire.ParseSourceETag(state.PendingPublication)
+	if err != nil || !deployUUIDRe.MatchString(version.Revision) || version.Generation < 1 || state.PendingSourceState == "" || !validPendingProjection(state.PendingProjection) ||
+		state.Name != s.info.Name || state.OwnerUserID != s.info.OwnerUserId || state.PendingBase.Origin != "" && normalizeBaseURL(state.PendingBase.Origin) != s.baseURL {
+		return errors.New("pending deployment lacks an exact candidate receipt for this target; inspect and reconcile source before deploying")
+	}
+	if !deployUUIDRe.MatchString(task.BuildID) {
+		return errors.New("completed deployment task omitted its build identity")
+	}
+	var build airlockv1.GetAgentBuildResponse
+	if err := doProto(ctx, s.baseURL, http.MethodGet, s.path("/builds/"+task.BuildID), s.token, nil, &build); err != nil {
+		return err
+	}
+	if build.Build == nil || build.Build.Id != task.BuildID || build.Build.AgentId != s.info.Id || build.Build.Status != "complete" {
+		return errors.New("deployment task build does not match the selected runtime")
+	}
+	s.expectedRevision = version.Revision
+	if err := s.refresh(ctx, http.MethodGet); err != nil {
+		return err
+	}
+	if build.Build.SourceRef != "" && s.info.SourceRef != build.Build.SourceRef ||
+		s.info.BuildTaskId != "" && s.info.BuildTaskId != state.PendingTask ||
+		s.info.BuildTaskStatus != "" && s.info.BuildTaskStatus != "succeeded" ||
+		s.info.PendingCandidateRevisionId != "" && s.info.PendingCandidateRevisionId != version.Revision {
+		return errors.New("selected target no longer runs the accepted task's built source")
+	}
+	metadata, err := s.sourceMetadata(ctx)
+	if err != nil {
+		return err
+	}
+	projection := state.PendingProjection
+	if projection == historicalPendingProjection {
+		projection = ""
+	}
+	if metadata.ETag != state.PendingPublication || metadata.State != state.PendingSourceState || metadata.Projection != projection {
+		return errors.New("published source does not match the accepted candidate; inspect without resubmitting")
+	}
+	state.SourceState, state.SourceETag = metadata.State, metadata.ETag
+	state.SourceProjection = metadata.Projection
+	state.clearPending()
+	return s.persistSource(*state, true)
 }
 
 type deploymentTaskFailure struct{ id, status, message string }

@@ -210,10 +210,39 @@ func TestRegisterToolFileInputs(t *testing.T) {
 	}
 }
 
+func TestRegisterDirectoryDevelopment(t *testing.T) {
+	opts := DirectoryOpts{Read: AccessUser, Write: AccessUser, List: AccessUser, Description: "Reports"}
+	for _, path := range []string{"Development", "Development/", "Development/reports/q1"} {
+		t.Run(path, func(t *testing.T) {
+			a, _ := testAgent(t)
+			tmp := *a.directories[0]
+			expectPanicContains(t, "Airlock reserves Development and its descendants", func() {
+				a.RegisterDirectory(path, opts)
+			})
+			if len(a.directories) != 1 || *a.directories[0] != tmp {
+				t.Fatal("rejected registration changed directories")
+			}
+		})
+	}
+	for _, path := range []string{"development", "development/reports", "Development2", "reports/Development"} {
+		t.Run(path, func(t *testing.T) {
+			a, _ := testAgent(t)
+			if h := a.RegisterDirectory(path, opts); h.path != path {
+				t.Fatalf("registered path = %q, want %q", h.path, path)
+			}
+		})
+	}
+}
+
 func TestRegisterDirectoryReservedTmpReturnsHandle(t *testing.T) {
 	a, _ := testAgent(t)
+	want := *a.directories[0]
+	want.Description = "Tool scratch"
 	h := a.RegisterDirectory("tmp", DirectoryOpts{Description: "Tool scratch"})
 	if h == nil || h.agent != a || h.path != "tmp" {
 		t.Fatalf("tmp handle = %+v", h)
+	}
+	if len(a.directories) != 1 || *a.directories[0] != want {
+		t.Fatal("tmp registration must update only the scratch description")
 	}
 }

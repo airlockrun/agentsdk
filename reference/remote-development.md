@@ -43,25 +43,60 @@ airlock -C my-app deploy status --target preview --wait --timeout 10m --logs
 ```
 
 `air preview` creates or updates the saved preview. `air deploy --target preview`
-requires a saved selection. Both upload the entire canonical source bundle (including tests/testdata and
-`preview-fixtures.json`), records the durable deployment task, and optionally waits
+requires a saved selection. Both upload the whole deployment bundle (including
+eligible tests, testdata and `preview-fixtures.json`), record any deployment task and optionally wait
 for actual running-state confirmation. URLs come from server `route_base_url`
 metadata (`appslug--random-deploymentslug.host`), not usernames or client string
 construction. Preview app slugs must fit 27 bytes for the host's random
 `p-<32 lowercase hex>` target name and the 63-byte DNS label limit. The host
 rejects longer slugs without truncation. It does not regenerate managed source files,
 fetch individual fixture files from the laptop, run a model or build a local image.
-Use `air update` explicitly to reconcile SDK-managed files. `.git`, `.airlock`,
-caches, ignored files and special files do not enter source archives. The archive
-digest is computed from the exact streamed archive bytes.
+Use `air update` explicitly to reconcile SDK-managed files.
+
+## Review a deployment
+
+```sh
+airlock deploy --target preview --dry-run
+airlock deploy --target production --dry-run --diff
+airlock deploy --create --dry-run --json
+```
+
+Use the last example only for a new app. Review verifies the selected deployed
+archive or uses an empty baseline for creation. It uploads nothing, creates no
+app or build, and does not refresh your source base or saved target precondition.
+`--diff` adds bounded text diffs to the path and mode changes. Binary, oversized,
+excluded or over-budget contents can be omitted. Check warnings and deletions
+even when the command succeeds. A dry run neither proves ancestry nor reserves
+the target. It accepts no `--wait` or `--launch` and needs no message.
+
+Stop other writers first. Each invocation freezes the whole eligible on-disk
+tree once, including unstaged and untracked files. Git staging does not select
+what ships. The source digest covers sorted paths, executable bits, sizes and
+bytes. Fixed exclusions (`.git`, `.airlock`, `node_modules`, `.cache`, `.tmp`),
+scoped `.gitignore` files and the root `.airlockignore` apply independently,
+even to tracked files. A `!` exception cannot override another layer or restore
+children of a pruned directory. Included links and special files fail capture.
+
+For example, put `/scratch/` in the root `.airlockignore` to keep notes in
+development but out of previews and production. They can still enter Git,
+autosave and reconciliation uploads. Keep secrets outside the workspace.
+Reachable `.gitignore` files and the root `.airlockignore` ship with the app;
+Git must allow the latter. Nested `.airlockignore` files have no policy effect.
+Excluding a deployed path proposes its deletion. See the
+[projection rules and limits](../sourcebundle/README.md).
+
+## Reconcile a source conflict
 
 `air pull --target preview` uses the saved selection and target-scoped CAS.
 Cloning `--target preview` requires an existing reference for that app/remote; use a
 concrete target name to clone source outside it. A clone downloads source, not
 ownership/preview association; use explicit `preview select` to share intentionally.
-A source conflict requires reconciliation and retesting. Clone the current target
-into a separate directory, merge/reapply your local edits there, test, then deploy
-from that directory. `pull --force` discards local edits. Deploy `--force` only
+Preserve your edits, stop other writers and run `airlock pull --merge --target
+production` or select the conflicting preview instead. This uploads development
+source for a private merge without deploying. Inspect `airlock recover --status`
+after interruption. Edit conflicts only at the listed workspace paths, then run
+`airlock recover --resolve`. Keep `.airlock/local/source-sync` intact. Rebuild,
+retest and deploy separately. `pull --force` discards local edits. Deploy `--force` only
 refreshes the target ETag; it does not reconcile files or change their source base.
 Credentials remain outside the source tree. `--wait`/Ctrl-C stops
 observation, not the server deployment task. Build status and runtime status are
@@ -72,30 +107,58 @@ The directory's actual source base (origin, runtime and immutable revision) live
 in `.airlock/local/agent.toml`, separately from each target's last-observed ETag.
 Clone/pull and exact admitted source snapshots establish that base; target
 selection, inspection and ETag refresh do not. Uploads send
-`X-Airlock-Source-Base-Runtime` and `X-Airlock-Source-Base-Revision`. An existing
-target rejects changed files without a known base or whose base does not contain
-its current source. Update the CLI and clone/pull before publishing from a
+`X-Airlock-Source-Base-Runtime` and `X-Airlock-Source-Base-Revision`. Ordinary
+publication of changed files to an existing target requires a known base that
+incorporates its current source. Update the CLI and clone/pull before publishing from a
 directory without provenance; do not copy target metadata into the base fields.
 
-Hosted uploads use the host-retained command starting checkpoint, not client
-base headers. Preserve your edits before reconciliation. Clone current source
-into a separate directory, reapply/merge retained edits, and retest. Use
-`air preview select <existing-preview-name-or-UUID> --dir <directory>` to target
-the existing preview; selection alone does not change the directory's actual base.
-Publication succeeds only if that retained base contains the selected target's
-current history. Copying reconciled files into a divergent hosted checkpoint or
-refreshing an ETag does not establish that ancestry.
+Hosted autosave preserves staged and on-disk changes separately without making
+a development commit. Use Git explicitly for development commits. Hosted uploads
+use the command's starting checkpoint. After a hosted merge or resolution, let
+the checkpoint finish before the next step. Merging preview alone does not
+incorporate production. If histories are unrelated, preserve your work and
+reapply the wanted edits in a separate clone of current source. Verify a backup
+before closing a hosted session; allow work to settle and preview cleanup to
+finish before creating a replacement. Only one personal session can be live per app.
 
-There is one live personal developer session per user/application; do not create
-a second session/preview as a reconciliation shortcut. If the existing hosted
-branch cannot incorporate current history through the supported source flow,
-export/preserve edits, explicitly delete the existing developer session through
-its lifecycle UI/API, and wait for active work to settle and preview cleanup to
-complete before creating its replacement from current source. Deletion is
-destructive, not an automatic retry. Reapply edits and rebuild/retest there.
-Preview releases preserve the tested snapshot exactly and reject previews missing
-current production history; they do not silently merge or replace production
-changes. A rejected publication leaves the retained workspace unchanged.
+## Publish production source
+
+Supply `-m` with a trimmed, single-line UTF-8 message of 1–200 bytes. For
+Airlock-managed source the first publication creates a root commit and each
+changed publication has the current production tip as its only parent. Unchanged
+source needs no new commit, though image or configuration changes can require a
+build. Rollback publishes a selected build's source forward, with any required
+SDK migration. Use the connected repository for external Git changes and reverts.
+
+For a hosted release, test the serving preview. An authorized human reviews
+that exact preview against production, checks exclusions and deletions, enters
+the message and confirms. New workspace edits require another preview and test.
+If the review reports divergent or unrelated source, reconcile and retest to
+preserve both sides, or explicitly confirm whole-source replacement.
+
+For deliberate replacement from a **local user CLI** with missing or divergent
+provenance, settle pending deployments, then review the existing production app:
+
+```sh
+airlock deploy --target production --replace-production-source --dry-run --diff
+```
+
+Check every change, especially production-only files that will be deleted.
+Set `REVIEW_DIGEST` to the exact digest printed by that review. Repeat any
+candidate configuration flags and submit separately:
+
+```sh
+airlock deploy --target production --replace-production-source \
+  --review-digest "$REVIEW_DIGEST" -m "Replace production with reviewed source"
+```
+
+The digest binds the target, baseline, recorded base, projected source and
+configuration. Review again if any change. Use ordinary deploy if the base
+already incorporates production. Replacement requires changed source and cannot
+be combined with `--force`, `--create`, preview or hosted execution. Missing
+required metadata, unavailable recorded bases or unsupported capabilities require
+inspection and compatible tools. Never invent metadata or automatically replay
+an uncertain submission; inspect deployment status first.
 
 ## Inspect builds without uploading source
 

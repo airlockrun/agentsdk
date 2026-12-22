@@ -59,8 +59,12 @@ grants. Human access follows each declared operation's app-access threshold and
 exact scope. For collaboration, explicitly copy readable files to an authorized
 Home/shared Home location with destination write access, then use Home sharing.
 Copies are independent entries and do not carry source grants. Do not copy or
-share files automatically. The logical app's host-owned Development folder is
-developer-only and nonshareable; native app credentials cannot access it.
+share files automatically.
+
+Airlock reserves the top-level `Development` folder for developers. It cannot
+be shared or accessed with native app credentials. `RegisterDirectory` panics
+for `Development` and its descendants. The first path segment must match
+exactly: `development`, `Development2`, and `reports/Development` are valid.
 
 The framework declares `tmp` as user-readable/writable/listable scratch with a
 72-hour retention period. Calling `RegisterDirectory("tmp", ...)` returns a valid

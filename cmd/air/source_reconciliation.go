@@ -59,6 +59,9 @@ func cmdPullMerge(dir string, flags sourceFlags) error {
 }
 
 func cmdPullMergeLocked(parent context.Context, dir string, flags sourceFlags, sync *sourcebundle.SourceSync) error {
+	if sync.Journal.ID != "" && sync.Journal.ProjectionVersion != sourcebundle.DeploymentVersion {
+		return errors.New("retained reconciliation requires its matching projection and recovery executable")
+	}
 	if flags.timeout <= 0 {
 		return errors.New("source reconciliation requires a positive caller observation timeout")
 	}
@@ -155,7 +158,7 @@ func cmdPullMergeLocked(parent context.Context, dir string, flags sourceFlags, s
 		if base.Origin != "" && normalizeBaseURL(base.Origin) != selected.baseURL {
 			return errors.New("source provenance belongs to another origin; reconciliation will not rebind it")
 		}
-		stateDigest, err := sourcebundle.Digest(dir)
+		stateDigest, err := sourcebundle.DeploymentDigest(dir)
 		if err != nil {
 			return err
 		}
@@ -409,12 +412,15 @@ func observeSourceReconciliation(ctx context.Context, selected selectedDeploymen
 		if err != nil {
 			return nil, err
 		}
-		state, err := sourcebundle.WriteArchive(part, input)
+		candidate, err := sourcebundle.FreezeDeployment(input)
 		if err != nil {
 			return nil, err
 		}
-		if state != request.InputSourceState {
+		if candidate.Digest() != request.InputSourceState {
 			return nil, errors.New("frozen reconciliation input changed")
+		}
+		if _, err := part.Write(candidate.Archive()); err != nil {
+			return nil, err
 		}
 		if err := writer.Close(); err != nil {
 			return nil, err
@@ -429,6 +435,7 @@ func observeSourceReconciliation(ctx context.Context, selected selectedDeploymen
 			}
 			r.Header.Set("Authorization", "Bearer "+token)
 			r.Header.Set("Content-Type", writer.FormDataContentType())
+			r.Header.Set(wire.SourceProjectionHeader, strconv.Itoa(sourcebundle.DeploymentVersion))
 			if err := setDeveloperDeploymentHeaders(r); err != nil {
 				return nil, err
 			}
@@ -524,12 +531,15 @@ func resolveSourceReconciliation(ctx context.Context, selected selectedDeploymen
 		return nil, errors.New("hosted conflict source adoption is not confirmed; inspect airlock recover --status and resume airlock recover without --resolve before editing ordinary workspace conflicts; stop for the checkpoint callback before resolution; do not modify recovery artifacts or deploy")
 	}
 	if sync.Journal.ResolutionID == "" {
+		candidate, err := sourcebundle.FreezeDeployment(selected.flags.dir)
+		if err != nil {
+			return nil, err
+		}
 		for _, conflict := range parent.Conflicts {
 			if conflict.Binary {
 				continue
 			}
-			path := filepath.Join(selected.flags.dir, filepath.FromSlash(conflict.Path))
-			data, err := os.ReadFile(path)
+			data, err := candidate.ReadFile(conflict.Path)
 			if errors.Is(err, os.ErrNotExist) {
 				continue
 			}
@@ -543,10 +553,7 @@ func resolveSourceReconciliation(ctx context.Context, selected selectedDeploymen
 				}
 			}
 		}
-		state, err := sourcebundle.Digest(selected.flags.dir)
-		if err != nil {
-			return nil, err
-		}
+		state := candidate.Digest()
 		executableBits, err := sync.SupportsExecutableBits()
 		if err != nil {
 			return nil, err
@@ -638,6 +645,11 @@ func downloadReconciliationArtifact(ctx context.Context, selected selectedDeploy
 		return "", newHTTPStatusError(response.StatusCode, response.Status, data)
 	}
 	artifactRevision := info.ResultRevisionId
+	if artifact == "source" {
+		if _, err := sourceProjection(response.Header); err != nil {
+			return "", err
+		}
+	}
 	if artifact == "conflicts" {
 		artifactRevision = info.ConflictArtifactRevisionId
 	}
@@ -676,6 +688,9 @@ func adoptHostedReconciliation(ctx context.Context, selected selectedDeployment,
 	}
 	if sync.Journal.NativeAdopted == info.ResultOid {
 		return nil
+	}
+	if state, err := sourcebundle.DeploymentDigest(sync.Root); err != nil || state != info.ResultSourceState {
+		return sourcebundle.ErrSyncLocalChanged
 	}
 	path, err := downloadReconciliationArtifact(ctx, selected, info, "history")
 	if err != nil {
@@ -787,10 +802,15 @@ func reconciliationBinding(ctx context.Context, selected selectedDeployment, inf
 	}
 	state := remote.Targets[selected.info.Id]
 	state.Name, state.OwnerUserID, state.SourceState, state.SourceETag = selected.info.Name, selected.info.OwnerUserId, metadata.State, metadata.ETag
-	state.PendingTask, state.PendingSourceState = "", ""
+	state.SourceProjection = metadata.Projection
+	state.clearPending()
 	remote.Targets[selected.info.Id] = state
 	binding.putRemote(selected.remoteName, remote)
 	binding.SourceBase = workspaceSourceBase{Origin: selected.baseURL, RuntimeID: selected.info.Id, RevisionID: info.ResultRevisionId}
+	return encodeSourceBinding(binding)
+}
+
+func encodeSourceBinding(binding agentBinding) ([]byte, error) {
 	// Reuse the canonical binding encoder without touching the live binding
 	// before the file-application journal commits it as the final step.
 	staging, err := os.MkdirTemp("", "air-source-sync-binding-*")

@@ -42,6 +42,7 @@ import (
 	"github.com/airlockrun/agentsdk/buildconfig"
 	"github.com/airlockrun/agentsdk/internal/bootstrap"
 	"github.com/airlockrun/agentsdk/scaffold"
+	"github.com/airlockrun/agentsdk/sourcebundle"
 	"golang.org/x/mod/modfile"
 )
 
@@ -74,6 +75,17 @@ func run(args []string) error {
 	if command, consumed, ok := findPublicCommand(args); ok {
 		if err := validateCommandFlags(command, args[consumed:]); err != nil {
 			return err
+		}
+		if command.Command == "deploy" {
+			flags, err := parseDeployFlags(args[consumed:])
+			if err != nil {
+				return err
+			}
+			// A review has no workspace writer. Existing targets perform launcher
+			// admission during read-only resolution; an empty baseline is local.
+			if flags.dryRun {
+				return cmdDeploy(args[consumed:])
+			}
 		}
 	} else if len(args) > 0 && knownHelp(args[0]) {
 		if len(args) > 1 {
@@ -520,13 +532,20 @@ func cmdBuild(args []string) error {
 		return err
 	}
 	setResult(map[string]any{"directory": dir, "validated": false, "artifactRetained": false}, "failed")
-	return runBuild(dir)
+	return sourcebundle.WithSourceBuild(dir, func() error {
+		if err := checkSourceRecovery(dir); err != nil {
+			return err
+		}
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+			return fmt.Errorf("build requires an agent repo with go.mod in %s: %w", dir, err)
+		}
+		return nil
+	}, func() error {
+		return runBuild(dir)
+	})
 }
 
 func runBuild(dir string) error {
-	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
-		return fmt.Errorf("build requires an agent repo with go.mod in %s: %w", dir, err)
-	}
 	if _, err := buildconfig.Load(dir); err != nil {
 		return fmt.Errorf("validate runtime files: %w", err)
 	}
@@ -573,11 +592,104 @@ func runBuild(dir string) error {
 	return nil
 }
 
+// Resolve the existing prefix before creating any missing directories. Compare
+// directory identities so aliases of the source cannot host speculative files.
+func externalRuntimeDir(source os.FileInfo, dir string) (string, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return "", err
+	}
+	var missing string
+	for {
+		if _, err := os.Lstat(dir); err == nil {
+			break
+		} else if !errors.Is(err, os.ErrNotExist) || filepath.Dir(dir) == dir {
+			return "", err
+		}
+		missing = filepath.Join(filepath.Base(dir), missing)
+		dir = filepath.Dir(dir)
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	for path := resolved; ; path = filepath.Dir(path) {
+		info, err := os.Stat(path)
+		if err != nil {
+			return "", err
+		}
+		if os.SameFile(source, info) {
+			return "", errors.New("runtime staging destination must be outside the source directory")
+		}
+		if filepath.Dir(path) == path {
+			break
+		}
+	}
+	return filepath.Join(resolved, missing), nil
+}
+
 func cmdStageRuntimeFiles(args []string) error {
 	if len(args) != 2 {
 		return errors.New("stage-runtime-files requires source and destination directories")
 	}
-	if err := buildconfig.Stage(args[0], args[1]); err != nil {
+	src, dst := filepath.Clean(args[0]), filepath.Clean(args[1])
+	var private string
+	defer func() {
+		if private != "" {
+			_ = os.RemoveAll(private)
+		}
+	}()
+	err := sourcebundle.StageSourceRead(src, func() error {
+		if err := checkSourceRecovery(src); err != nil {
+			return err
+		}
+		// An existing destination also covers equality and ancestors of src.
+		if _, err := os.Lstat(dst); err == nil {
+			return fmt.Errorf("runtime staging destination %s already exists", dst)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		source, err := os.Stat(src)
+		if err != nil {
+			return err
+		}
+		parent, err := externalRuntimeDir(source, filepath.Dir(dst))
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(parent, 0755); err != nil {
+			return err
+		}
+		// Always stage beside the destination, independent of TMPDIR. Verify
+		// the actual temporary directory before copying any source bytes.
+		private, err = os.MkdirTemp(parent, ".air-runtime-*")
+		if err != nil {
+			return err
+		}
+		if _, err := externalRuntimeDir(source, private); err != nil {
+			return err
+		}
+		if err := buildconfig.Stage(src, filepath.Join(private, "files")); err != nil {
+			return err
+		}
+		current, err := externalRuntimeDir(source, filepath.Dir(dst))
+		if err != nil {
+			return err
+		}
+		if current != parent {
+			return errors.New("runtime staging destination changed during capture")
+		}
+		dst = filepath.Join(parent, filepath.Base(dst))
+		if _, err := os.Lstat(dst); err == nil {
+			return fmt.Errorf("runtime staging destination %s already exists", dst)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		return checkSourceRecovery(src)
+	}, func() error {
+		return os.Rename(filepath.Join(private, "files"), dst)
+	})
+	if err != nil {
 		return fmt.Errorf("stage runtime files: %w", err)
 	}
 	return nil

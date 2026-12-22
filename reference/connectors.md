@@ -130,8 +130,11 @@ typed output. Child import/export deliveries require `mode: "job"`.
 The export child request contains `path`, `partSize` and `grant`. The absolute
 HTTPS `grant.url` ends in `/api/hosts/v1/connector-exports/{jobID}/parts/`
 and has no credentials, query or fragment. Append the decimal part number
-without padding and PUT sequentially from 1, sending the sole grant header
-`X-Airlock-Upload-Token`. Check the file against `grant.maximumSize` and the
+without padding and PUT from 1, sending the sole grant header
+`X-Airlock-Upload-Token`. Keep at most two consecutive PUTs outstanding. Start
+the next only after the transport consumes the preceding body, and advance
+progress in order after complete successful responses. Cancel both on failure.
+Check the file against `grant.maximumSize` and the
 10,000-part limit before uploading. Parts are at most 16 MiB. Empty files need
 no PUT. The child returns only `size` and the lowercase hex `sha256` of the
 whole file; Airlock tracks receipts. Imports support presigned URL queries.
