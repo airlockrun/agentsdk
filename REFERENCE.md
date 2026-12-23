@@ -701,7 +701,9 @@ agent.RegisterTool(importTool, agentsdk.AccessUser,
     agentsdk.WithFileInputs(uploads))
 ```
 
-`WithFileInputs` materializes all `FilePath` inputs into that directory. Trusted
+`WithFileInputs` materializes foreign `FilePath` inputs into that directory,
+including selected private files from hosted web and bridge chats. The tool
+receives app-relative paths without access to the chat's files. Trusted
 Go methods require registered paths but bypass caller policy. Resolve untrusted
 paths with `ResolveFilePath`; use `AccessInternal` for native-only storage.
 App directories and all descendants are nonshareable through recipient grants.
@@ -745,7 +747,7 @@ log.Info("imported rows", zap.Int("count", 42))
 
 // Storage — registered paths, trusted caller policy; no ResolveFilePath.
 // See /libs/agentsdk/reference/files.md.
-agent.OpenFile / ReadFile / WriteFile / StatFile / StatPath / ListDir / DeleteFile / CopyFile
+agent.OpenFile / OpenFileRange / OpenSeekableFile / ReadFile / ReadRange / WriteFile / StatFile / StatPath / ListDir / DeleteFile / CopyFile
 resolved, err := agent.ResolveFilePath(ctx, llmPath, agentsdk.FileOperationRead)
 agent.DB() // late-bound *AgentDB handle; operations require a started runtime
 ```

@@ -49,11 +49,11 @@ In the Airlock toolserver, read `/libs/agentsdk/REFERENCE.md` and its sibling
 | Direct HTTP/MCP resource discovery, app-slot verification, streaming downloads, interactive login | `reference/integrations.md`, `reference/auth-web.md` |
 | Connected-machine executables and lifecycle | `reference/connectors.md` |
 
-Discover required slots for both preview and production and the user's authorized
-global resources before reporting the app ready. Proactively prepare/apply every
-required unbound slot using only a compatible, unambiguous authorized resource.
-Use the pending candidate configuration for initial/setup-blocked builds, and
-the immutable candidate/deployment approval flow for production configuration.
+In development, proactively prepare required bindings for preview only. Use a
+compatible, unambiguous authorized resource and the pending candidate configuration
+for initial/setup-blocked preview builds. Configure production only on explicit
+user request through the immutable candidate/deployment approval flow.
+Build-bound codegen uses only its injected runtime's declared slots.
 Do not guess between resources, borrow another user's binding, create credentials,
 or bypass an approval. Missing configuration does not block source deployment;
 report warnings and the target's existing settings link, and distinguish deployed
@@ -137,9 +137,17 @@ attribute and event APIs. Procedural examples belong in those references, not he
 - Share the exact server-returned `App URL` (`data.deployment.routeBaseUrl` in status
   JSON, `data.routeBaseUrl` in build JSON). Never invent a hostname or replace a
   preview URL with production. `workspaceUrl` is a separate dashboard link.
-- Verify with authenticated `air request`, `air tools invoke` and agent commands
-  against the selected target, not an unauthenticated browser GET or tokens in
-  links. Use relative links inside the app; absolute app origins are runtime-only.
+- For routine verification, even after deployment, run local tests and builds.
+  Use authenticated `air request`, `air tools invoke` and agent commands with
+  `--target preview` only after confirming your ready preview serves the intended
+  canonical revision. Use synthetic fixtures and test resources; shared services
+  can have real effects. Report missing prerequisites instead of falling back to
+  production or seeking production execution approval.
+- Confirm production releases from task, build and status metadata. Even with a
+  live grant, run a production check only if the user explicitly requests that
+  specific action and normal authorization permits it. Never probe human links
+  or put tokens in them. Use relative links inside the app; absolute app origins
+  are runtime-only.
 - Use `air COMMAND --help` for supported syntax and follow the versioned JSON
   contract in `reference/cli-output.md`; preserve concrete selectors in actions.
 - Use `preview -m "Describe changes" --launch --wait --json` for bounded preview

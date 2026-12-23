@@ -79,8 +79,18 @@ func newMock(models map[string]stream.Model) (*Mock, string) {
 		m.record(r)
 		w.WriteHeader(http.StatusOK)
 	})
+	mux.HandleFunc("POST /api/agent/storage/ref", func(w http.ResponseWriter, r *http.Request) {
+		m.record(r)
+		var req wire.StorageFileRefRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": "mock-file", "contentId": "mock-content", "snapshotETag": `"mock-content"`,
+			"path": "/apps/test-agent/" + req.Path, "size": len("mock-file-content"),
+		})
+	})
 	mux.HandleFunc("GET /api/agent/storage/{key...}", func(w http.ResponseWriter, r *http.Request) {
 		m.record(r)
+		w.Header().Set("ETag", `"mock-content"`)
 		_, _ = w.Write([]byte("mock-file-content"))
 	})
 	mux.HandleFunc("DELETE /api/agent/storage/{key...}", func(w http.ResponseWriter, r *http.Request) {

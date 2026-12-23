@@ -32,7 +32,7 @@ func wrapFileRead(agent *Agent, run *run) tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			rc, err := run.openCached(ctx, in.Path)
+			rc, err := agent.OpenFile(ctx, in.Path)
 			if err != nil {
 				return tool.Result{}, err
 			}
@@ -61,7 +61,7 @@ func wrapFileReadBytes(agent *Agent, run *run) tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			rc, err := run.openCached(ctx, in.Path)
+			rc, err := agent.OpenFile(ctx, in.Path)
 			if err != nil {
 				return tool.Result{}, err
 			}
@@ -425,7 +425,6 @@ func wrapFileWrite(agent *Agent, run *run) tool.Tool {
 			if err != nil {
 				return tool.Result{}, err
 			}
-			run.invalidateCache(string(info.Path))
 			return jsonResult(info)
 		}).Build()
 }
@@ -448,7 +447,6 @@ func wrapFileDelete(agent *Agent, run *run) tool.Tool {
 			if err := agent.DeleteFile(ctx, in.Path); err != nil {
 				return tool.Result{}, err
 			}
-			run.invalidateCache(in.Path)
 			return jsonResult(capability.FileDeleteOutput{Deleted: true})
 		}).Build()
 }

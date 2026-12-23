@@ -172,8 +172,8 @@ func TestEditInPlace(t *testing.T) {
 }
 
 func TestEditBigFileStreams(t *testing.T) {
-	withSizeForCache(t, 1024) // force the source to spill to the disk cache
 	_, mock, r := storageAgent(t)
+	r.agent.fileCache.limits.MinBytes = 1024
 	var sb strings.Builder
 	for i := 0; i < 2000; i++ {
 		sb.WriteString("line\n")

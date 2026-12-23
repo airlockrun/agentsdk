@@ -341,7 +341,33 @@ func (a *Agent) OpenFile(ctx context.Context, path string) (io.ReadCloser, error
 	if err != nil {
 		return nil, err
 	}
-	return a.openFileRaw(ctx, canon)
+	return a.openSnapshot(ctx, canon, nil, false)
+}
+
+// SeekableFile is an independently positioned, read-only snapshot.
+type SeekableFile interface {
+	io.Reader
+	io.ReaderAt
+	io.Seeker
+	io.Closer
+}
+
+// OpenSeekableFile materializes a complete immutable file on local disk and
+// pins it until Close. It returns ErrFileCacheCapacity if it cannot fit.
+// Trusted: no caller access check; registration is required.
+func (a *Agent) OpenSeekableFile(ctx context.Context, path string) (SeekableFile, error) {
+	if !a.runtimeAvailable() {
+		return nil, a.runtimeUnavailable("OpenSeekableFile")
+	}
+	canon, err := a.requireRegisteredStoragePath(path, false)
+	if err != nil {
+		return nil, err
+	}
+	f, err := a.openSnapshot(ctx, canon, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	return f.(SeekableFile), nil
 }
 
 // OpenFileRange streams the inclusive byte range [start, end] of a file
@@ -355,7 +381,10 @@ func (a *Agent) OpenFileRange(ctx context.Context, path string, start, end int64
 	if err != nil {
 		return nil, err
 	}
-	return a.openFileRangeRaw(ctx, canon, start, end)
+	if start < 0 || end < start {
+		return nil, errors.New("agentsdk: invalid file range")
+	}
+	return a.openSnapshot(ctx, canon, &fileRange{start, end}, false)
 }
 
 // ReadRange reads the inclusive byte range [start, end] of a file fully into
@@ -697,48 +726,6 @@ func (a *Agent) writeFileRaw(ctx context.Context, path string, data io.Reader, c
 		return 0, fmt.Errorf("agentsdk: fileWrite %s: read input: %w", path, *terminal)
 	}
 	return body.n.Load(), nil
-}
-
-func (a *Agent) openFileRaw(ctx context.Context, path string) (io.ReadCloser, error) {
-	resp, err := a.client.do(ctx, "GET", "/api/agent/storage/"+escapeStoragePath(path), nil)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode == 404 {
-		resp.Body.Close()
-		return nil, ErrNotFound
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err := storageDirectoryResponseError(b); err != nil {
-			return nil, err
-		}
-		return nil, fmt.Errorf("agentsdk: openFile %s: status %d: %s", path, resp.StatusCode, string(b))
-	}
-	return resp.Body, nil
-}
-
-// openFileRangeRaw streams the inclusive byte range [start, end] via a ranged
-// GET. A satisfiable range returns 206; the caller closes resp.Body.
-func (a *Agent) openFileRangeRaw(ctx context.Context, path string, start, end int64) (io.ReadCloser, error) {
-	resp, err := a.client.getRange(ctx, "/api/agent/storage/"+escapeStoragePath(path), start, end)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode == 404 {
-		resp.Body.Close()
-		return nil, ErrNotFound
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err := storageDirectoryResponseError(b); err != nil {
-			return nil, err
-		}
-		return nil, fmt.Errorf("agentsdk: openFileRange %s: status %d: %s", path, resp.StatusCode, string(b))
-	}
-	return resp.Body, nil
 }
 
 func (a *Agent) deleteFileRaw(ctx context.Context, path string) error {

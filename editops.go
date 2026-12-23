@@ -16,9 +16,8 @@ import (
 const editContentType = "text/plain; charset=utf-8"
 
 // applyEdit streams src through fn and lands the edited text. Unlike codec
-// transforms, an edit MAY target its own source (in-place, sed -i): openCached
-// fully materializes src before any write, so writing the src key can't race
-// the src read.
+// transforms, an edit may target its own source: the reader holds an immutable
+// snapshot while the write publishes a new content identity.
 func (r *run) applyEdit(ctx context.Context, src, dst string, fn streamFunc) (*transformResult, error) {
 	srcCanon, err := normalizePath(src)
 	if err != nil {

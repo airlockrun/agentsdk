@@ -3,6 +3,9 @@ package agentsdk
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func readAllClose(rc io.ReadCloser) ([]byte, error) {
@@ -48,6 +52,18 @@ func newStorageMock() *storageMock {
 		s.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /api/agent/storage/ref", func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		key := extractJSONPath(string(data))
+		s.mu.Lock()
+		b, ok := s.files[key]
+		s.mu.Unlock()
+		if !ok {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		writeTestRef(w, key, b)
+	})
 	mux.HandleFunc("GET /api/agent/storage/{key...}", func(w http.ResponseWriter, r *http.Request) {
 		key := r.PathValue("key")
 		s.mu.Lock()
@@ -58,6 +74,12 @@ func newStorageMock() *storageMock {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
+		tag := strconv.Quote(testContentID(b))
+		if r.Header.Get("If-Match") != tag {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			return
+		}
+		w.Header().Set("ETag", tag)
 		if rh := r.Header.Get("Range"); rh != "" {
 			start, end, valid := parseTestRange(rh, int64(len(b)))
 			if !valid {
@@ -89,6 +111,15 @@ func newStorageMock() *storageMock {
 	})
 	s.server = httptest.NewServer(mux)
 	return s
+}
+
+func testContentID(b []byte) string { return fmt.Sprintf("%x", sha256.Sum256(b)) }
+
+func writeTestRef(w http.ResponseWriter, key string, b []byte) {
+	id := testContentID(b)
+	json.NewEncoder(w).Encode(map[string]any{
+		"id": key, "path": "/apps/test-agent/" + key, "size": len(b), "contentId": id, "snapshotETag": strconv.Quote(id),
+	})
 }
 
 func parseTestRange(h string, size int64) (int64, int64, bool) {
@@ -143,43 +174,27 @@ func storageAgent(t *testing.T) (*Agent, *storageMock, *run) {
 	t.Helper()
 	mock := newStorageMock()
 	t.Cleanup(func() { mock.server.Close() })
-	a := &Agent{
-		phase:      agentRunning,
-		agentID:    "test-agent",
-		apiURL:     mock.server.URL,
-		token:      "test-token",
-		httpClient: &http.Client{},
-	}
-	a.directories = append(a.directories, &directory{
-		Path: reservedTmpPath, Read: AccessUser, Write: AccessUser, List: AccessUser,
-	})
+	a := newTestAgent(t, mock.server.URL)
 	for _, path := range []string{"data", "log"} {
 		a.directories = append(a.directories, &directory{
 			Path: path, Read: AccessInternal, Write: AccessInternal, List: AccessInternal,
 		})
 	}
-	a.client = newAirlockClient(mock.server.URL, "test-token", a.httpClient)
 	r := newRun(a, "run-cache-test", "", "", context.Background())
-	t.Cleanup(r.cleanupScratch)
+	t.Cleanup(func() {
+		if a.runtimeAvailable() {
+			_ = a.Close()
+		}
+	})
 	return a, mock, r
 }
 
-// withSizeForCache temporarily lowers the spill threshold so tests don't need
-// 10 MiB payloads.
-func withSizeForCache(t *testing.T, n int) {
-	t.Helper()
-	old := sizeForCache
-	sizeForCache = n
-	t.Cleanup(func() { sizeForCache = old })
-}
-
 func TestOpenCachedSmallFileNotCached(t *testing.T) {
-	withSizeForCache(t, 1024)
 	_, mock, r := storageAgent(t)
 	mock.put("data/small.txt", []byte("hello world"))
 
 	for i := 0; i < 2; i++ {
-		rc, err := r.openCached(context.Background(), "data/small.txt")
+		rc, err := r.agent.OpenFile(r.checkedCtx(), "data/small.txt")
 		if err != nil {
 			t.Fatalf("openCached: %v", err)
 		}
@@ -191,19 +206,19 @@ func TestOpenCachedSmallFileNotCached(t *testing.T) {
 	if n := mock.gets("data/small.txt"); n != 2 {
 		t.Fatalf("small file should re-fetch each read; got %d GETs, want 2", n)
 	}
-	if len(r.fileCache.entries) != 0 {
-		t.Fatalf("small file must not be cached; entries=%d", len(r.fileCache.entries))
+	if len(r.agent.fileCache.entries) != 0 {
+		t.Fatal("small file must not be cached")
 	}
 }
 
 func TestOpenCachedLargeFileSpillsAndServesLocally(t *testing.T) {
-	withSizeForCache(t, 1024)
 	_, mock, r := storageAgent(t)
+	r.agent.fileCache.limits.MinBytes = 1024
 	big := bytes.Repeat([]byte("A"), 4096) // > threshold
 	mock.put("data/big.bin", big)
 
 	for i := 0; i < 3; i++ {
-		rc, err := r.openCached(context.Background(), "data/big.bin")
+		rc, err := r.agent.OpenFile(r.checkedCtx(), "data/big.bin")
 		if err != nil {
 			t.Fatalf("openCached #%d: %v", i, err)
 		}
@@ -215,80 +230,185 @@ func TestOpenCachedLargeFileSpillsAndServesLocally(t *testing.T) {
 	if n := mock.gets("data/big.bin"); n != 1 {
 		t.Fatalf("large file should be fetched once then served from disk; got %d GETs, want 1", n)
 	}
-	if len(r.fileCache.entries) != 1 {
-		t.Fatalf("large file should be cached; entries=%d", len(r.fileCache.entries))
+	if len(r.agent.fileCache.entries) != 1 {
+		t.Fatal("large file should be cached")
 	}
 }
 
-func TestInvalidateCacheRefetches(t *testing.T) {
-	withSizeForCache(t, 1024)
+func TestCacheFreshAuthorizationAndReplacement(t *testing.T) {
 	_, mock, r := storageAgent(t)
+	r.agent.fileCache.limits.MinBytes = 1024
 	big := bytes.Repeat([]byte("B"), 4096)
 	mock.put("data/x.bin", big)
 
 	readAllClose(mustOpen(t, r, "data/x.bin")) // populate cache (GET #1)
-	r.invalidateCache("data/x.bin")
-	if len(r.fileCache.entries) != 0 {
-		t.Fatalf("invalidate should drop the entry")
+	mock.put("data/alias", big)
+	other := newRun(r.agent, "other", "", "", t.Context())
+	got, err := readAllClose(mustOpen(t, other, "data/alias"))
+	if err != nil || !bytes.Equal(got, big) || mock.gets("data/alias") != 0 {
+		t.Fatal("cross-run alias missed")
 	}
-	readAllClose(mustOpen(t, r, "data/x.bin")) // re-fetch (GET #2)
-	if n := mock.gets("data/x.bin"); n != 2 {
-		t.Fatalf("after invalidate the next read must re-fetch; got %d GETs, want 2", n)
+	mock.put("data/x.bin", bytes.Repeat([]byte("C"), len(big)))
+	got, err = readAllClose(mustOpen(t, r, "data/x.bin"))
+	if err != nil || got[0] != 'C' || mock.gets("data/x.bin") != 2 {
+		t.Fatal("same-size replacement returned stale content")
+	}
+	if err := r.agent.DeleteFile(t.Context(), "data/x.bin"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.agent.ReadFile(t.Context(), "data/x.bin"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("deleted path: %v", err)
 	}
 }
 
 func TestCleanupRemovesScratch(t *testing.T) {
-	withSizeForCache(t, 1024)
 	_, mock, r := storageAgent(t)
+	r.agent.fileCache.limits.MinBytes = 1024
 	mock.put("data/y.bin", bytes.Repeat([]byte("C"), 4096))
 	readAllClose(mustOpen(t, r, "data/y.bin"))
 
-	dir := r.fileCache.dir
+	dir := r.agent.fileCache.dir
 	if dir == "" {
 		t.Fatal("expected a scratch dir after a spill")
 	}
-	r.cleanupScratch()
+	if err := r.agent.Close(); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("scratch dir %s should be gone (stat err=%v)", dir, err)
 	}
-	if len(r.fileCache.entries) != 0 {
+	if len(r.agent.fileCache.entries) != 0 {
 		t.Fatalf("cleanup should clear entries")
 	}
 }
 
 func TestLRUEviction(t *testing.T) {
-	withSizeForCache(t, 1024)
-	old := fileCacheQuota
-	fileCacheQuota = 10000
-	t.Cleanup(func() { fileCacheQuota = old })
 	_, mock, r := storageAgent(t)
+	r.agent.fileCache = newFileCache(FileCacheConfig{MinBytes: 1024, MaxBytes: 10000})
 
 	// Three ~4 KiB files; quota holds two. Reading a→b→a→c should evict b
 	// (least recently used), keeping a and c.
 	for _, name := range []string{"a", "b", "c"} {
-		mock.put("d/"+name, bytes.Repeat([]byte(name), 4096))
+		mock.put("data/"+name, bytes.Repeat([]byte(name), 4096))
 	}
-	readAllClose(mustOpen(t, r, "d/a"))
-	readAllClose(mustOpen(t, r, "d/b"))
-	readAllClose(mustOpen(t, r, "d/a")) // refresh a's LRU position (served from disk)
-	readAllClose(mustOpen(t, r, "d/c")) // admits c → evicts b
-
-	if _, ok := r.fileCache.entries["d/b"]; ok {
-		t.Fatal("d/b should have been evicted as LRU")
+	for _, name := range []string{"a", "b", "a", "c", "a", "c", "b"} {
+		readAllClose(mustOpen(t, r, "data/"+name))
 	}
-	if _, ok := r.fileCache.entries["d/a"]; !ok {
-		t.Fatal("d/a should remain (recently used)")
-	}
-	if _, ok := r.fileCache.entries["d/c"]; !ok {
-		t.Fatal("d/c should remain (just added)")
+	if mock.gets("data/a") != 1 || mock.gets("data/b") != 2 || mock.gets("data/c") != 1 {
+		t.Fatal("expected only b to be fetched twice")
 	}
 }
 
 func mustOpen(t *testing.T, r *run, path string) io.ReadCloser {
 	t.Helper()
-	got, err := r.openCached(context.Background(), path)
+	got, err := r.agent.OpenFile(r.checkedCtx(), path)
 	if err != nil {
 		t.Fatalf("openCached %s: %v", path, err)
 	}
 	return got
+}
+
+func TestSeekablePinsAndLimits(t *testing.T) {
+	a, mock, r := storageAgent(t)
+	a.fileCache = newFileCache(FileCacheConfig{MaxBytes: 6, MaxEntries: 1, MinBytes: 1})
+	mock.put("data/a", []byte("abcdef"))
+	mock.put("data/b", []byte("xyz"))
+	mock.put("data/c", []byte("toolarge"))
+	stalled := mustOpen(t, r, "data/a")
+	defer stalled.Close()
+	if _, err := a.OpenSeekableFile(t.Context(), "data/b"); !errors.Is(err, ErrFileCacheCapacity) {
+		t.Fatalf("pending: %v", err)
+	}
+	f, err := a.OpenSeekableFile(t.Context(), "data/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Seek(3, io.SeekStart); err != nil {
+		t.Fatal(err)
+	}
+	var buf [2]byte
+	if _, err := f.ReadAt(buf[:], 1); err != nil || string(buf[:]) != "bc" {
+		t.Fatalf("ReadAt: %s %v", buf, err)
+	}
+	part, err := a.OpenFileRange(t.Context(), "data/a", 2, 99)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer part.Close()
+	if b, err := io.ReadAll(f); err != nil || string(b) != "def" {
+		t.Fatalf("offset: %q %v", b, err)
+	}
+	f.Close()
+	f.Close()
+	for _, path := range []string{"data/b", "data/c"} {
+		if _, err := a.OpenSeekableFile(t.Context(), path); !errors.Is(err, ErrFileCacheCapacity) {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if _, err := a.ReadFile(t.Context(), path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := a.fileCache.dir
+	a.db = nil
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := readAllClose(part); err != nil || string(b) != "cdef" || mock.gets("data/a") != 2 {
+		t.Fatalf("range: %q %v", b, err)
+	}
+	if b, err := readAllClose(stalled); err != nil || string(b) != "abcdef" {
+		t.Fatalf("stream: %q %v", b, err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("scratch: %v", err)
+	}
+}
+
+func TestCacheIdleExpiry(t *testing.T) {
+	a, mock, _ := storageAgent(t)
+	mock.put("data/a", []byte("a"))
+	a.fileCache = newFileCache(FileCacheConfig{TTL: time.Minute})
+	f, err := a.OpenSeekableFile(t.Context(), "data/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	age := func() {
+		a.fileCache.mu.Lock()
+		defer a.fileCache.mu.Unlock()
+		a.fileCache.entries[testContentID([]byte("a"))].used = time.Now().Add(-2 * time.Minute)
+		a.fileCache.pruneLocked()
+	}
+	age()
+	second, err := a.OpenSeekableFile(t.Context(), "data/a")
+	if err != nil {
+		t.Fatalf("active pin expired: %v", err)
+	}
+	second.Close()
+	age()
+	f.Close()
+	if b, err := a.ReadFile(t.Context(), "data/a"); err != nil || string(b) != "a" || mock.gets("data/a") != 1 {
+		t.Fatalf("idle lifetime did not start at last release: %q, %v", b, err)
+	}
+	age()
+	if _, err := a.ReadFile(t.Context(), "data/a"); err != nil || mock.gets("data/a") != 2 {
+		t.Fatalf("expired: %v", err)
+	}
+}
+
+func TestAgentFileCacheConfig(t *testing.T) {
+	for name, cfg := range map[string]FileCacheConfig{
+		"bytes": {MaxBytes: -1}, "entries": {MaxEntries: -1},
+		"ttl": {TTL: -1}, "threshold": {MinBytes: -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Fatal("accepted negative cache limit")
+				}
+			}()
+			newAgentRegistrationState(Config{Description: "cache test", FileCache: cfg})
+		})
+	}
 }

@@ -351,6 +351,7 @@ func TestTrustedStorageOperationsRejectUnregisteredPaths(t *testing.T) {
 		call func() error
 	}{
 		{name: "open", call: func() error { _, err := a.OpenFile(t.Context(), "unknown/file"); return err }},
+		{name: "open seekable", call: func() error { _, err := a.OpenSeekableFile(t.Context(), "unknown/file"); return err }},
 		{name: "open range", call: func() error { _, err := a.OpenFileRange(t.Context(), "unknown/file", 0, 1); return err }},
 		{name: "read", call: func() error { _, err := a.ReadFile(t.Context(), "unknown/file"); return err }},
 		{name: "read range", call: func() error { _, err := a.ReadRange(t.Context(), "unknown/file", 0, 1); return err }},

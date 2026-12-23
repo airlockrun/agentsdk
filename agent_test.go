@@ -31,6 +31,9 @@ func TestStartRequiresDatabaseURL(t *testing.T) {
 	if a.phase != agentClosed {
 		t.Fatalf("phase after startup panic = %v, want closed", a.phase)
 	}
+	if !a.fileCache.closed {
+		t.Fatal("startup panic left cache open")
+	}
 	if err := a.Start(t.Context()); err == nil || err.Error() != "agentsdk: agent runtime can only start once" {
 		t.Fatalf("second Start error = %v", err)
 	}

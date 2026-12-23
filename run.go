@@ -28,8 +28,6 @@ type run struct {
 	logger          *zap.Logger
 	loggerOnce      sync.Once
 	mu              sync.Mutex // guards actions and logs
-	fileCache       *fileCache // per-run local-disk read cache (large-file reads spill here)
-	cleanupOnce     sync.Once  // guards cleanupScratch so run.complete can call it on every path
 	loggingOff      bool
 	actionsBytes    int
 	actionErrors    bool
@@ -42,7 +40,6 @@ func newRun(agent *Agent, id, bridgeID, conversationID string, ctx context.Conte
 		bridgeID:       bridgeID,
 		conversationID: conversationID,
 		ctx:            ctx,
-		fileCache:      newFileCache(),
 	}
 }
 

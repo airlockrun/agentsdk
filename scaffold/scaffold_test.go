@@ -171,7 +171,14 @@ func TestMaterialize(t *testing.T) {
 		"filters, search, and actions outside it",
 		"iframe width changes during split-pane resizing",
 		"without reloading",
-		"required slots for both preview and production",
+		"prepare required bindings for preview only",
+		"Configure production only on explicit",
+		"Build-bound codegen uses only its injected runtime's declared slots",
+		"routine verification, even after deployment",
+		"`--target preview` only after confirming",
+		"production or seeking production execution approval",
+		"Confirm production releases from task, build and status metadata",
+		"run a production check only if the user explicitly requests",
 		"compatible, unambiguous authorized resource",
 		"Missing configuration does not block source deployment",
 		"`/resource` versus `target/slot`",
@@ -181,6 +188,8 @@ func TestMaterialize(t *testing.T) {
 		}
 	}
 	for _, stale := range []string{
+		"required slots for both preview and production",
+		"against the selected target, not an unauthenticated browser GET",
 		"sets every `AIRLOCK_*` variable before it invokes `newAgent`",
 		"applies source migrations from the enclosing module's `db/migrations` before it returns inside the factory",
 	} {

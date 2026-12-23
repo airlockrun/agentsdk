@@ -7,6 +7,13 @@ complete final migration from earlier stable and prerelease SDKs. Apply only the
 instructions relevant to the application's source. An application already on
 v0.8.1 receives no instructions when rebuilding against v0.8.1.
 
+**File reads (Airlock-first rollout; no app-source migration required).** Upgrade
+every Airlock replica to support storage snapshot validation before deploying
+apps built with this SDK. File opens, including range reads and cache hits,
+require a validated content reference. Servers without this support cannot
+serve reads to this SDK. The upgraded server accepts unconditional GETs from
+older apps. See [file reads and caching](reference/files.md#file-reads-and-caching).
+
 ## v0.17.0
 
 **App directories.** `RegisterDirectory` panics for `Development` and its

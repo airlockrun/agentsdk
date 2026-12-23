@@ -41,22 +41,7 @@ func (r *run) readRange(ctx context.Context, path string, start, length int64) (
 	if length > maxReadFileBytes {
 		return nil, fmt.Errorf("window of %d bytes exceeds the %d MiB cap — read in smaller windows", length, maxReadFileBytes>>20)
 	}
-	canon, err := normalizePath(path)
-	if err != nil {
-		return nil, err
-	}
-	if rc, ok := r.fileCache.open(canon); ok {
-		defer rc.Close()
-		if seeker, ok := rc.(io.Seeker); ok {
-			if _, err := seeker.Seek(start, io.SeekStart); err != nil {
-				return nil, err
-			}
-		} else if _, err := io.CopyN(io.Discard, rc, start); err != nil && err != io.EOF {
-			return nil, err
-		}
-		return io.ReadAll(io.LimitReader(rc, length))
-	}
-	src, err := r.agent.openFileRangeRaw(ctx, canon, start, start+length-1)
+	src, err := r.agent.OpenFileRange(ctx, path, start, start+length-1)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +71,7 @@ func (r *run) grepFile(ctx context.Context, path, pattern string, opts grepOpts)
 	if err != nil {
 		return "", fmt.Errorf("invalid pattern: %w", err)
 	}
-	rc, err := r.openCached(ctx, path)
+	rc, err := r.agent.OpenFile(ctx, path)
 	if err != nil {
 		return "", err
 	}
@@ -134,7 +119,7 @@ func (r *run) headLines(ctx context.Context, path string, n int) (string, error)
 	if n <= 0 {
 		n = 10
 	}
-	rc, err := r.openCached(ctx, path)
+	rc, err := r.agent.OpenFile(ctx, path)
 	if err != nil {
 		return "", err
 	}
@@ -160,7 +145,7 @@ func (r *run) readLineWindow(ctx context.Context, path string, start, count int)
 	if count <= 0 {
 		count = 10
 	}
-	rc, err := r.openCached(ctx, path)
+	rc, err := r.agent.OpenFile(ctx, path)
 	if err != nil {
 		return "", err
 	}
@@ -195,15 +180,24 @@ func (r *run) tailLines(ctx context.Context, path string, n int) (string, error)
 	if n <= 0 {
 		n = 10
 	}
-	canon, err := normalizePath(path)
+	canon, err := r.agent.requireRegisteredStoragePath(path, false)
 	if err != nil {
 		return "", err
 	}
-	info, err := r.agent.StatFile(ctx, canon)
-	if err != nil {
-		return "", err
+	for retries := 0; ; retries++ {
+		ref, err := r.agent.readSnapshotRef(ctx, canon)
+		if err != nil {
+			return "", err
+		}
+		result, err := r.tailSnapshot(ctx, canon, ref, n)
+		if err != errSnapshotChanged || retries == maxSnapshotRetries {
+			return result, err
+		}
 	}
-	size := info.Size
+}
+
+func (r *run) tailSnapshot(ctx context.Context, canon string, ref FileRef, n int) (string, error) {
+	size := ref.Size
 	if size <= 0 {
 		return "", nil
 	}
@@ -218,7 +212,12 @@ func (r *run) tailLines(ctx context.Context, path string, n int) (string, error)
 			window = size
 		}
 		start := size - window
-		b, err := r.readRange(ctx, canon, start, window)
+		src, err := r.agent.openSnapshotRange(ctx, canon, ref, fileRange{start, size - 1})
+		if err != nil {
+			return "", err
+		}
+		b, err := io.ReadAll(io.LimitReader(src, window))
+		src.Close()
 		if err != nil {
 			return "", err
 		}
@@ -237,5 +236,12 @@ func (r *run) tailLines(ctx context.Context, path string, n int) (string, error)
 			return strings.Join(parts, "\n") + "\n", nil
 		}
 		window *= 2
+		current, err := r.agent.readSnapshotRef(ctx, canon)
+		if err != nil {
+			return "", err
+		}
+		if current.ContentID != ref.ContentID || current.Size != ref.Size {
+			return "", errSnapshotChanged
+		}
 	}
 }
