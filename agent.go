@@ -30,6 +30,8 @@ type Config struct {
 	// Empty or invalid values leave the stored icon unchanged during sync.
 	Icon         string
 	Capabilities Capabilities
+	// FileCache configures disposable local storage for immutable file reads.
+	FileCache FileCacheConfig
 }
 
 type agentPhase uint8
@@ -56,6 +58,7 @@ type Agent struct {
 	capabilities Capabilities
 	httpClient   *http.Client
 	client       *airlockClient
+	fileCache    *fileCache
 
 	db               *AgentDB
 	uiChangeTopics   map[string]uiChangeScope
@@ -195,6 +198,7 @@ func newAgentRegistrationState(cfg Config) *Agent {
 	}
 	uiContext, uiCancel := context.WithCancel(context.Background())
 	a := &Agent{
+		fileCache:        newFileCache(cfg.FileCache),
 		phase:            agentDefining,
 		description:      cfg.Description,
 		toolUsage:        usage,
@@ -323,19 +327,23 @@ func (a *Agent) DB() *AgentDB {
 	return a.db
 }
 
-// Close releases the database pool owned by a started Agent. Serve calls Close
+// Close releases the file cache and database pool. Serve calls Close
 // when it stops; tests that call Start directly should also close the Agent.
 func (a *Agent) Close() error {
 	if !a.runtimeAvailable() {
 		return a.runtimeUnavailable("Close")
 	}
-	a.stopUIChanges()
-	if a.db == nil || a.db.db == nil {
-		return nil
-	}
-	err := a.db.db.Close()
+	return a.closeRuntime()
+}
+
+func (a *Agent) closeRuntime() error {
 	a.markClosed()
-	return err
+	a.stopUIChanges()
+	err := a.fileCache.close()
+	if a.db == nil || a.db.db == nil {
+		return err
+	}
+	return errors.Join(err, a.db.db.Close())
 }
 
 func pingDatabase(db *sql.DB) error {

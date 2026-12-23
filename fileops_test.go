@@ -2,12 +2,67 @@ package agentsdk
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
+func TestTailRestartsOnReplacement(t *testing.T) {
+	for _, mode := range []string{"growth", "expanding window", "continuous replacement"} {
+		t.Run(mode, func(t *testing.T) {
+			old := []byte("interior\n")
+			if mode == "expanding window" {
+				old = []byte(strings.Repeat("x", 70<<10) + "\n")
+			}
+			current := append(append([]byte(nil), old...), "last\n"...)
+			var refs, gets atomic.Int32
+			a := snapshotAgent(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					if refs.Add(1) == 1 {
+						writeTestRef(w, "data/a", old)
+					} else {
+						writeTestRef(w, "data/a", current)
+					}
+					return
+				}
+				body := current
+				if gets.Add(1) == 1 && mode == "expanding window" {
+					body = old
+				}
+				tag := strconv.Quote(testContentID(body))
+				if mode == "continuous replacement" || r.Header.Get("If-Match") != tag {
+					w.WriteHeader(http.StatusPreconditionFailed)
+					return
+				}
+				start, end, ok := parseTestRange(r.Header.Get("Range"), int64(len(body)))
+				if !ok {
+					t.Errorf("invalid range: %q", r.Header.Get("Range"))
+					w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+					return
+				}
+				w.Header().Set("ETag", tag)
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(body)))
+				w.WriteHeader(http.StatusPartialContent)
+				w.Write(body[start : end+1])
+			})
+			run := newRun(a, "tail", "", "", t.Context())
+			got, err := run.tailLines(run.checkedCtx(), "data/a", 1)
+			if mode == "continuous replacement" {
+				if !errors.Is(err, errSnapshotChanged) || gets.Load() != 3 {
+					t.Fatalf("GETs=%d err=%v", gets.Load(), err)
+				}
+			} else if err != nil || got != "last\n" || gets.Load() != 2 {
+				t.Fatalf("tail=%q GETs=%d err=%v", got, gets.Load(), err)
+			}
+		})
+	}
+}
+
 func TestReadRangeUncachedUsesS3Range(t *testing.T) {
-	withSizeForCache(t, 1<<20) // high, so the small file isn't cached
 	_, mock, r := storageAgent(t)
 	mock.put("data/f.txt", []byte("0123456789"))
 
@@ -18,14 +73,14 @@ func TestReadRangeUncachedUsesS3Range(t *testing.T) {
 	if string(got) != "234" {
 		t.Fatalf("got %q, want %q", got, "234")
 	}
-	if len(r.fileCache.entries) != 0 {
+	if len(r.agent.fileCache.entries) != 0 {
 		t.Fatal("readRange must not populate the cache")
 	}
 }
 
 func TestReadRangeCachedSeeksLocally(t *testing.T) {
-	withSizeForCache(t, 8)
 	_, mock, r := storageAgent(t)
+	r.agent.fileCache.limits.MinBytes = 8
 	mock.put("data/g.txt", []byte("abcdefghijklmnop")) // 16 bytes > threshold
 
 	readAllClose(mustOpen(t, r, "data/g.txt")) // spill → cache (GET #1)

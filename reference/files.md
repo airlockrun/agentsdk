@@ -97,8 +97,12 @@ agent.RegisterTool(convertTool, agentsdk.AccessUser,
     agentsdk.WithFileInputs(uploads))
 ```
 
-Airlock materializes every `FilePath` input as an independent entry in that directory before
-invoking the tool and rewrites the input to the resulting normal app-owned path.
+Airlock keeps authorized paths in the target app in place. It materializes
+selected foreign files as independent entries in the declared directory and
+passes the resulting app-relative paths to the tool, including in nested objects
+and arrays. Hosted web and bridge chats can pass a private conversation file
+directly without saving it to Home. The app receives no access to the conversation
+namespace. A name collision produces a distinct path; use the path you receive.
 The tool body uses `ResolveFilePath`, `OpenFile`, and the other app-owned storage
 methods normally. There are no per-field destinations or implicit scratch
 destinations. A nil, foreign, or unregistered directory handle is
@@ -113,6 +117,8 @@ Code that constructs its own paths can use the trusted app-owned methods:
 
 ```go
 src, err := agent.OpenFile(ctx, "uploads/doc.pdf")
+part, err := agent.OpenFileRange(ctx, "uploads/doc.pdf", 0, 4095)
+file, err := agent.OpenSeekableFile(ctx, "uploads/doc.pdf")
 data, err := agent.ReadFile(ctx, "uploads/notes.txt")
 info, err := agent.WriteFile(ctx, "reports/q1.csv", reader, "text/csv")
 info, err := agent.StatFile(ctx, "uploads/doc.pdf")
@@ -142,6 +148,36 @@ matches `reports/q1.csv`, not `reporting/q1.csv`, and a nested declaration such 
 require a filename rather than the directory path itself. `ListDir(ctx, "", ...)`
 lists across outermost registered roots only; it never lists an undeclared app
 storage namespace.
+
+### File reads and caching
+
+Upgrade every Airlock replica to support storage snapshot validation before
+deploying this SDK. Every open resolves and authorizes the current path with
+Airlock, including local hits. Reads use immutable content IDs, so aliases and
+different runs on one Agent can reuse bytes. Replacing or deleting a path
+affects future opens. An existing reader retains its snapshot.
+
+`OpenFile` streams immediately. A complete read through EOF can populate the
+local cache; closing early, cancellation, and cache failures discard the fill.
+`OpenFileRange` and `ReadRange` use inclusive offsets, clamp the end to EOF,
+and reject starts outside the file. They use a local section on a hit and a
+ranged request on a miss, without downloading the whole file.
+
+`OpenSeekableFile` returns a `SeekableFile` (`io.Reader`, `io.ReaderAt`,
+`io.Seeker`, `io.Closer`). A miss downloads the entire file to disk before
+returning, including small files. Check `errors.Is(err, agentsdk.ErrFileCacheCapacity)`
+when a snapshot cannot fit. Close every returned reader promptly: each local
+reader pins its file and has an independent position.
+
+`agentsdk.Config.FileCache` takes an `agentsdk.FileCacheConfig`. Zero fields
+select defaults: `MaxBytes` 2 GiB, `MaxEntries` 128, `TTL` 30 minutes idle,
+and `MinBytes` 10 MiB for opportunistic fills. Negative values panic at
+construction. Limits include pending and pinned files. The Agent evicts
+least-recently-used unpinned files and skips optional fills under pressure.
+Temporary files are private to each Agent and disposable. `Agent.Close` removes
+them, deferring pinned files until their readers close.
+
+### Metadata and listing
 
 `StatPath` accepts a non-empty registered path, including an exact directory
 root. It returns `PathInfo{Path, IsDir, Size, LastModified}` without listing

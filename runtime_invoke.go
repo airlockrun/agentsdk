@@ -89,7 +89,6 @@ func (a *Agent) handleRuntimeInvoke(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), defaultTimeout)
 	defer cancel()
 	active := a.borrowRuntimeRun(ctx, req.Context)
-	defer active.cleanupScratch()
 	var executable tool.Tool
 	if selected.Path.Kind() == capability.Tool {
 		if scoped != nil {

@@ -117,16 +117,16 @@ func (r *run) transformFile(ctx context.Context, src, codecName, dst, contentTyp
 		}
 	}
 
-	return r.streamThrough(ctx, src, dstCanon, contentType, suffix, textOutput, fn)
+	return r.streamThrough(ctx, srcCanon, dstCanon, contentType, suffix, textOutput, fn)
 }
 
 // streamThrough reads src (cache-aware), pipes it through fn on a goroutine,
-// and lands the output: dstCanon set → streamed write there (+cache
-// invalidate); empty → an auto scratch path that rides back inline when the
+// and lands the output: dstCanon set → streamed write there;
+// empty → an auto scratch path that rides back inline when the
 // result is small text, else spills with a preview. The caller owns the
 // src≠dst policy (codecs reject it, edits allow in-place).
 func (r *run) streamThrough(ctx context.Context, src, dstCanon, contentType, suffix string, textOutput bool, fn streamFunc) (*transformResult, error) {
-	in, err := r.openCached(ctx, src)
+	in, err := r.agent.openSnapshot(ctx, src, nil, false)
 	if err != nil {
 		return nil, err
 	}
@@ -142,7 +142,6 @@ func (r *run) streamThrough(ctx context.Context, src, dstCanon, contentType, suf
 		if werr != nil {
 			return nil, werr
 		}
-		r.invalidateCache(dstCanon)
 		return &transformResult{savedTo: dstCanon, size: size}, nil
 	}
 

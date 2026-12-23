@@ -78,6 +78,34 @@ func TestOnStartFailsLoudly(t *testing.T) {
 	}
 }
 
+func TestFailedStartupReleasesCachedFiles(t *testing.T) {
+	a, mock, _ := storageAgent(t)
+	a.phase = agentStarting
+	mock.put("data/start", []byte("startup bytes"))
+	want := errors.New("startup failed")
+	var dir string
+	a.OnStart("hydrate", func(ctx context.Context) error {
+		file, err := a.OpenSeekableFile(ctx, "data/start")
+		if err != nil {
+			return err
+		}
+		if err := file.Close(); err != nil {
+			return err
+		}
+		dir = a.fileCache.dir
+		return want
+	})
+	if err := a.runStartHooks(t.Context()); !errors.Is(err, want) || dir == "" {
+		t.Fatalf("startup dir=%q err=%v", dir, err)
+	}
+	if err := a.closeRuntime(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) || a.phase != agentClosed {
+		t.Fatalf("after startup failure: phase=%v scratch=%v", a.phase, err)
+	}
+}
+
 func TestOnStartCompletesMaterializedRun(t *testing.T) {
 	for _, outcome := range []string{"success", "error", "panic"} {
 		t.Run(outcome, func(t *testing.T) {

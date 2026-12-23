@@ -67,9 +67,6 @@ func (r *run) hasActionErrors() bool {
 }
 
 func (r *run) completeWithCheckpoint(ctx context.Context, status, errMsg, errorKind, panicTrace string, checkpoint json.RawMessage) error {
-	// The run is terminal here (every dispatcher path funnels through this
-	// finalizer); drop the local-disk read cache before flushing.
-	r.cleanupScratch()
 	r.mu.Lock()
 	actions, logs := wire.BoundAuditActions(r.actions), wire.BoundAuditLogs(r.logs)
 	r.mu.Unlock()

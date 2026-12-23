@@ -53,11 +53,11 @@ func (a *Agent) Start(ctx context.Context) (retErr error) {
 	}
 	defer func() {
 		if recovered := recover(); recovered != nil {
-			a.cleanupFailedStart()
+			a.closeRuntime()
 			panic(recovered)
 		}
 		if retErr != nil {
-			retErr = errors.Join(retErr, a.cleanupFailedStart())
+			retErr = errors.Join(retErr, a.closeRuntime())
 		}
 	}()
 
@@ -90,16 +90,6 @@ func (a *Agent) Start(ctx context.Context) (retErr error) {
 	}
 	a.finishStart()
 	return nil
-}
-
-func (a *Agent) cleanupFailedStart() error {
-	a.stopUIChanges()
-	var err error
-	if a.db != nil && a.db.db != nil {
-		err = a.db.db.Close()
-	}
-	a.markClosed()
-	return err
 }
 
 func (a *Agent) runStartHooks(ctx context.Context) (err error) {

@@ -19847,6 +19847,8 @@ type DeveloperCheckpointInfo struct {
 	Current                  bool                   `protobuf:"varint,9,opt,name=current,proto3" json:"current,omitempty"`
 	Available                bool                   `protobuf:"varint,10,opt,name=available,proto3" json:"available,omitempty"`
 	RestoredFromCheckpointId string                 `protobuf:"bytes,11,opt,name=restored_from_checkpoint_id,json=restoredFromCheckpointId,proto3" json:"restored_from_checkpoint_id,omitempty"`
+	RequestInboxId           string                 `protobuf:"bytes,12,opt,name=request_inbox_id,json=requestInboxId,proto3" json:"request_inbox_id,omitempty"`
+	RequestExcerpt           string                 `protobuf:"bytes,13,opt,name=request_excerpt,json=requestExcerpt,proto3" json:"request_excerpt,omitempty"`
 	unknownFields            protoimpl.UnknownFields
 	sizeCache                protoimpl.SizeCache
 }
@@ -19958,6 +19960,112 @@ func (x *DeveloperCheckpointInfo) GetRestoredFromCheckpointId() string {
 	return ""
 }
 
+func (x *DeveloperCheckpointInfo) GetRequestInboxId() string {
+	if x != nil {
+		return x.RequestInboxId
+	}
+	return ""
+}
+
+func (x *DeveloperCheckpointInfo) GetRequestExcerpt() string {
+	if x != nil {
+		return x.RequestExcerpt
+	}
+	return ""
+}
+
+type DeveloperCheckpointChanges struct {
+	state                protoimpl.MessageState   `protogen:"open.v1"`
+	BaselineCheckpointId string                   `protobuf:"bytes,1,opt,name=baseline_checkpoint_id,json=baselineCheckpointId,proto3" json:"baseline_checkpoint_id,omitempty"`
+	FilesChanged         uint32                   `protobuf:"varint,2,opt,name=files_changed,json=filesChanged,proto3" json:"files_changed,omitempty"`
+	Additions            uint32                   `protobuf:"varint,3,opt,name=additions,proto3" json:"additions,omitempty"`
+	Deletions            uint32                   `protobuf:"varint,4,opt,name=deletions,proto3" json:"deletions,omitempty"`
+	Files                []*DeveloperDeployChange `protobuf:"bytes,5,rep,name=files,proto3" json:"files,omitempty"`
+	Truncated            bool                     `protobuf:"varint,6,opt,name=truncated,proto3" json:"truncated,omitempty"`
+	Unavailable          bool                     `protobuf:"varint,7,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
+}
+
+func (x *DeveloperCheckpointChanges) Reset() {
+	*x = DeveloperCheckpointChanges{}
+	mi := &file_airlock_v1_api_proto_msgTypes[294]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeveloperCheckpointChanges) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeveloperCheckpointChanges) ProtoMessage() {}
+
+func (x *DeveloperCheckpointChanges) ProtoReflect() protoreflect.Message {
+	mi := &file_airlock_v1_api_proto_msgTypes[294]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeveloperCheckpointChanges.ProtoReflect.Descriptor instead.
+func (*DeveloperCheckpointChanges) Descriptor() ([]byte, []int) {
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{294}
+}
+
+func (x *DeveloperCheckpointChanges) GetBaselineCheckpointId() string {
+	if x != nil {
+		return x.BaselineCheckpointId
+	}
+	return ""
+}
+
+func (x *DeveloperCheckpointChanges) GetFilesChanged() uint32 {
+	if x != nil {
+		return x.FilesChanged
+	}
+	return 0
+}
+
+func (x *DeveloperCheckpointChanges) GetAdditions() uint32 {
+	if x != nil {
+		return x.Additions
+	}
+	return 0
+}
+
+func (x *DeveloperCheckpointChanges) GetDeletions() uint32 {
+	if x != nil {
+		return x.Deletions
+	}
+	return 0
+}
+
+func (x *DeveloperCheckpointChanges) GetFiles() []*DeveloperDeployChange {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *DeveloperCheckpointChanges) GetTruncated() bool {
+	if x != nil {
+		return x.Truncated
+	}
+	return false
+}
+
+func (x *DeveloperCheckpointChanges) GetUnavailable() bool {
+	if x != nil {
+		return x.Unavailable
+	}
+	return false
+}
+
 type ListDeveloperCheckpointsResponse struct {
 	state                   protoimpl.MessageState          `protogen:"open.v1"`
 	Checkpoints             []*DeveloperCheckpointInfo      `protobuf:"bytes,1,rep,name=checkpoints,proto3" json:"checkpoints,omitempty"`
@@ -19972,7 +20080,7 @@ type ListDeveloperCheckpointsResponse struct {
 
 func (x *ListDeveloperCheckpointsResponse) Reset() {
 	*x = ListDeveloperCheckpointsResponse{}
-	mi := &file_airlock_v1_api_proto_msgTypes[294]
+	mi := &file_airlock_v1_api_proto_msgTypes[295]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -19984,7 +20092,7 @@ func (x *ListDeveloperCheckpointsResponse) String() string {
 func (*ListDeveloperCheckpointsResponse) ProtoMessage() {}
 
 func (x *ListDeveloperCheckpointsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[294]
+	mi := &file_airlock_v1_api_proto_msgTypes[295]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -19997,7 +20105,7 @@ func (x *ListDeveloperCheckpointsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeveloperCheckpointsResponse.ProtoReflect.Descriptor instead.
 func (*ListDeveloperCheckpointsResponse) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{294}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{295}
 }
 
 func (x *ListDeveloperCheckpointsResponse) GetCheckpoints() []*DeveloperCheckpointInfo {
@@ -20052,7 +20160,7 @@ type RenameDeveloperCheckpointRequest struct {
 
 func (x *RenameDeveloperCheckpointRequest) Reset() {
 	*x = RenameDeveloperCheckpointRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[295]
+	mi := &file_airlock_v1_api_proto_msgTypes[296]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20064,7 +20172,7 @@ func (x *RenameDeveloperCheckpointRequest) String() string {
 func (*RenameDeveloperCheckpointRequest) ProtoMessage() {}
 
 func (x *RenameDeveloperCheckpointRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[295]
+	mi := &file_airlock_v1_api_proto_msgTypes[296]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20077,7 +20185,7 @@ func (x *RenameDeveloperCheckpointRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RenameDeveloperCheckpointRequest.ProtoReflect.Descriptor instead.
 func (*RenameDeveloperCheckpointRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{295}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{296}
 }
 
 func (x *RenameDeveloperCheckpointRequest) GetName() string {
@@ -20100,7 +20208,7 @@ type RestoreDeveloperCheckpointRequest struct {
 
 func (x *RestoreDeveloperCheckpointRequest) Reset() {
 	*x = RestoreDeveloperCheckpointRequest{}
-	mi := &file_airlock_v1_api_proto_msgTypes[296]
+	mi := &file_airlock_v1_api_proto_msgTypes[297]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20112,7 +20220,7 @@ func (x *RestoreDeveloperCheckpointRequest) String() string {
 func (*RestoreDeveloperCheckpointRequest) ProtoMessage() {}
 
 func (x *RestoreDeveloperCheckpointRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[296]
+	mi := &file_airlock_v1_api_proto_msgTypes[297]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20125,7 +20233,7 @@ func (x *RestoreDeveloperCheckpointRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use RestoreDeveloperCheckpointRequest.ProtoReflect.Descriptor instead.
 func (*RestoreDeveloperCheckpointRequest) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{296}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{297}
 }
 
 func (x *RestoreDeveloperCheckpointRequest) GetRequestId() string {
@@ -20170,7 +20278,7 @@ type DeveloperCheckpointRestoreInfo struct {
 
 func (x *DeveloperCheckpointRestoreInfo) Reset() {
 	*x = DeveloperCheckpointRestoreInfo{}
-	mi := &file_airlock_v1_api_proto_msgTypes[297]
+	mi := &file_airlock_v1_api_proto_msgTypes[298]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -20182,7 +20290,7 @@ func (x *DeveloperCheckpointRestoreInfo) String() string {
 func (*DeveloperCheckpointRestoreInfo) ProtoMessage() {}
 
 func (x *DeveloperCheckpointRestoreInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_airlock_v1_api_proto_msgTypes[297]
+	mi := &file_airlock_v1_api_proto_msgTypes[298]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -20195,7 +20303,7 @@ func (x *DeveloperCheckpointRestoreInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeveloperCheckpointRestoreInfo.ProtoReflect.Descriptor instead.
 func (*DeveloperCheckpointRestoreInfo) Descriptor() ([]byte, []int) {
-	return file_airlock_v1_api_proto_rawDescGZIP(), []int{297}
+	return file_airlock_v1_api_proto_rawDescGZIP(), []int{298}
 }
 
 func (x *DeveloperCheckpointRestoreInfo) GetRequestId() string {
@@ -21924,7 +22032,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x06binary\x18\x06 \x01(\bR\x06binary\x12\x18\n" +
 	"\aomitted\x18\a \x01(\bR\aomitted\x12\x1c\n" +
 	"\ttruncated\x18\b \x01(\bR\ttruncated\x12P\n" +
-	"\x0fomission_reason\x18\t \x01(\x0e2'.airlock.v1.DeveloperDiffOmissionReasonR\x0eomissionReason\"\xb4\x03\n" +
+	"\x0fomission_reason\x18\t \x01(\x0e2'.airlock.v1.DeveloperDiffOmissionReasonR\x0eomissionReason\"\x87\x04\n" +
 	"\x17DeveloperCheckpointInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12,\n" +
 	"\x12source_revision_id\x18\x02 \x01(\tR\x10sourceRevisionId\x12\x1e\n" +
@@ -21939,7 +22047,17 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\acurrent\x18\t \x01(\bR\acurrent\x12\x1c\n" +
 	"\tavailable\x18\n" +
 	" \x01(\bR\tavailable\x12=\n" +
-	"\x1brestored_from_checkpoint_id\x18\v \x01(\tR\x18restoredFromCheckpointId\"\xfd\x02\n" +
+	"\x1brestored_from_checkpoint_id\x18\v \x01(\tR\x18restoredFromCheckpointId\x12(\n" +
+	"\x10request_inbox_id\x18\f \x01(\tR\x0erequestInboxId\x12'\n" +
+	"\x0frequest_excerpt\x18\r \x01(\tR\x0erequestExcerpt\"\xac\x02\n" +
+	"\x1aDeveloperCheckpointChanges\x124\n" +
+	"\x16baseline_checkpoint_id\x18\x01 \x01(\tR\x14baselineCheckpointId\x12#\n" +
+	"\rfiles_changed\x18\x02 \x01(\rR\ffilesChanged\x12\x1c\n" +
+	"\tadditions\x18\x03 \x01(\rR\tadditions\x12\x1c\n" +
+	"\tdeletions\x18\x04 \x01(\rR\tdeletions\x127\n" +
+	"\x05files\x18\x05 \x03(\v2!.airlock.v1.DeveloperDeployChangeR\x05files\x12\x1c\n" +
+	"\ttruncated\x18\x06 \x01(\bR\ttruncated\x12 \n" +
+	"\vunavailable\x18\a \x01(\bR\vunavailable\"\xfd\x02\n" +
 	" ListDeveloperCheckpointsResponse\x12E\n" +
 	"\vcheckpoints\x18\x01 \x03(\v2#.airlock.v1.DeveloperCheckpointInfoR\vcheckpoints\x12;\n" +
 	"\x1acurrent_source_revision_id\x18\x02 \x01(\tR\x17currentSourceRevisionId\x12-\n" +
@@ -21993,7 +22111,7 @@ func file_airlock_v1_api_proto_rawDescGZIP() []byte {
 }
 
 var file_airlock_v1_api_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_airlock_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 307)
+var file_airlock_v1_api_proto_msgTypes = make([]protoimpl.MessageInfo, 308)
 var file_airlock_v1_api_proto_goTypes = []any{
 	(AppSlugIntent)(0),                                  // 0: airlock.v1.AppSlugIntent
 	(DeveloperDiffOmissionReason)(0),                    // 1: airlock.v1.DeveloperDiffOmissionReason
@@ -22291,79 +22409,80 @@ var file_airlock_v1_api_proto_goTypes = []any{
 	(*DeveloperDeployReview)(nil),                       // 293: airlock.v1.DeveloperDeployReview
 	(*DeveloperDeployChange)(nil),                       // 294: airlock.v1.DeveloperDeployChange
 	(*DeveloperCheckpointInfo)(nil),                     // 295: airlock.v1.DeveloperCheckpointInfo
-	(*ListDeveloperCheckpointsResponse)(nil),            // 296: airlock.v1.ListDeveloperCheckpointsResponse
-	(*RenameDeveloperCheckpointRequest)(nil),            // 297: airlock.v1.RenameDeveloperCheckpointRequest
-	(*RestoreDeveloperCheckpointRequest)(nil),           // 298: airlock.v1.RestoreDeveloperCheckpointRequest
-	(*DeveloperCheckpointRestoreInfo)(nil),              // 299: airlock.v1.DeveloperCheckpointRestoreInfo
-	nil,                                                 // 300: airlock.v1.AgentModelConfig.SystemDefaultsEntry
-	nil,                                                 // 301: airlock.v1.CallDeveloperResourceRequest.HeadersEntry
-	nil,                                                 // 302: airlock.v1.CallDeveloperResourceResponse.HeadersEntry
-	nil,                                                 // 303: airlock.v1.CreateConnectionResourceRequest.AuthParamsEntry
-	nil,                                                 // 304: airlock.v1.ConnectionResourceConfiguration.AuthParamsEntry
-	nil,                                                 // 305: airlock.v1.ConfigureConnectionOAuthRequest.AuthParamsEntry
-	nil,                                                 // 306: airlock.v1.InvokeConnectionRequest.HeadersEntry
-	nil,                                                 // 307: airlock.v1.SetConnectorLabelsRequest.LabelsEntry
-	nil,                                                 // 308: airlock.v1.RequestHostShellRequest.EnvironmentEntry
-	(*timestamppb.Timestamp)(nil),                       // 309: google.protobuf.Timestamp
-	(*FileRef)(nil),                                     // 310: airlock.v1.FileRef
-	(*User)(nil),                                        // 311: airlock.v1.User
-	(*Tenant)(nil),                                      // 312: airlock.v1.Tenant
-	(*UserSession)(nil),                                 // 313: airlock.v1.UserSession
-	(*UserSummary)(nil),                                 // 314: airlock.v1.UserSummary
-	(*Provider)(nil),                                    // 315: airlock.v1.Provider
-	(*ProviderModel)(nil),                               // 316: airlock.v1.ProviderModel
-	(*ProviderModelCandidate)(nil),                      // 317: airlock.v1.ProviderModelCandidate
-	(*ProviderInfo)(nil),                                // 318: airlock.v1.ProviderInfo
-	(*ModelInfo)(nil),                                   // 319: airlock.v1.ModelInfo
-	(*AgentInfo)(nil),                                   // 320: airlock.v1.AgentInfo
-	(*ConnectionInfo)(nil),                              // 321: airlock.v1.ConnectionInfo
-	(*WebhookInfo)(nil),                                 // 322: airlock.v1.WebhookInfo
-	(*ScheduleInfo)(nil),                                // 323: airlock.v1.ScheduleInfo
-	(*RouteInfo)(nil),                                   // 324: airlock.v1.RouteInfo
-	(*AgentBuildInfo)(nil),                              // 325: airlock.v1.AgentBuildInfo
-	(*RunInfo)(nil),                                     // 326: airlock.v1.RunInfo
-	(*AgentMessageInfo)(nil),                            // 327: airlock.v1.AgentMessageInfo
-	(*ConversationInfo)(nil),                            // 328: airlock.v1.ConversationInfo
-	(*ToolInfo)(nil),                                    // 329: airlock.v1.ToolInfo
-	(*BrowserCapabilities)(nil),                         // 330: airlock.v1.BrowserCapabilities
-	(*BridgeInfo)(nil),                                  // 331: airlock.v1.BridgeInfo
-	(*ProviderCapabilityInfo)(nil),                      // 332: airlock.v1.ProviderCapabilityInfo
-	(*PlatformIdentityInfo)(nil),                        // 333: airlock.v1.PlatformIdentityInfo
-	(*FileInfo)(nil),                                    // 334: airlock.v1.FileInfo
-	(*TopicInfo)(nil),                                   // 335: airlock.v1.TopicInfo
-	(*SystemSettingsInfo)(nil),                          // 336: airlock.v1.SystemSettingsInfo
-	(*SourceBaseConflict)(nil),                          // 337: airlock.v1.SourceBaseConflict
-	(*GitCredential)(nil),                               // 338: airlock.v1.GitCredential
-	(*Passkey)(nil),                                     // 339: airlock.v1.Passkey
-	(*AgentGitConfig)(nil),                              // 340: airlock.v1.AgentGitConfig
-	(*MCPServerInfo)(nil),                               // 341: airlock.v1.MCPServerInfo
-	(*MCPStatusInfo)(nil),                               // 342: airlock.v1.MCPStatusInfo
-	(*EnvVarInfo)(nil),                                  // 343: airlock.v1.EnvVarInfo
-	(*SetupCountsInfo)(nil),                             // 344: airlock.v1.SetupCountsInfo
-	(*JobHandlerInfo)(nil),                              // 345: airlock.v1.JobHandlerInfo
-	(*JobInfo)(nil),                                     // 346: airlock.v1.JobInfo
-	(*JobAttemptInfo)(nil),                              // 347: airlock.v1.JobAttemptInfo
-	(*ConnectorActivationObservation)(nil),              // 348: airlock.v1.ConnectorActivationObservation
-	(*ResourceConfigurationComparison)(nil),             // 349: airlock.v1.ResourceConfigurationComparison
-	(*ConnectorInfo)(nil),                               // 350: airlock.v1.ConnectorInfo
-	(*HostInfo)(nil),                                    // 351: airlock.v1.HostInfo
-	(*HostManagementJobInfo)(nil),                       // 352: airlock.v1.HostManagementJobInfo
-	(*HostManagementEventInfo)(nil),                     // 353: airlock.v1.HostManagementEventInfo
-	(*ConnectorArtifactSetInfo)(nil),                    // 354: airlock.v1.ConnectorArtifactSetInfo
-	(*ConnectorArtifactVersionInfo)(nil),                // 355: airlock.v1.ConnectorArtifactVersionInfo
-	(*ConnectorTargetGroupInfo)(nil),                    // 356: airlock.v1.ConnectorTargetGroupInfo
-	(*ConnectorOrchestrationInfo)(nil),                  // 357: airlock.v1.ConnectorOrchestrationInfo
-	(*ConnectorJobInfo)(nil),                            // 358: airlock.v1.ConnectorJobInfo
+	(*DeveloperCheckpointChanges)(nil),                  // 296: airlock.v1.DeveloperCheckpointChanges
+	(*ListDeveloperCheckpointsResponse)(nil),            // 297: airlock.v1.ListDeveloperCheckpointsResponse
+	(*RenameDeveloperCheckpointRequest)(nil),            // 298: airlock.v1.RenameDeveloperCheckpointRequest
+	(*RestoreDeveloperCheckpointRequest)(nil),           // 299: airlock.v1.RestoreDeveloperCheckpointRequest
+	(*DeveloperCheckpointRestoreInfo)(nil),              // 300: airlock.v1.DeveloperCheckpointRestoreInfo
+	nil,                                                 // 301: airlock.v1.AgentModelConfig.SystemDefaultsEntry
+	nil,                                                 // 302: airlock.v1.CallDeveloperResourceRequest.HeadersEntry
+	nil,                                                 // 303: airlock.v1.CallDeveloperResourceResponse.HeadersEntry
+	nil,                                                 // 304: airlock.v1.CreateConnectionResourceRequest.AuthParamsEntry
+	nil,                                                 // 305: airlock.v1.ConnectionResourceConfiguration.AuthParamsEntry
+	nil,                                                 // 306: airlock.v1.ConfigureConnectionOAuthRequest.AuthParamsEntry
+	nil,                                                 // 307: airlock.v1.InvokeConnectionRequest.HeadersEntry
+	nil,                                                 // 308: airlock.v1.SetConnectorLabelsRequest.LabelsEntry
+	nil,                                                 // 309: airlock.v1.RequestHostShellRequest.EnvironmentEntry
+	(*timestamppb.Timestamp)(nil),                       // 310: google.protobuf.Timestamp
+	(*FileRef)(nil),                                     // 311: airlock.v1.FileRef
+	(*User)(nil),                                        // 312: airlock.v1.User
+	(*Tenant)(nil),                                      // 313: airlock.v1.Tenant
+	(*UserSession)(nil),                                 // 314: airlock.v1.UserSession
+	(*UserSummary)(nil),                                 // 315: airlock.v1.UserSummary
+	(*Provider)(nil),                                    // 316: airlock.v1.Provider
+	(*ProviderModel)(nil),                               // 317: airlock.v1.ProviderModel
+	(*ProviderModelCandidate)(nil),                      // 318: airlock.v1.ProviderModelCandidate
+	(*ProviderInfo)(nil),                                // 319: airlock.v1.ProviderInfo
+	(*ModelInfo)(nil),                                   // 320: airlock.v1.ModelInfo
+	(*AgentInfo)(nil),                                   // 321: airlock.v1.AgentInfo
+	(*ConnectionInfo)(nil),                              // 322: airlock.v1.ConnectionInfo
+	(*WebhookInfo)(nil),                                 // 323: airlock.v1.WebhookInfo
+	(*ScheduleInfo)(nil),                                // 324: airlock.v1.ScheduleInfo
+	(*RouteInfo)(nil),                                   // 325: airlock.v1.RouteInfo
+	(*AgentBuildInfo)(nil),                              // 326: airlock.v1.AgentBuildInfo
+	(*RunInfo)(nil),                                     // 327: airlock.v1.RunInfo
+	(*AgentMessageInfo)(nil),                            // 328: airlock.v1.AgentMessageInfo
+	(*ConversationInfo)(nil),                            // 329: airlock.v1.ConversationInfo
+	(*ToolInfo)(nil),                                    // 330: airlock.v1.ToolInfo
+	(*BrowserCapabilities)(nil),                         // 331: airlock.v1.BrowserCapabilities
+	(*BridgeInfo)(nil),                                  // 332: airlock.v1.BridgeInfo
+	(*ProviderCapabilityInfo)(nil),                      // 333: airlock.v1.ProviderCapabilityInfo
+	(*PlatformIdentityInfo)(nil),                        // 334: airlock.v1.PlatformIdentityInfo
+	(*FileInfo)(nil),                                    // 335: airlock.v1.FileInfo
+	(*TopicInfo)(nil),                                   // 336: airlock.v1.TopicInfo
+	(*SystemSettingsInfo)(nil),                          // 337: airlock.v1.SystemSettingsInfo
+	(*SourceBaseConflict)(nil),                          // 338: airlock.v1.SourceBaseConflict
+	(*GitCredential)(nil),                               // 339: airlock.v1.GitCredential
+	(*Passkey)(nil),                                     // 340: airlock.v1.Passkey
+	(*AgentGitConfig)(nil),                              // 341: airlock.v1.AgentGitConfig
+	(*MCPServerInfo)(nil),                               // 342: airlock.v1.MCPServerInfo
+	(*MCPStatusInfo)(nil),                               // 343: airlock.v1.MCPStatusInfo
+	(*EnvVarInfo)(nil),                                  // 344: airlock.v1.EnvVarInfo
+	(*SetupCountsInfo)(nil),                             // 345: airlock.v1.SetupCountsInfo
+	(*JobHandlerInfo)(nil),                              // 346: airlock.v1.JobHandlerInfo
+	(*JobInfo)(nil),                                     // 347: airlock.v1.JobInfo
+	(*JobAttemptInfo)(nil),                              // 348: airlock.v1.JobAttemptInfo
+	(*ConnectorActivationObservation)(nil),              // 349: airlock.v1.ConnectorActivationObservation
+	(*ResourceConfigurationComparison)(nil),             // 350: airlock.v1.ResourceConfigurationComparison
+	(*ConnectorInfo)(nil),                               // 351: airlock.v1.ConnectorInfo
+	(*HostInfo)(nil),                                    // 352: airlock.v1.HostInfo
+	(*HostManagementJobInfo)(nil),                       // 353: airlock.v1.HostManagementJobInfo
+	(*HostManagementEventInfo)(nil),                     // 354: airlock.v1.HostManagementEventInfo
+	(*ConnectorArtifactSetInfo)(nil),                    // 355: airlock.v1.ConnectorArtifactSetInfo
+	(*ConnectorArtifactVersionInfo)(nil),                // 356: airlock.v1.ConnectorArtifactVersionInfo
+	(*ConnectorTargetGroupInfo)(nil),                    // 357: airlock.v1.ConnectorTargetGroupInfo
+	(*ConnectorOrchestrationInfo)(nil),                  // 358: airlock.v1.ConnectorOrchestrationInfo
+	(*ConnectorJobInfo)(nil),                            // 359: airlock.v1.ConnectorJobInfo
 }
 var file_airlock_v1_api_proto_depIdxs = []int32{
 	2,   // 0: airlock.v1.BrowserFileInfo.location:type_name -> airlock.v1.FileLocationInfo
-	309, // 1: airlock.v1.BrowserFileInfo.last_modified:type_name -> google.protobuf.Timestamp
+	310, // 1: airlock.v1.BrowserFileInfo.last_modified:type_name -> google.protobuf.Timestamp
 	3,   // 2: airlock.v1.FileEntryInfo.file:type_name -> airlock.v1.BrowserFileInfo
 	2,   // 3: airlock.v1.FileDirectoryInfo.location:type_name -> airlock.v1.FileLocationInfo
 	6,   // 4: airlock.v1.BrowseFilesResponse.directory:type_name -> airlock.v1.FileDirectoryInfo
 	4,   // 5: airlock.v1.BrowseFilesResponse.entries:type_name -> airlock.v1.FileEntryInfo
 	5,   // 6: airlock.v1.BrowseFilesResponse.breadcrumbs:type_name -> airlock.v1.FileBreadcrumbInfo
-	310, // 7: airlock.v1.CatalogEntryInfo.file:type_name -> airlock.v1.FileRef
+	311, // 7: airlock.v1.CatalogEntryInfo.file:type_name -> airlock.v1.FileRef
 	11,  // 8: airlock.v1.CatalogAppRootInfo.entry:type_name -> airlock.v1.CatalogEntryInfo
 	12,  // 9: airlock.v1.CatalogAppRootInfo.namespace:type_name -> airlock.v1.CatalogNamespaceInfo
 	13,  // 10: airlock.v1.CatalogAppRootsResponse.roots:type_name -> airlock.v1.CatalogAppRootInfo
@@ -22373,76 +22492,76 @@ var file_airlock_v1_api_proto_depIdxs = []int32{
 	11,  // 14: airlock.v1.CatalogListResponse.entries:type_name -> airlock.v1.CatalogEntryInfo
 	11,  // 15: airlock.v1.CatalogStatResponse.entry:type_name -> airlock.v1.CatalogEntryInfo
 	19,  // 16: airlock.v1.CatalogSearchResponse.hits:type_name -> airlock.v1.CatalogSearchHit
-	310, // 17: airlock.v1.CatalogSearchHit.file:type_name -> airlock.v1.FileRef
+	311, // 17: airlock.v1.CatalogSearchHit.file:type_name -> airlock.v1.FileRef
 	21,  // 18: airlock.v1.CatalogSharesResponse.shares:type_name -> airlock.v1.CatalogShareInfo
 	11,  // 19: airlock.v1.CatalogShareInfo.entry:type_name -> airlock.v1.CatalogEntryInfo
 	12,  // 20: airlock.v1.CatalogShareInfo.namespace:type_name -> airlock.v1.CatalogNamespaceInfo
-	310, // 21: airlock.v1.CatalogReplaceFileRequest.file:type_name -> airlock.v1.FileRef
-	310, // 22: airlock.v1.CatalogSetIndexRequest.file:type_name -> airlock.v1.FileRef
+	311, // 21: airlock.v1.CatalogReplaceFileRequest.file:type_name -> airlock.v1.FileRef
+	311, // 22: airlock.v1.CatalogSetIndexRequest.file:type_name -> airlock.v1.FileRef
 	29,  // 23: airlock.v1.CatalogGrantsResponse.grants:type_name -> airlock.v1.CatalogGrantInfo
-	310, // 24: airlock.v1.CatalogConversationAttachmentInfo.file:type_name -> airlock.v1.FileRef
+	311, // 24: airlock.v1.CatalogConversationAttachmentInfo.file:type_name -> airlock.v1.FileRef
 	31,  // 25: airlock.v1.CatalogConversationAttachmentsResponse.attachments:type_name -> airlock.v1.CatalogConversationAttachmentInfo
-	311, // 26: airlock.v1.RegisterResponse.user:type_name -> airlock.v1.User
-	312, // 27: airlock.v1.RegisterResponse.tenant:type_name -> airlock.v1.Tenant
-	311, // 28: airlock.v1.LoginResponse.user:type_name -> airlock.v1.User
-	311, // 29: airlock.v1.DeviceLoginPollResponse.user:type_name -> airlock.v1.User
-	309, // 30: airlock.v1.DeviceLoginInspectResponse.expires_at:type_name -> google.protobuf.Timestamp
-	311, // 31: airlock.v1.CreateUserResponse.user:type_name -> airlock.v1.User
-	313, // 32: airlock.v1.ListUserSessionsResponse.sessions:type_name -> airlock.v1.UserSession
-	311, // 33: airlock.v1.ListUsersResponse.users:type_name -> airlock.v1.User
-	311, // 34: airlock.v1.MeResponse.user:type_name -> airlock.v1.User
-	314, // 35: airlock.v1.ListSelectableUsersResponse.users:type_name -> airlock.v1.UserSummary
-	315, // 36: airlock.v1.CreateProviderResponse.provider:type_name -> airlock.v1.Provider
-	315, // 37: airlock.v1.ListProvidersResponse.providers:type_name -> airlock.v1.Provider
-	315, // 38: airlock.v1.UpdateProviderResponse.provider:type_name -> airlock.v1.Provider
-	316, // 39: airlock.v1.ListProviderModelsResponse.models:type_name -> airlock.v1.ProviderModel
-	316, // 40: airlock.v1.ReplaceProviderModelsRequest.models:type_name -> airlock.v1.ProviderModel
-	316, // 41: airlock.v1.ReplaceProviderModelsResponse.models:type_name -> airlock.v1.ProviderModel
-	317, // 42: airlock.v1.DiscoverProviderModelsResponse.candidates:type_name -> airlock.v1.ProviderModelCandidate
-	318, // 43: airlock.v1.ListCatalogProvidersResponse.providers:type_name -> airlock.v1.ProviderInfo
-	319, // 44: airlock.v1.ListCatalogModelsResponse.models:type_name -> airlock.v1.ModelInfo
+	312, // 26: airlock.v1.RegisterResponse.user:type_name -> airlock.v1.User
+	313, // 27: airlock.v1.RegisterResponse.tenant:type_name -> airlock.v1.Tenant
+	312, // 28: airlock.v1.LoginResponse.user:type_name -> airlock.v1.User
+	312, // 29: airlock.v1.DeviceLoginPollResponse.user:type_name -> airlock.v1.User
+	310, // 30: airlock.v1.DeviceLoginInspectResponse.expires_at:type_name -> google.protobuf.Timestamp
+	312, // 31: airlock.v1.CreateUserResponse.user:type_name -> airlock.v1.User
+	314, // 32: airlock.v1.ListUserSessionsResponse.sessions:type_name -> airlock.v1.UserSession
+	312, // 33: airlock.v1.ListUsersResponse.users:type_name -> airlock.v1.User
+	312, // 34: airlock.v1.MeResponse.user:type_name -> airlock.v1.User
+	315, // 35: airlock.v1.ListSelectableUsersResponse.users:type_name -> airlock.v1.UserSummary
+	316, // 36: airlock.v1.CreateProviderResponse.provider:type_name -> airlock.v1.Provider
+	316, // 37: airlock.v1.ListProvidersResponse.providers:type_name -> airlock.v1.Provider
+	316, // 38: airlock.v1.UpdateProviderResponse.provider:type_name -> airlock.v1.Provider
+	317, // 39: airlock.v1.ListProviderModelsResponse.models:type_name -> airlock.v1.ProviderModel
+	317, // 40: airlock.v1.ReplaceProviderModelsRequest.models:type_name -> airlock.v1.ProviderModel
+	317, // 41: airlock.v1.ReplaceProviderModelsResponse.models:type_name -> airlock.v1.ProviderModel
+	318, // 42: airlock.v1.DiscoverProviderModelsResponse.candidates:type_name -> airlock.v1.ProviderModelCandidate
+	319, // 43: airlock.v1.ListCatalogProvidersResponse.providers:type_name -> airlock.v1.ProviderInfo
+	320, // 44: airlock.v1.ListCatalogModelsResponse.models:type_name -> airlock.v1.ModelInfo
 	0,   // 45: airlock.v1.CreateAgentRequest.slug_intent:type_name -> airlock.v1.AppSlugIntent
-	320, // 46: airlock.v1.CreateAgentResponse.agent:type_name -> airlock.v1.AgentInfo
-	320, // 47: airlock.v1.ListAgentsResponse.agents:type_name -> airlock.v1.AgentInfo
+	321, // 46: airlock.v1.CreateAgentResponse.agent:type_name -> airlock.v1.AgentInfo
+	321, // 47: airlock.v1.ListAgentsResponse.agents:type_name -> airlock.v1.AgentInfo
 	74,  // 48: airlock.v1.ListAgentsResponse.preview_links:type_name -> airlock.v1.WorkspacePreviewLink
-	320, // 49: airlock.v1.GetAgentDetailResponse.agent:type_name -> airlock.v1.AgentInfo
-	321, // 50: airlock.v1.GetAgentDetailResponse.connections:type_name -> airlock.v1.ConnectionInfo
-	322, // 51: airlock.v1.GetAgentDetailResponse.webhooks:type_name -> airlock.v1.WebhookInfo
-	323, // 52: airlock.v1.GetAgentDetailResponse.schedules:type_name -> airlock.v1.ScheduleInfo
-	324, // 53: airlock.v1.GetAgentDetailResponse.routes:type_name -> airlock.v1.RouteInfo
-	320, // 54: airlock.v1.UpdateAgentResponse.agent:type_name -> airlock.v1.AgentInfo
-	320, // 55: airlock.v1.CloneAgentResponse.agent:type_name -> airlock.v1.AgentInfo
-	320, // 56: airlock.v1.TransferAgentOwnershipResponse.agent:type_name -> airlock.v1.AgentInfo
+	321, // 49: airlock.v1.GetAgentDetailResponse.agent:type_name -> airlock.v1.AgentInfo
+	322, // 50: airlock.v1.GetAgentDetailResponse.connections:type_name -> airlock.v1.ConnectionInfo
+	323, // 51: airlock.v1.GetAgentDetailResponse.webhooks:type_name -> airlock.v1.WebhookInfo
+	324, // 52: airlock.v1.GetAgentDetailResponse.schedules:type_name -> airlock.v1.ScheduleInfo
+	325, // 53: airlock.v1.GetAgentDetailResponse.routes:type_name -> airlock.v1.RouteInfo
+	321, // 54: airlock.v1.UpdateAgentResponse.agent:type_name -> airlock.v1.AgentInfo
+	321, // 55: airlock.v1.CloneAgentResponse.agent:type_name -> airlock.v1.AgentInfo
+	321, // 56: airlock.v1.TransferAgentOwnershipResponse.agent:type_name -> airlock.v1.AgentInfo
 	84,  // 57: airlock.v1.AgentModelConfig.slots:type_name -> airlock.v1.ModelSlotInfo
-	300, // 58: airlock.v1.AgentModelConfig.system_defaults:type_name -> airlock.v1.AgentModelConfig.SystemDefaultsEntry
+	301, // 58: airlock.v1.AgentModelConfig.system_defaults:type_name -> airlock.v1.AgentModelConfig.SystemDefaultsEntry
 	85,  // 59: airlock.v1.GetAgentModelConfigResponse.config:type_name -> airlock.v1.AgentModelConfig
 	85,  // 60: airlock.v1.UpdateAgentModelConfigRequest.config:type_name -> airlock.v1.AgentModelConfig
 	85,  // 61: airlock.v1.UpdateAgentModelConfigResponse.config:type_name -> airlock.v1.AgentModelConfig
-	325, // 62: airlock.v1.ListAgentBuildsResponse.builds:type_name -> airlock.v1.AgentBuildInfo
-	325, // 63: airlock.v1.GetAgentBuildResponse.build:type_name -> airlock.v1.AgentBuildInfo
-	326, // 64: airlock.v1.ListRunsResponse.runs:type_name -> airlock.v1.RunInfo
-	326, // 65: airlock.v1.GetRunResponse.run:type_name -> airlock.v1.RunInfo
-	327, // 66: airlock.v1.GetRunResponse.messages:type_name -> airlock.v1.AgentMessageInfo
-	328, // 67: airlock.v1.CreateConversationResponse.conversation:type_name -> airlock.v1.ConversationInfo
-	328, // 68: airlock.v1.ListConversationsResponse.conversations:type_name -> airlock.v1.ConversationInfo
-	309, // 69: airlock.v1.ConversationFeedItem.updated_at:type_name -> google.protobuf.Timestamp
+	326, // 62: airlock.v1.ListAgentBuildsResponse.builds:type_name -> airlock.v1.AgentBuildInfo
+	326, // 63: airlock.v1.GetAgentBuildResponse.build:type_name -> airlock.v1.AgentBuildInfo
+	327, // 64: airlock.v1.ListRunsResponse.runs:type_name -> airlock.v1.RunInfo
+	327, // 65: airlock.v1.GetRunResponse.run:type_name -> airlock.v1.RunInfo
+	328, // 66: airlock.v1.GetRunResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	329, // 67: airlock.v1.CreateConversationResponse.conversation:type_name -> airlock.v1.ConversationInfo
+	329, // 68: airlock.v1.ListConversationsResponse.conversations:type_name -> airlock.v1.ConversationInfo
+	310, // 69: airlock.v1.ConversationFeedItem.updated_at:type_name -> google.protobuf.Timestamp
 	97,  // 70: airlock.v1.ListConversationFeedResponse.items:type_name -> airlock.v1.ConversationFeedItem
-	328, // 71: airlock.v1.GetConversationResponse.conversation:type_name -> airlock.v1.ConversationInfo
-	327, // 72: airlock.v1.GetConversationResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	329, // 71: airlock.v1.GetConversationResponse.conversation:type_name -> airlock.v1.ConversationInfo
+	328, // 72: airlock.v1.GetConversationResponse.messages:type_name -> airlock.v1.AgentMessageInfo
 	101, // 73: airlock.v1.GetConversationResponse.pending_confirmation:type_name -> airlock.v1.PendingConfirmation
-	327, // 74: airlock.v1.PaginatedMessagesResponse.messages:type_name -> airlock.v1.AgentMessageInfo
-	309, // 75: airlock.v1.PendingConfirmation.created_at:type_name -> google.protobuf.Timestamp
+	328, // 74: airlock.v1.PaginatedMessagesResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	310, // 75: airlock.v1.PendingConfirmation.created_at:type_name -> google.protobuf.Timestamp
 	101, // 76: airlock.v1.LinkedDeveloperPermission.confirmation:type_name -> airlock.v1.PendingConfirmation
-	309, // 77: airlock.v1.LinkedDeveloperPermission.valid_until:type_name -> google.protobuf.Timestamp
+	310, // 77: airlock.v1.LinkedDeveloperPermission.valid_until:type_name -> google.protobuf.Timestamp
 	113, // 78: airlock.v1.LinkedDeveloperPermission.question:type_name -> airlock.v1.PendingQuestion
 	104, // 79: airlock.v1.ListDeveloperPermissionsResponse.permissions:type_name -> airlock.v1.LinkedDeveloperPermission
-	309, // 80: airlock.v1.ListDeveloperPermissionsResponse.observed_at:type_name -> google.protobuf.Timestamp
+	310, // 80: airlock.v1.ListDeveloperPermissionsResponse.observed_at:type_name -> google.protobuf.Timestamp
 	114, // 81: airlock.v1.ResolveLinkedDeveloperPermissionRequest.answers:type_name -> airlock.v1.QuestionAnswer
 	101, // 82: airlock.v1.DeveloperPermissionDecision.confirmation:type_name -> airlock.v1.PendingConfirmation
 	101, // 83: airlock.v1.DeveloperSessionInfo.pending_confirmation:type_name -> airlock.v1.PendingConfirmation
-	309, // 84: airlock.v1.DeveloperSessionInfo.created_at:type_name -> google.protobuf.Timestamp
-	309, // 85: airlock.v1.DeveloperSessionInfo.updated_at:type_name -> google.protobuf.Timestamp
-	309, // 86: airlock.v1.DeveloperSessionInfo.closed_at:type_name -> google.protobuf.Timestamp
+	310, // 84: airlock.v1.DeveloperSessionInfo.created_at:type_name -> google.protobuf.Timestamp
+	310, // 85: airlock.v1.DeveloperSessionInfo.updated_at:type_name -> google.protobuf.Timestamp
+	310, // 86: airlock.v1.DeveloperSessionInfo.closed_at:type_name -> google.protobuf.Timestamp
 	115, // 87: airlock.v1.DeveloperSessionInfo.preview:type_name -> airlock.v1.DeveloperPreviewInfo
 	113, // 88: airlock.v1.DeveloperSessionInfo.pending_question:type_name -> airlock.v1.PendingQuestion
 	113, // 89: airlock.v1.DeveloperSessionInfo.answered_questions:type_name -> airlock.v1.PendingQuestion
@@ -22453,81 +22572,81 @@ var file_airlock_v1_api_proto_depIdxs = []int32{
 	112, // 94: airlock.v1.PendingQuestion.questions:type_name -> airlock.v1.QuestionInfo
 	114, // 95: airlock.v1.PendingQuestion.answers:type_name -> airlock.v1.QuestionAnswer
 	108, // 96: airlock.v1.LaunchDeveloperPreviewResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
-	310, // 97: airlock.v1.CreateDeveloperSessionRequest.files:type_name -> airlock.v1.FileRef
+	311, // 97: airlock.v1.CreateDeveloperSessionRequest.files:type_name -> airlock.v1.FileRef
 	108, // 98: airlock.v1.CreateDeveloperSessionResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
 	108, // 99: airlock.v1.GetDeveloperSessionResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
-	327, // 100: airlock.v1.GetDeveloperSessionResponse.messages:type_name -> airlock.v1.AgentMessageInfo
-	310, // 101: airlock.v1.SendDeveloperSessionMessageRequest.files:type_name -> airlock.v1.FileRef
+	328, // 100: airlock.v1.GetDeveloperSessionResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	311, // 101: airlock.v1.SendDeveloperSessionMessageRequest.files:type_name -> airlock.v1.FileRef
 	108, // 102: airlock.v1.SendDeveloperSessionMessageResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
-	327, // 103: airlock.v1.SendDeveloperSessionMessageResponse.message:type_name -> airlock.v1.AgentMessageInfo
-	310, // 104: airlock.v1.DeveloperAttachmentInfo.file:type_name -> airlock.v1.FileRef
+	328, // 103: airlock.v1.SendDeveloperSessionMessageResponse.message:type_name -> airlock.v1.AgentMessageInfo
+	311, // 104: airlock.v1.DeveloperAttachmentInfo.file:type_name -> airlock.v1.FileRef
 	124, // 105: airlock.v1.ListDeveloperAttachmentsResponse.attachments:type_name -> airlock.v1.DeveloperAttachmentInfo
 	114, // 106: airlock.v1.AnswerDeveloperSessionQuestionRequest.answers:type_name -> airlock.v1.QuestionAnswer
 	108, // 107: airlock.v1.AnswerDeveloperSessionQuestionResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
 	108, // 108: airlock.v1.ResolveDeveloperSessionConfirmationResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
 	108, // 109: airlock.v1.CloseDeveloperSessionResponse.session:type_name -> airlock.v1.DeveloperSessionInfo
-	309, // 110: airlock.v1.DeveloperResourceRequestInfo.created_at:type_name -> google.protobuf.Timestamp
-	309, // 111: airlock.v1.DeveloperResourceRequestInfo.updated_at:type_name -> google.protobuf.Timestamp
+	310, // 110: airlock.v1.DeveloperResourceRequestInfo.created_at:type_name -> google.protobuf.Timestamp
+	310, // 111: airlock.v1.DeveloperResourceRequestInfo.updated_at:type_name -> google.protobuf.Timestamp
 	131, // 112: airlock.v1.CreateDeveloperResourceRequestResponse.request:type_name -> airlock.v1.DeveloperResourceRequestInfo
 	131, // 113: airlock.v1.ListDeveloperResourceRequestsResponse.requests:type_name -> airlock.v1.DeveloperResourceRequestInfo
 	131, // 114: airlock.v1.BindDeveloperResourceRequestResponse.request:type_name -> airlock.v1.DeveloperResourceRequestInfo
-	301, // 115: airlock.v1.CallDeveloperResourceRequest.headers:type_name -> airlock.v1.CallDeveloperResourceRequest.HeadersEntry
-	302, // 116: airlock.v1.CallDeveloperResourceResponse.headers:type_name -> airlock.v1.CallDeveloperResourceResponse.HeadersEntry
-	322, // 117: airlock.v1.ListWebhooksResponse.webhooks:type_name -> airlock.v1.WebhookInfo
-	323, // 118: airlock.v1.ListSchedulesResponse.schedules:type_name -> airlock.v1.ScheduleInfo
-	329, // 119: airlock.v1.ListToolsResponse.tools:type_name -> airlock.v1.ToolInfo
-	309, // 120: airlock.v1.AgentMemberInfo.created_at:type_name -> google.protobuf.Timestamp
+	302, // 115: airlock.v1.CallDeveloperResourceRequest.headers:type_name -> airlock.v1.CallDeveloperResourceRequest.HeadersEntry
+	303, // 116: airlock.v1.CallDeveloperResourceResponse.headers:type_name -> airlock.v1.CallDeveloperResourceResponse.HeadersEntry
+	323, // 117: airlock.v1.ListWebhooksResponse.webhooks:type_name -> airlock.v1.WebhookInfo
+	324, // 118: airlock.v1.ListSchedulesResponse.schedules:type_name -> airlock.v1.ScheduleInfo
+	330, // 119: airlock.v1.ListToolsResponse.tools:type_name -> airlock.v1.ToolInfo
+	310, // 120: airlock.v1.AgentMemberInfo.created_at:type_name -> google.protobuf.Timestamp
 	143, // 121: airlock.v1.ListAgentMembersResponse.members:type_name -> airlock.v1.AgentMemberInfo
-	321, // 122: airlock.v1.ListConnectionsResponse.connections:type_name -> airlock.v1.ConnectionInfo
-	309, // 123: airlock.v1.CredentialStatusResponse.token_expires_at:type_name -> google.protobuf.Timestamp
-	330, // 124: airlock.v1.BridgeMiniApp.browser_capabilities:type_name -> airlock.v1.BrowserCapabilities
+	322, // 122: airlock.v1.ListConnectionsResponse.connections:type_name -> airlock.v1.ConnectionInfo
+	310, // 123: airlock.v1.CredentialStatusResponse.token_expires_at:type_name -> google.protobuf.Timestamp
+	331, // 124: airlock.v1.BridgeMiniApp.browser_capabilities:type_name -> airlock.v1.BrowserCapabilities
 	159, // 125: airlock.v1.BridgeMiniAppsResponse.apps:type_name -> airlock.v1.BridgeMiniApp
-	331, // 126: airlock.v1.ListBridgesResponse.bridges:type_name -> airlock.v1.BridgeInfo
+	332, // 126: airlock.v1.ListBridgesResponse.bridges:type_name -> airlock.v1.BridgeInfo
 	157, // 127: airlock.v1.ListBridgesResponse.platforms:type_name -> airlock.v1.BridgePlatform
-	332, // 128: airlock.v1.ListCapabilitiesResponse.providers:type_name -> airlock.v1.ProviderCapabilityInfo
-	333, // 129: airlock.v1.ListPlatformIdentitiesResponse.identities:type_name -> airlock.v1.PlatformIdentityInfo
-	334, // 130: airlock.v1.ListFilesResponse.files:type_name -> airlock.v1.FileInfo
-	335, // 131: airlock.v1.ListTopicsResponse.topics:type_name -> airlock.v1.TopicInfo
-	336, // 132: airlock.v1.GetSystemSettingsResponse.settings:type_name -> airlock.v1.SystemSettingsInfo
-	336, // 133: airlock.v1.UpdateSystemSettingsRequest.settings:type_name -> airlock.v1.SystemSettingsInfo
-	336, // 134: airlock.v1.UpdateSystemSettingsResponse.settings:type_name -> airlock.v1.SystemSettingsInfo
+	333, // 128: airlock.v1.ListCapabilitiesResponse.providers:type_name -> airlock.v1.ProviderCapabilityInfo
+	334, // 129: airlock.v1.ListPlatformIdentitiesResponse.identities:type_name -> airlock.v1.PlatformIdentityInfo
+	335, // 130: airlock.v1.ListFilesResponse.files:type_name -> airlock.v1.FileInfo
+	336, // 131: airlock.v1.ListTopicsResponse.topics:type_name -> airlock.v1.TopicInfo
+	337, // 132: airlock.v1.GetSystemSettingsResponse.settings:type_name -> airlock.v1.SystemSettingsInfo
+	337, // 133: airlock.v1.UpdateSystemSettingsRequest.settings:type_name -> airlock.v1.SystemSettingsInfo
+	337, // 134: airlock.v1.UpdateSystemSettingsResponse.settings:type_name -> airlock.v1.SystemSettingsInfo
 	198, // 135: airlock.v1.ErrorResponse.queue:type_name -> airlock.v1.JobQueueOccupancy
-	337, // 136: airlock.v1.ErrorResponse.source_base_conflict:type_name -> airlock.v1.SourceBaseConflict
-	338, // 137: airlock.v1.ListGitCredentialsResponse.credentials:type_name -> airlock.v1.GitCredential
-	339, // 138: airlock.v1.ListPasskeysResponse.passkeys:type_name -> airlock.v1.Passkey
-	339, // 139: airlock.v1.RegisterPasskeyResponse.passkey:type_name -> airlock.v1.Passkey
-	340, // 140: airlock.v1.ConnectAgentGitResponse.config:type_name -> airlock.v1.AgentGitConfig
-	340, // 141: airlock.v1.GetAgentGitConfigResponse.config:type_name -> airlock.v1.AgentGitConfig
-	341, // 142: airlock.v1.ListMCPServersResponse.mcp_servers:type_name -> airlock.v1.MCPServerInfo
-	342, // 143: airlock.v1.MCPCredentialStatusResponse.status:type_name -> airlock.v1.MCPStatusInfo
-	309, // 144: airlock.v1.MCPMemberCredentialInfo.created_at:type_name -> google.protobuf.Timestamp
-	309, // 145: airlock.v1.MCPMemberCredentialInfo.last_used_at:type_name -> google.protobuf.Timestamp
-	309, // 146: airlock.v1.MCPMemberCredentialInfo.revoked_at:type_name -> google.protobuf.Timestamp
+	338, // 136: airlock.v1.ErrorResponse.source_base_conflict:type_name -> airlock.v1.SourceBaseConflict
+	339, // 137: airlock.v1.ListGitCredentialsResponse.credentials:type_name -> airlock.v1.GitCredential
+	340, // 138: airlock.v1.ListPasskeysResponse.passkeys:type_name -> airlock.v1.Passkey
+	340, // 139: airlock.v1.RegisterPasskeyResponse.passkey:type_name -> airlock.v1.Passkey
+	341, // 140: airlock.v1.ConnectAgentGitResponse.config:type_name -> airlock.v1.AgentGitConfig
+	341, // 141: airlock.v1.GetAgentGitConfigResponse.config:type_name -> airlock.v1.AgentGitConfig
+	342, // 142: airlock.v1.ListMCPServersResponse.mcp_servers:type_name -> airlock.v1.MCPServerInfo
+	343, // 143: airlock.v1.MCPCredentialStatusResponse.status:type_name -> airlock.v1.MCPStatusInfo
+	310, // 144: airlock.v1.MCPMemberCredentialInfo.created_at:type_name -> google.protobuf.Timestamp
+	310, // 145: airlock.v1.MCPMemberCredentialInfo.last_used_at:type_name -> google.protobuf.Timestamp
+	310, // 146: airlock.v1.MCPMemberCredentialInfo.revoked_at:type_name -> google.protobuf.Timestamp
 	182, // 147: airlock.v1.ListMCPMemberCredentialsResponse.credentials:type_name -> airlock.v1.MCPMemberCredentialInfo
 	182, // 148: airlock.v1.MCPMemberCredentialResponse.credential:type_name -> airlock.v1.MCPMemberCredentialInfo
-	309, // 149: airlock.v1.MCPCredentialModeAuditEntry.occurred_at:type_name -> google.protobuf.Timestamp
+	310, // 149: airlock.v1.MCPCredentialModeAuditEntry.occurred_at:type_name -> google.protobuf.Timestamp
 	188, // 150: airlock.v1.ListMCPCredentialModeAuditResponse.entries:type_name -> airlock.v1.MCPCredentialModeAuditEntry
-	343, // 151: airlock.v1.ListEnvVarsResponse.env_vars:type_name -> airlock.v1.EnvVarInfo
-	344, // 152: airlock.v1.ConnectionSetupStatusResponse.counts:type_name -> airlock.v1.SetupCountsInfo
-	345, // 153: airlock.v1.ListJobHandlersResponse.handlers:type_name -> airlock.v1.JobHandlerInfo
-	346, // 154: airlock.v1.ListJobsResponse.jobs:type_name -> airlock.v1.JobInfo
+	344, // 151: airlock.v1.ListEnvVarsResponse.env_vars:type_name -> airlock.v1.EnvVarInfo
+	345, // 152: airlock.v1.ConnectionSetupStatusResponse.counts:type_name -> airlock.v1.SetupCountsInfo
+	346, // 153: airlock.v1.ListJobHandlersResponse.handlers:type_name -> airlock.v1.JobHandlerInfo
+	347, // 154: airlock.v1.ListJobsResponse.jobs:type_name -> airlock.v1.JobInfo
 	198, // 155: airlock.v1.ListJobsResponse.queue:type_name -> airlock.v1.JobQueueOccupancy
-	346, // 156: airlock.v1.GetJobResponse.job:type_name -> airlock.v1.JobInfo
-	347, // 157: airlock.v1.GetJobResponse.attempts:type_name -> airlock.v1.JobAttemptInfo
-	346, // 158: airlock.v1.RetryJobResponse.job:type_name -> airlock.v1.JobInfo
+	347, // 156: airlock.v1.GetJobResponse.job:type_name -> airlock.v1.JobInfo
+	348, // 157: airlock.v1.GetJobResponse.attempts:type_name -> airlock.v1.JobAttemptInfo
+	347, // 158: airlock.v1.RetryJobResponse.job:type_name -> airlock.v1.JobInfo
 	202, // 159: airlock.v1.ListModelGrantsResponse.grants:type_name -> airlock.v1.ModelGrantInfo
 	205, // 160: airlock.v1.ListAllowedModelsResponse.models:type_name -> airlock.v1.AllowedModel
-	309, // 161: airlock.v1.OwnedResourceInfo.created_at:type_name -> google.protobuf.Timestamp
-	309, // 162: airlock.v1.OwnedResourceInfo.last_used_at:type_name -> google.protobuf.Timestamp
+	310, // 161: airlock.v1.OwnedResourceInfo.created_at:type_name -> google.protobuf.Timestamp
+	310, // 162: airlock.v1.OwnedResourceInfo.last_used_at:type_name -> google.protobuf.Timestamp
 	208, // 163: airlock.v1.OwnedResourceInfo.connector_status:type_name -> airlock.v1.ConnectorResourceStatusInfo
-	309, // 164: airlock.v1.ConnectorResourceStatusInfo.last_heartbeat_at:type_name -> google.protobuf.Timestamp
-	348, // 165: airlock.v1.ConnectorResourceStatusInfo.activation:type_name -> airlock.v1.ConnectorActivationObservation
+	310, // 164: airlock.v1.ConnectorResourceStatusInfo.last_heartbeat_at:type_name -> google.protobuf.Timestamp
+	349, // 165: airlock.v1.ConnectorResourceStatusInfo.activation:type_name -> airlock.v1.ConnectorActivationObservation
 	207, // 166: airlock.v1.ListOwnedResourcesResponse.resources:type_name -> airlock.v1.OwnedResourceInfo
-	303, // 167: airlock.v1.CreateConnectionResourceRequest.auth_params:type_name -> airlock.v1.CreateConnectionResourceRequest.AuthParamsEntry
-	304, // 168: airlock.v1.ConnectionResourceConfiguration.auth_params:type_name -> airlock.v1.ConnectionResourceConfiguration.AuthParamsEntry
-	305, // 169: airlock.v1.ConfigureConnectionOAuthRequest.auth_params:type_name -> airlock.v1.ConfigureConnectionOAuthRequest.AuthParamsEntry
+	304, // 167: airlock.v1.CreateConnectionResourceRequest.auth_params:type_name -> airlock.v1.CreateConnectionResourceRequest.AuthParamsEntry
+	305, // 168: airlock.v1.ConnectionResourceConfiguration.auth_params:type_name -> airlock.v1.ConnectionResourceConfiguration.AuthParamsEntry
+	306, // 169: airlock.v1.ConfigureConnectionOAuthRequest.auth_params:type_name -> airlock.v1.ConfigureConnectionOAuthRequest.AuthParamsEntry
 	225, // 170: airlock.v1.ListResourceConsumersResponse.consumers:type_name -> airlock.v1.ResourceConsumerInfo
-	309, // 171: airlock.v1.ResourceGrantInfo.created_at:type_name -> google.protobuf.Timestamp
+	310, // 171: airlock.v1.ResourceGrantInfo.created_at:type_name -> google.protobuf.Timestamp
 	227, // 172: airlock.v1.ListResourceGrantsResponse.grants:type_name -> airlock.v1.ResourceGrantInfo
 	231, // 173: airlock.v1.GetUsageResponse.summary:type_name -> airlock.v1.UsageSummary
 	232, // 174: airlock.v1.GetUsageResponse.by_agent:type_name -> airlock.v1.UsageByAgent
@@ -22537,55 +22656,56 @@ var file_airlock_v1_api_proto_depIdxs = []int32{
 	237, // 178: airlock.v1.NeedInfo.connector_required_directories:type_name -> airlock.v1.ConnectorNeedDirectoryInfo
 	238, // 179: airlock.v1.ListNeedsResponse.needs:type_name -> airlock.v1.NeedInfo
 	240, // 180: airlock.v1.ListIntegrationsResponse.integrations:type_name -> airlock.v1.IntegrationInfo
-	306, // 181: airlock.v1.InvokeConnectionRequest.headers:type_name -> airlock.v1.InvokeConnectionRequest.HeadersEntry
+	307, // 181: airlock.v1.InvokeConnectionRequest.headers:type_name -> airlock.v1.InvokeConnectionRequest.HeadersEntry
 	242, // 182: airlock.v1.InvokeConnectionResponse.headers:type_name -> airlock.v1.IntegrationHTTPHeader
 	245, // 183: airlock.v1.ListIntegrationMCPToolsResponse.tools:type_name -> airlock.v1.IntegrationMCPTool
 	248, // 184: airlock.v1.InvokeMCPToolResponse.content:type_name -> airlock.v1.IntegrationMCPContent
-	349, // 185: airlock.v1.CandidateInfo.compatibility:type_name -> airlock.v1.ResourceConfigurationComparison
-	329, // 186: airlock.v1.CandidateInfo.native_tools:type_name -> airlock.v1.ToolInfo
+	350, // 185: airlock.v1.CandidateInfo.compatibility:type_name -> airlock.v1.ResourceConfigurationComparison
+	330, // 186: airlock.v1.CandidateInfo.native_tools:type_name -> airlock.v1.ToolInfo
 	250, // 187: airlock.v1.ListCandidatesResponse.candidates:type_name -> airlock.v1.CandidateInfo
-	350, // 188: airlock.v1.ListConnectorsResponse.connectors:type_name -> airlock.v1.ConnectorInfo
-	350, // 189: airlock.v1.GetConnectorResponse.connector:type_name -> airlock.v1.ConnectorInfo
+	351, // 188: airlock.v1.ListConnectorsResponse.connectors:type_name -> airlock.v1.ConnectorInfo
+	351, // 189: airlock.v1.GetConnectorResponse.connector:type_name -> airlock.v1.ConnectorInfo
 	259, // 190: airlock.v1.GetConnectorResponse.grants:type_name -> airlock.v1.ConnectorResourceGrantInfo
 	225, // 191: airlock.v1.GetConnectorResponse.consumers:type_name -> airlock.v1.ResourceConsumerInfo
-	307, // 192: airlock.v1.SetConnectorLabelsRequest.labels:type_name -> airlock.v1.SetConnectorLabelsRequest.LabelsEntry
-	351, // 193: airlock.v1.ListHostsResponse.hosts:type_name -> airlock.v1.HostInfo
-	351, // 194: airlock.v1.GetHostResponse.host:type_name -> airlock.v1.HostInfo
-	350, // 195: airlock.v1.GetHostResponse.connectors:type_name -> airlock.v1.ConnectorInfo
-	352, // 196: airlock.v1.GetHostResponse.management_jobs:type_name -> airlock.v1.HostManagementJobInfo
-	309, // 197: airlock.v1.HostEnrollmentInfo.expires_at:type_name -> google.protobuf.Timestamp
-	308, // 198: airlock.v1.RequestHostShellRequest.environment:type_name -> airlock.v1.RequestHostShellRequest.EnvironmentEntry
-	352, // 199: airlock.v1.HostManagementJobResponse.job:type_name -> airlock.v1.HostManagementJobInfo
-	352, // 200: airlock.v1.GetHostManagementJobResponse.job:type_name -> airlock.v1.HostManagementJobInfo
-	353, // 201: airlock.v1.GetHostManagementJobResponse.events:type_name -> airlock.v1.HostManagementEventInfo
-	354, // 202: airlock.v1.ListConnectorArtifactsResponse.artifact_sets:type_name -> airlock.v1.ConnectorArtifactSetInfo
-	355, // 203: airlock.v1.ListConnectorArtifactsResponse.versions:type_name -> airlock.v1.ConnectorArtifactVersionInfo
-	309, // 204: airlock.v1.DownloadConnectorArtifactResponse.expires_at:type_name -> google.protobuf.Timestamp
-	356, // 205: airlock.v1.ListConnectorTargetGroupsResponse.groups:type_name -> airlock.v1.ConnectorTargetGroupInfo
-	356, // 206: airlock.v1.ConnectorTargetGroupCandidateInfo.group:type_name -> airlock.v1.ConnectorTargetGroupInfo
+	308, // 192: airlock.v1.SetConnectorLabelsRequest.labels:type_name -> airlock.v1.SetConnectorLabelsRequest.LabelsEntry
+	352, // 193: airlock.v1.ListHostsResponse.hosts:type_name -> airlock.v1.HostInfo
+	352, // 194: airlock.v1.GetHostResponse.host:type_name -> airlock.v1.HostInfo
+	351, // 195: airlock.v1.GetHostResponse.connectors:type_name -> airlock.v1.ConnectorInfo
+	353, // 196: airlock.v1.GetHostResponse.management_jobs:type_name -> airlock.v1.HostManagementJobInfo
+	310, // 197: airlock.v1.HostEnrollmentInfo.expires_at:type_name -> google.protobuf.Timestamp
+	309, // 198: airlock.v1.RequestHostShellRequest.environment:type_name -> airlock.v1.RequestHostShellRequest.EnvironmentEntry
+	353, // 199: airlock.v1.HostManagementJobResponse.job:type_name -> airlock.v1.HostManagementJobInfo
+	353, // 200: airlock.v1.GetHostManagementJobResponse.job:type_name -> airlock.v1.HostManagementJobInfo
+	354, // 201: airlock.v1.GetHostManagementJobResponse.events:type_name -> airlock.v1.HostManagementEventInfo
+	355, // 202: airlock.v1.ListConnectorArtifactsResponse.artifact_sets:type_name -> airlock.v1.ConnectorArtifactSetInfo
+	356, // 203: airlock.v1.ListConnectorArtifactsResponse.versions:type_name -> airlock.v1.ConnectorArtifactVersionInfo
+	310, // 204: airlock.v1.DownloadConnectorArtifactResponse.expires_at:type_name -> google.protobuf.Timestamp
+	357, // 205: airlock.v1.ListConnectorTargetGroupsResponse.groups:type_name -> airlock.v1.ConnectorTargetGroupInfo
+	357, // 206: airlock.v1.ConnectorTargetGroupCandidateInfo.group:type_name -> airlock.v1.ConnectorTargetGroupInfo
 	280, // 207: airlock.v1.ListConnectorTargetGroupCandidatesResponse.candidates:type_name -> airlock.v1.ConnectorTargetGroupCandidateInfo
-	309, // 208: airlock.v1.CreateConnectorOrchestrationRequest.deadline_at:type_name -> google.protobuf.Timestamp
-	357, // 209: airlock.v1.ConnectorOrchestrationResponse.orchestration:type_name -> airlock.v1.ConnectorOrchestrationInfo
-	358, // 210: airlock.v1.ConnectorOrchestrationResponse.jobs:type_name -> airlock.v1.ConnectorJobInfo
+	310, // 208: airlock.v1.CreateConnectorOrchestrationRequest.deadline_at:type_name -> google.protobuf.Timestamp
+	358, // 209: airlock.v1.ConnectorOrchestrationResponse.orchestration:type_name -> airlock.v1.ConnectorOrchestrationInfo
+	359, // 210: airlock.v1.ConnectorOrchestrationResponse.jobs:type_name -> airlock.v1.ConnectorJobInfo
 	4,   // 211: airlock.v1.FileSidebarResponse.entries:type_name -> airlock.v1.FileEntryInfo
-	326, // 212: airlock.v1.RunHistoryEntry.run:type_name -> airlock.v1.RunInfo
+	327, // 212: airlock.v1.RunHistoryEntry.run:type_name -> airlock.v1.RunInfo
 	288, // 213: airlock.v1.ListRunHistoryResponse.entries:type_name -> airlock.v1.RunHistoryEntry
 	288, // 214: airlock.v1.GetRunHistoryResponse.entry:type_name -> airlock.v1.RunHistoryEntry
 	290, // 215: airlock.v1.GetRunHistoryResponse.models:type_name -> airlock.v1.RunHistoryModel
-	327, // 216: airlock.v1.GetRunHistoryResponse.messages:type_name -> airlock.v1.AgentMessageInfo
+	328, // 216: airlock.v1.GetRunHistoryResponse.messages:type_name -> airlock.v1.AgentMessageInfo
 	288, // 217: airlock.v1.GetRunHistoryResponse.ancestors:type_name -> airlock.v1.RunHistoryEntry
 	109, // 218: airlock.v1.DeveloperDeployReview.state:type_name -> airlock.v1.DeveloperProductionReleaseState
 	294, // 219: airlock.v1.DeveloperDeployReview.changes:type_name -> airlock.v1.DeveloperDeployChange
 	1,   // 220: airlock.v1.DeveloperDeployChange.omission_reason:type_name -> airlock.v1.DeveloperDiffOmissionReason
-	309, // 221: airlock.v1.DeveloperCheckpointInfo.published_at:type_name -> google.protobuf.Timestamp
-	295, // 222: airlock.v1.ListDeveloperCheckpointsResponse.checkpoints:type_name -> airlock.v1.DeveloperCheckpointInfo
-	299, // 223: airlock.v1.ListDeveloperCheckpointsResponse.pending_restore:type_name -> airlock.v1.DeveloperCheckpointRestoreInfo
-	86,  // 224: airlock.v1.AgentModelConfig.SystemDefaultsEntry.value:type_name -> airlock.v1.ModelRef
-	225, // [225:225] is the sub-list for method output_type
-	225, // [225:225] is the sub-list for method input_type
-	225, // [225:225] is the sub-list for extension type_name
-	225, // [225:225] is the sub-list for extension extendee
-	0,   // [0:225] is the sub-list for field type_name
+	310, // 221: airlock.v1.DeveloperCheckpointInfo.published_at:type_name -> google.protobuf.Timestamp
+	294, // 222: airlock.v1.DeveloperCheckpointChanges.files:type_name -> airlock.v1.DeveloperDeployChange
+	295, // 223: airlock.v1.ListDeveloperCheckpointsResponse.checkpoints:type_name -> airlock.v1.DeveloperCheckpointInfo
+	300, // 224: airlock.v1.ListDeveloperCheckpointsResponse.pending_restore:type_name -> airlock.v1.DeveloperCheckpointRestoreInfo
+	86,  // 225: airlock.v1.AgentModelConfig.SystemDefaultsEntry.value:type_name -> airlock.v1.ModelRef
+	226, // [226:226] is the sub-list for method output_type
+	226, // [226:226] is the sub-list for method input_type
+	226, // [226:226] is the sub-list for extension type_name
+	226, // [226:226] is the sub-list for extension extendee
+	0,   // [0:226] is the sub-list for field type_name
 }
 
 func init() { file_airlock_v1_api_proto_init() }
@@ -22613,14 +22733,14 @@ func file_airlock_v1_api_proto_init() {
 	file_airlock_v1_api_proto_msgTypes[231].OneofWrappers = []any{}
 	file_airlock_v1_api_proto_msgTypes[232].OneofWrappers = []any{}
 	file_airlock_v1_api_proto_msgTypes[288].OneofWrappers = []any{}
-	file_airlock_v1_api_proto_msgTypes[295].OneofWrappers = []any{}
+	file_airlock_v1_api_proto_msgTypes[296].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_airlock_v1_api_proto_rawDesc), len(file_airlock_v1_api_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   307,
+			NumMessages:   308,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

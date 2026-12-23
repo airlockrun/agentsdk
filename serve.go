@@ -52,7 +52,7 @@ func (a *Agent) Serve() {
 	}
 	defer func() {
 		if err := a.Close(); err != nil {
-			agentLogger().Warn("close database", zap.Error(err))
+			agentLogger().Warn("close agent", zap.Error(err))
 		}
 	}()
 
