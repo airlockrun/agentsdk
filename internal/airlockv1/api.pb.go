@@ -13684,6 +13684,7 @@ type MCPResourceConfiguration struct {
 	OauthRegistrationMethod string                 `protobuf:"bytes,17,opt,name=oauth_registration_method,json=oauthRegistrationMethod,proto3" json:"oauth_registration_method,omitempty"` // manual | cimd | dcr; empty before registration
 	UseProxy                bool                   `protobuf:"varint,18,opt,name=use_proxy,json=useProxy,proto3" json:"use_proxy,omitempty"`
 	ProxyAvailable          bool                   `protobuf:"varint,19,opt,name=proxy_available,json=proxyAvailable,proto3" json:"proxy_available,omitempty"`
+	VerifiedScopes          []string               `protobuf:"bytes,20,rep,name=verified_scopes,json=verifiedScopes,proto3" json:"verified_scopes,omitempty"`
 	unknownFields           protoimpl.UnknownFields
 	sizeCache               protoimpl.SizeCache
 }
@@ -13849,6 +13850,13 @@ func (x *MCPResourceConfiguration) GetProxyAvailable() bool {
 		return x.ProxyAvailable
 	}
 	return false
+}
+
+func (x *MCPResourceConfiguration) GetVerifiedScopes() []string {
+	if x != nil {
+		return x.VerifiedScopes
+	}
+	return nil
 }
 
 type ConfigureMCPOAuthRequest struct {
@@ -14128,6 +14136,7 @@ type ConnectionResourceConfiguration struct {
 	CanTransfer        bool                   `protobuf:"varint,17,opt,name=can_transfer,json=canTransfer,proto3" json:"can_transfer,omitempty"`
 	UseProxy           bool                   `protobuf:"varint,18,opt,name=use_proxy,json=useProxy,proto3" json:"use_proxy,omitempty"`
 	ProxyAvailable     bool                   `protobuf:"varint,19,opt,name=proxy_available,json=proxyAvailable,proto3" json:"proxy_available,omitempty"`
+	VerifiedScopes     []string               `protobuf:"bytes,20,rep,name=verified_scopes,json=verifiedScopes,proto3" json:"verified_scopes,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -14293,6 +14302,13 @@ func (x *ConnectionResourceConfiguration) GetProxyAvailable() bool {
 		return x.ProxyAvailable
 	}
 	return false
+}
+
+func (x *ConnectionResourceConfiguration) GetVerifiedScopes() []string {
+	if x != nil {
+		return x.VerifiedScopes
+	}
+	return nil
 }
 
 type ConnectionOAuthMetadataResponse struct {
@@ -19620,6 +19636,7 @@ type DeveloperDeployReview struct {
 	Truncated             bool                             `protobuf:"varint,8,opt,name=truncated,proto3" json:"truncated,omitempty"` // incomplete change list
 	Relationship          string                           `protobuf:"bytes,9,opt,name=relationship,proto3" json:"relationship,omitempty"`
 	ExclusionsUnavailable bool                             `protobuf:"varint,10,opt,name=exclusions_unavailable,json=exclusionsUnavailable,proto3" json:"exclusions_unavailable,omitempty"` // An empty list does not establish that nothing was excluded.
+	PreviewCommitSubject  string                           `protobuf:"bytes,11,opt,name=preview_commit_subject,json=previewCommitSubject,proto3" json:"preview_commit_subject,omitempty"`   // Exact tested commit subject, empty when unsuitable for production.
 	unknownFields         protoimpl.UnknownFields
 	sizeCache             protoimpl.SizeCache
 }
@@ -19722,6 +19739,13 @@ func (x *DeveloperDeployReview) GetExclusionsUnavailable() bool {
 		return x.ExclusionsUnavailable
 	}
 	return false
+}
+
+func (x *DeveloperDeployReview) GetPreviewCommitSubject() string {
+	if x != nil {
+		return x.PreviewCommitSubject
+	}
+	return ""
 }
 
 type DeveloperDeployChange struct {
@@ -21449,7 +21473,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"_use_proxy\"?\n" +
 	"\x19CreateMCPResourceResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
-	"\x04slug\x18\x02 \x01(\tR\x04slug\"\xa8\x05\n" +
+	"\x04slug\x18\x02 \x01(\tR\x04slug\"\xd1\x05\n" +
 	"\x18MCPResourceConfiguration\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x10\n" +
@@ -21473,7 +21497,8 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\fcan_transfer\x18\x10 \x01(\bR\vcanTransfer\x12:\n" +
 	"\x19oauth_registration_method\x18\x11 \x01(\tR\x17oauthRegistrationMethod\x12\x1b\n" +
 	"\tuse_proxy\x18\x12 \x01(\bR\buseProxy\x12'\n" +
-	"\x0fproxy_available\x18\x13 \x01(\bR\x0eproxyAvailable\"\xe0\x02\n" +
+	"\x0fproxy_available\x18\x13 \x01(\bR\x0eproxyAvailable\x12'\n" +
+	"\x0fverified_scopes\x18\x14 \x03(\tR\x0everifiedScopes\"\xe0\x02\n" +
 	"\x18ConfigureMCPOAuthRequest\x12\x19\n" +
 	"\bauth_url\x18\x01 \x01(\tR\aauthUrl\x12\x1b\n" +
 	"\ttoken_url\x18\x02 \x01(\tR\btokenUrl\x12\x1b\n" +
@@ -21506,7 +21531,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\f\n" +
 	"\n" +
-	"_use_proxy\"\x99\x06\n" +
+	"_use_proxy\"\xc2\x06\n" +
 	"\x1fConnectionResourceConfiguration\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12\x19\n" +
@@ -21531,7 +21556,8 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"canConnect\x12!\n" +
 	"\fcan_transfer\x18\x11 \x01(\bR\vcanTransfer\x12\x1b\n" +
 	"\tuse_proxy\x18\x12 \x01(\bR\buseProxy\x12'\n" +
-	"\x0fproxy_available\x18\x13 \x01(\bR\x0eproxyAvailable\x1a=\n" +
+	"\x0fproxy_available\x18\x13 \x01(\bR\x0eproxyAvailable\x12'\n" +
+	"\x0fverified_scopes\x18\x14 \x03(\tR\x0everifiedScopes\x1a=\n" +
 	"\x0fAuthParamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"O\n" +
@@ -22008,7 +22034,7 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\x11display_truncated\x18\x04 \x01(\bR\x10displayTruncated\x12+\n" +
 	"\x11capture_truncated\x18\x05 \x01(\bR\x10captureTruncated\x12!\n" +
 	"\fcontent_type\x18\x06 \x01(\tR\vcontentType\x12\x1a\n" +
-	"\bredacted\x18\a \x01(\bR\bredacted\"\xf6\x03\n" +
+	"\bredacted\x18\a \x01(\bR\bredacted\"\xac\x04\n" +
 	"\x15DeveloperDeployReview\x12A\n" +
 	"\x05state\x18\x01 \x01(\v2+.airlock.v1.DeveloperProductionReleaseStateR\x05state\x124\n" +
 	"\x16production_revision_id\x18\x02 \x01(\tR\x14productionRevisionId\x126\n" +
@@ -22022,7 +22048,8 @@ const file_airlock_v1_api_proto_rawDesc = "" +
 	"\ttruncated\x18\b \x01(\bR\ttruncated\x12\"\n" +
 	"\frelationship\x18\t \x01(\tR\frelationship\x125\n" +
 	"\x16exclusions_unavailable\x18\n" +
-	" \x01(\bR\x15exclusionsUnavailable\"\xab\x02\n" +
+	" \x01(\bR\x15exclusionsUnavailable\x124\n" +
+	"\x16preview_commit_subject\x18\v \x01(\tR\x14previewCommitSubject\"\xab\x02\n" +
 	"\x15DeveloperDeployChange\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x19\n" +

@@ -3117,12 +3117,15 @@ type ConnectionInfo struct {
 	// Human-readable health warnings for an authorized-but-fragile
 	// connection (e.g. no refresh token, or an expired token). Empty when
 	// healthy; the UI shows a (!) indicator when non-empty.
-	Warnings        []string `protobuf:"bytes,11,rep,name=warnings,proto3" json:"warnings,omitempty"`
-	CredentialMode  string   `protobuf:"bytes,12,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`       // shared | per_user
-	CanAuthorize    bool     `protobuf:"varint,13,opt,name=can_authorize,json=canAuthorize,proto3" json:"can_authorize,omitempty"`            // current caller may authorize this need's account
-	HasOauthDefault bool     `protobuf:"varint,14,opt,name=has_oauth_default,json=hasOauthDefault,proto3" json:"has_oauth_default,omitempty"` // manual registration available for a new resource
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	Warnings                   []string `protobuf:"bytes,11,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	CredentialMode             string   `protobuf:"bytes,12,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`       // shared | per_user
+	CanAuthorize               bool     `protobuf:"varint,13,opt,name=can_authorize,json=canAuthorize,proto3" json:"can_authorize,omitempty"`            // current caller may authorize this need's account
+	HasOauthDefault            bool     `protobuf:"varint,14,opt,name=has_oauth_default,json=hasOauthDefault,proto3" json:"has_oauth_default,omitempty"` // manual registration available for a new resource
+	RequiredScopes             []string `protobuf:"bytes,15,rep,name=required_scopes,json=requiredScopes,proto3" json:"required_scopes,omitempty"`
+	MissingScopes              []string `protobuf:"bytes,16,rep,name=missing_scopes,json=missingScopes,proto3" json:"missing_scopes,omitempty"`                                           // required scopes without verified coverage
+	AuthorizationRequiresMatch bool     `protobuf:"varint,17,opt,name=authorization_requires_match,json=authorizationRequiresMatch,proto3" json:"authorization_requires_match,omitempty"` // accepted binding differs from the shape required for consent
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *ConnectionInfo) Reset() {
@@ -3249,6 +3252,27 @@ func (x *ConnectionInfo) GetCanAuthorize() bool {
 func (x *ConnectionInfo) GetHasOauthDefault() bool {
 	if x != nil {
 		return x.HasOauthDefault
+	}
+	return false
+}
+
+func (x *ConnectionInfo) GetRequiredScopes() []string {
+	if x != nil {
+		return x.RequiredScopes
+	}
+	return nil
+}
+
+func (x *ConnectionInfo) GetMissingScopes() []string {
+	if x != nil {
+		return x.MissingScopes
+	}
+	return nil
+}
+
+func (x *ConnectionInfo) GetAuthorizationRequiresMatch() bool {
+	if x != nil {
+		return x.AuthorizationRequiresMatch
 	}
 	return false
 }
@@ -4961,23 +4985,26 @@ func (x *AgentGitConfig) GetConnectionState() string {
 // MCPServerInfo is one row from ListMCPServers — agent-declared MCP
 // servers with their authorization status and live tool count.
 type MCPServerInfo struct {
-	state           protoimpl.MessageState `protogen:"open.v1"`
-	Id              string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Slug            string                 `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
-	Name            string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
-	Url             string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
-	AuthMode        string                 `protobuf:"bytes,5,opt,name=auth_mode,json=authMode,proto3" json:"auth_mode,omitempty"`
-	Authorized      bool                   `protobuf:"varint,6,opt,name=authorized,proto3" json:"authorized,omitempty"`
-	HasOauthApp     bool                   `protobuf:"varint,7,opt,name=has_oauth_app,json=hasOauthApp,proto3" json:"has_oauth_app,omitempty"`
-	ToolCount       int32                  `protobuf:"varint,8,opt,name=tool_count,json=toolCount,proto3" json:"tool_count,omitempty"`
-	AuthUrl         string                 `protobuf:"bytes,9,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"` // airlock-hosted URL the operator visits to authorize; empty for non-interactive auth modes
-	TokenExpiresAt  *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=token_expires_at,json=tokenExpiresAt,proto3" json:"token_expires_at,omitempty"`
-	LastSyncedAt    *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_synced_at,json=lastSyncedAt,proto3" json:"last_synced_at,omitempty"`
-	CredentialMode  string                 `protobuf:"bytes,12,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`
-	CanAuthorize    bool                   `protobuf:"varint,13,opt,name=can_authorize,json=canAuthorize,proto3" json:"can_authorize,omitempty"`
-	HasOauthDefault bool                   `protobuf:"varint,14,opt,name=has_oauth_default,json=hasOauthDefault,proto3" json:"has_oauth_default,omitempty"` // manual registration available for a new resource
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	state                      protoimpl.MessageState `protogen:"open.v1"`
+	Id                         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Slug                       string                 `protobuf:"bytes,2,opt,name=slug,proto3" json:"slug,omitempty"`
+	Name                       string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	Url                        string                 `protobuf:"bytes,4,opt,name=url,proto3" json:"url,omitempty"`
+	AuthMode                   string                 `protobuf:"bytes,5,opt,name=auth_mode,json=authMode,proto3" json:"auth_mode,omitempty"`
+	Authorized                 bool                   `protobuf:"varint,6,opt,name=authorized,proto3" json:"authorized,omitempty"`
+	HasOauthApp                bool                   `protobuf:"varint,7,opt,name=has_oauth_app,json=hasOauthApp,proto3" json:"has_oauth_app,omitempty"`
+	ToolCount                  int32                  `protobuf:"varint,8,opt,name=tool_count,json=toolCount,proto3" json:"tool_count,omitempty"`
+	AuthUrl                    string                 `protobuf:"bytes,9,opt,name=auth_url,json=authUrl,proto3" json:"auth_url,omitempty"` // airlock-hosted URL the operator visits to authorize; empty for non-interactive auth modes
+	TokenExpiresAt             *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=token_expires_at,json=tokenExpiresAt,proto3" json:"token_expires_at,omitempty"`
+	LastSyncedAt               *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=last_synced_at,json=lastSyncedAt,proto3" json:"last_synced_at,omitempty"`
+	CredentialMode             string                 `protobuf:"bytes,12,opt,name=credential_mode,json=credentialMode,proto3" json:"credential_mode,omitempty"`
+	CanAuthorize               bool                   `protobuf:"varint,13,opt,name=can_authorize,json=canAuthorize,proto3" json:"can_authorize,omitempty"`
+	HasOauthDefault            bool                   `protobuf:"varint,14,opt,name=has_oauth_default,json=hasOauthDefault,proto3" json:"has_oauth_default,omitempty"` // manual registration available for a new resource
+	RequiredScopes             []string               `protobuf:"bytes,15,rep,name=required_scopes,json=requiredScopes,proto3" json:"required_scopes,omitempty"`
+	MissingScopes              []string               `protobuf:"bytes,16,rep,name=missing_scopes,json=missingScopes,proto3" json:"missing_scopes,omitempty"`                                           // required scopes without verified coverage
+	AuthorizationRequiresMatch bool                   `protobuf:"varint,17,opt,name=authorization_requires_match,json=authorizationRequiresMatch,proto3" json:"authorization_requires_match,omitempty"` // accepted binding differs from the shape required for consent
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *MCPServerInfo) Reset() {
@@ -5104,6 +5131,27 @@ func (x *MCPServerInfo) GetCanAuthorize() bool {
 func (x *MCPServerInfo) GetHasOauthDefault() bool {
 	if x != nil {
 		return x.HasOauthDefault
+	}
+	return false
+}
+
+func (x *MCPServerInfo) GetRequiredScopes() []string {
+	if x != nil {
+		return x.RequiredScopes
+	}
+	return nil
+}
+
+func (x *MCPServerInfo) GetMissingScopes() []string {
+	if x != nil {
+		return x.MissingScopes
+	}
+	return nil
+}
+
+func (x *MCPServerInfo) GetAuthorizationRequiresMatch() bool {
+	if x != nil {
+		return x.AuthorizationRequiresMatch
 	}
 	return false
 }
@@ -8743,7 +8791,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x06method\x18\x03 \x01(\tR\x06method\x12\x16\n" +
 	"\x06access\x18\x04 \x01(\tR\x06access\x12 \n" +
 	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x18\n" +
-	"\alogging\x18\a \x01(\tR\aloggingJ\x04\b\x06\x10\a\"\xf1\x03\n" +
+	"\alogging\x18\a \x01(\tR\aloggingJ\x04\b\x06\x10\a\"\x83\x05\n" +
 	"\x0eConnectionInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x12\n" +
@@ -8761,7 +8809,10 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\bwarnings\x18\v \x03(\tR\bwarnings\x12'\n" +
 	"\x0fcredential_mode\x18\f \x01(\tR\x0ecredentialMode\x12#\n" +
 	"\rcan_authorize\x18\r \x01(\bR\fcanAuthorize\x12*\n" +
-	"\x11has_oauth_default\x18\x0e \x01(\bR\x0fhasOauthDefault\"\xe4\x03\n" +
+	"\x11has_oauth_default\x18\x0e \x01(\bR\x0fhasOauthDefault\x12'\n" +
+	"\x0frequired_scopes\x18\x0f \x03(\tR\x0erequiredScopes\x12%\n" +
+	"\x0emissing_scopes\x18\x10 \x03(\tR\rmissingScopes\x12@\n" +
+	"\x1cauthorization_requires_match\x18\x11 \x01(\bR\x1aauthorizationRequiresMatch\"\xe4\x03\n" +
 	"\n" +
 	"BridgeInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
@@ -8934,7 +8985,7 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x0flast_synced_ref\x18\b \x01(\tR\rlastSyncedRef\x12\x19\n" +
 	"\bgit_mode\x18\t \x01(\tR\agitMode\x12)\n" +
 	"\x10connection_state\x18\n" +
-	" \x01(\tR\x0fconnectionState\"\xf6\x03\n" +
+	" \x01(\tR\x0fconnectionState\"\x88\x05\n" +
 	"\rMCPServerInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04slug\x18\x02 \x01(\tR\x04slug\x12\x12\n" +
@@ -8953,7 +9004,10 @@ const file_airlock_v1_types_proto_rawDesc = "" +
 	"\x0elast_synced_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\flastSyncedAt\x12'\n" +
 	"\x0fcredential_mode\x18\f \x01(\tR\x0ecredentialMode\x12#\n" +
 	"\rcan_authorize\x18\r \x01(\bR\fcanAuthorize\x12*\n" +
-	"\x11has_oauth_default\x18\x0e \x01(\bR\x0fhasOauthDefault\"t\n" +
+	"\x11has_oauth_default\x18\x0e \x01(\bR\x0fhasOauthDefault\x12'\n" +
+	"\x0frequired_scopes\x18\x0f \x03(\tR\x0erequiredScopes\x12%\n" +
+	"\x0emissing_scopes\x18\x10 \x03(\tR\rmissingScopes\x12@\n" +
+	"\x1cauthorization_requires_match\x18\x11 \x01(\bR\x1aauthorizationRequiresMatch\"t\n" +
 	"\rMCPStatusInfo\x12\x12\n" +
 	"\x04slug\x18\x01 \x01(\tR\x04slug\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x1b\n" +

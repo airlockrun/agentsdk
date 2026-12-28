@@ -17,12 +17,12 @@ func TestConnectionHandleProxy(t *testing.T) {
 
 	gmail := &ConnectionHandle{slug: "gmail", agent: a}
 	_ = run // run not needed for handle methods
-	result, err := gmail.Request(context.Background(), RequestOpts{Path: "/messages"})
+	result, err := RequestJSON[map[string]string](t.Context(), gmail, RequestOpts{Path: "/messages"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result) == 0 {
-		t.Fatal("expected non-empty response")
+	if result["status"] != "ok" {
+		t.Fatal("expected successful proxy response")
 	}
 
 	reqs := mock.RequestsByPath("/api/agent/proxy/gmail")

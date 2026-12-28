@@ -164,6 +164,7 @@ package spotify
 
 import (
     "context"
+    "encoding/json"
     "net/url"
 
     "github.com/airlockrun/agentsdk"
@@ -181,7 +182,7 @@ func NewService(connection *agentsdk.ConnectionHandle) *Service {
 }
 
 func (s *Service) SearchTracks(ctx context.Context, in SearchIn) (SearchOut, error) {
-    body, err := s.connection.Request(ctx, agentsdk.RequestOpts{
+    body, err := agentsdk.RequestJSON[json.RawMessage](ctx, s.connection, agentsdk.RequestOpts{
         Path: "/v1/search?type=track&q=" + url.QueryEscape(in.Query),
     })
     if err != nil {
@@ -227,7 +228,7 @@ func (t *Tools) SearchTracks(ctx context.Context, in SearchIn) (SearchOut, error
 - `RegisterConnection` returns `*ConnectionHandle`; use it for all API calls.
 - `newAgent` injects handles into services and services into consumers, then
   registers bound receiver methods.
-- `handle.Request(ctx, agentsdk.RequestOpts{Path: ...})` returns raw bytes.
+- `agentsdk.RequestJSON[T](ctx, handle, opts)` checks status and decodes JSON.
   `RequestOpts.Method` defaults to `"GET"`; `Body` auto-encodes (struct → JSON,
   `[]byte`/`string` as-is, `nil` → no body); `Headers` is an optional
   `map[string]string`. Airlock injects credentials.
@@ -475,20 +476,19 @@ spotify := agent.RegisterConnection(&agentsdk.Connection{
     BindingMode:   agentsdk.BindingPerUser,
 })
 
-// Simple GET — Method defaults to "GET"
-body, err := spotify.Request(ctx, agentsdk.RequestOpts{Path: "/v1/me/player"})
-
-// POST/PUT with a body
-spotify.Request(ctx, agentsdk.RequestOpts{
-    Method: "PUT", Path: "/v1/me/player", Body: myStruct,
-})
-
-// Per-call headers (User-Agent override, conditional fetches, etc.)
-spotify.Request(ctx, agentsdk.RequestOpts{
-    Path:    "/v1/me/player",
-    Headers: map[string]string{"If-None-Match": etag},
-})
+// Method defaults to GET.
+getPlayer := func(ctx context.Context) (Playback, error) {
+    state, err := agentsdk.RequestJSON[Playback](ctx, spotify, agentsdk.RequestOpts{Path: "/v1/me/player"})
+    var e *agentsdk.ConnectionHTTPError
+    if errors.As(err, &e) {
+        agent.Logger(ctx).Error("Could not read Spotify playback state",
+            zap.Int("status", e.StatusCode), zap.String("source", string(e.Source)))
+    }
+    return state, err
+}
 ```
+
+For safe app-specific log reasons, see [Go connection errors](reference/integrations.md#go-connection-errors).
 
 **`AuthMode`:** `ConnectionAuthOAuth`, `ConnectionAuthToken`,
 `ConnectionAuthNone`.
@@ -543,7 +543,7 @@ if err != nil {
 ```
 
 `MCPHandle.CallTool` returns `*AuthRequiredError` for unauthorized servers,
-same as `ConnectionHandle.Request` — detect it with the same two-value
+same as `ConnectionHandle.Do` — detect it with the same two-value
 `agentsdk.IsAuthRequired(err)` pattern.
 
 `MCP.BindingMode` is required with auth and ignored for `MCPAuthNone`.
@@ -756,16 +756,22 @@ Authorization returns `*AuthRequiredError`; upstream 402 does not. Check
 with two-value `agentsdk.IsAuthRequired(err)`:
 
 ```go
-resp, err := conn.Request(ctx, agentsdk.RequestOpts{Path: "/v1/me/playlists"})
+resp, err := conn.Do(ctx, agentsdk.RequestOpts{Path: "/v1/me/playlists"})
 if err != nil {
     if ae, ok := agentsdk.IsAuthRequired(err); ok {
         return fmt.Errorf("authorize at %s", ae.AuthURL)
     }
     return err
 }
+defer resp.Body.Close()
+if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+    return fmt.Errorf("playlists: HTTP %d", resp.StatusCode)
+}
+return json.NewDecoder(resp.Body).Decode(&playlists)
 ```
 
-Other non-2xx responses return `*ConnectionHTTPError`; see
+`Do` returns a live `*http.Response` even for upstream non-2xx. Other host
+or unidentified non-2xx return `*ConnectionHTTPError`; see
 `/libs/agentsdk/reference/integrations.md`.
 
 ## Calling LLMs from agent code (agentsdk wrappers)

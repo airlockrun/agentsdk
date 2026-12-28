@@ -71,6 +71,7 @@ func newMock(models map[string]stream.Model) (*Mock, string) {
 
 	mux.HandleFunc("POST /api/agent/proxy/{slug}", func(w http.ResponseWriter, r *http.Request) {
 		m.record(r)
+		w.Header().Set(wire.ConnectionResponseSourceHeader, string(wire.ConnectionResponseSourceUpstream))
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
 	})

@@ -14,6 +14,45 @@ require a validated content reference. Servers without this support cannot
 serve reads to this SDK. The upgraded server accepts unconditional GETs from
 older apps. See [file reads and caching](reference/files.md#file-reads-and-caching).
 
+## v0.18.0
+
+**Go connection calls.** Replace `ConnectionHandle.Request` and
+`ConnectionHandle.RequestStream` in application code, interfaces, and mocks.
+Review every call, including `_, err := conn.Request(ctx, opts)` and calls
+that discard both results. A mechanical rename to `Do` can leak bodies and
+report failed mutations as successes.
+
+- Use `agentsdk.RequestJSON[T](ctx, conn, opts)` for small JSON responses.
+  It closes the body, returns `*agentsdk.ConnectionHTTPError` for upstream
+  non-2xx, returns zero `T` for empty success, and caps success at 20 MiB.
+- For raw bytes, streams, headers, or status-only operations, use
+  `conn.Do(ctx, opts)`. Replace `*agentsdk.ConnectionResponse` with
+  `*http.Response` and `resp.Headers` with `resp.Header`. Handle `err` first,
+  then close `resp.Body` on every path and check `resp.StatusCode` before
+  treating the operation as successful. Scope the close to each iteration
+  in loops. Stream or bound reads according to the application's needs.
+
+```go
+func submit(ctx context.Context, conn *agentsdk.ConnectionHandle, opts agentsdk.RequestOpts) error {
+    resp, err := conn.Do(ctx, opts)
+    if err != nil {
+        return err
+    }
+    defer resp.Body.Close()
+    if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+        return fmt.Errorf("submit: HTTP %d", resp.StatusCode)
+    }
+    return nil
+}
+```
+
+Move upstream error handling from `errors.As` to the status branch for `Do`.
+Only identified upstream failures arrive as responses. Keep handling host
+authorization with `agentsdk.IsAuthRequired`, host and unidentified failures
+with `errors.As`, and deadlines with `errors.Is`. Editors updating apps should
+review success and failure paths in wrappers and tests, including side effects
+after a discarded result. See [connection errors](reference/integrations.md#go-connection-errors).
+
 ## v0.17.0
 
 **App directories.** `RegisterDirectory` panics for `Development` and its
