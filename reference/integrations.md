@@ -180,53 +180,82 @@ Connection and MCP results are capped at 20 MiB.
 
 ## Go connection response bodies
 
-Use `ConnectionHandle.Request` and `RequestJSON` for small JSON-like API
-responses. Both buffer the complete body in agent memory and enforce a 20 MiB
-total-byte limit. `RequestJSON` does not stream JSON items.
+Use `agentsdk.RequestJSON[T](ctx, conn, opts)` for small JSON responses. It
+checks for 2xx, closes the body, and decodes a buffered success into `T`.
+An empty success returns zero `T`; over 20 MiB returns `agentsdk.ErrOutputTooLarge`.
 
-Choose `RequestStream` before issuing a request when the response is a download,
-will be processed as a file, may exceed 20 MiB, or has an unknown length. Do not
-try `Request` first and fall back to a second streaming request: repeating a
-request can duplicate a mutation or return different data. Close the returned
-body, then use a streaming parser or `io.Copy` to a local `os.CreateTemp` file.
+Use `conn.Do(ctx, opts)` for raw data, headers, status-only calls, or downloads.
+It returns a live `*http.Response`. After checking `err`, defer `resp.Body.Close()`
+even when ignoring the body. Check `resp.StatusCode` before processing data.
+Read headers from `resp.Header`. The SDK does not follow proxy redirects;
+`resp.Request` is nil to keep the authenticated proxy request private.
+Choose streaming up front: repeating a request can duplicate a mutation or
+return different data. Use a streaming parser or `io.Copy` to a local `os.CreateTemp` file.
 Seek the file back to the start before reading it in-process. Close it before an
 external program opens its path, and arrange immediate deferred cleanup while
 handling cleanup failures that matter to the operation. A local temporary file
 is a processing cache, not durable Airlock file storage.
 
-Successful native connection responses stream through Airlock without a fixed
+Native connection responses stream through `Do` without an SDK
 response-size limit. The host's 30-second outbound network deadline still
-applies. Request bodies remain bounded, and non-2xx responses retain only the
-bounded SDK error preview described below. JavaScript and MCP calls keep their
+applies. Request bodies remain bounded. JavaScript and MCP calls keep their
 separate buffered limits.
 
 ## Go connection errors
 
-`ConnectionHandle.Request`, `RequestStream`, and `RequestJSON` preserve non-2xx
-responses as `*agentsdk.ConnectionHTTPError`. Use `errors.As`, not error-string
-parsing:
+`Do` returns identified upstream non-2xx responses with a nil error.
+`RequestJSON` converts those responses to `*agentsdk.ConnectionHTTPError`.
+Both return errors for host failures and unidentified non-2xx responses.
+For example, suppose a booking API returns HTTP 422 with
+`{"code":"slot_taken"}`. Map only known codes to fixed explanations. Never
+log the raw error, response body, provider text, or credentials.
 
 ```go
-var httpErr *agentsdk.ConnectionHTTPError
-if errors.As(err, &httpErr) {
-    if httpErr.Source == agentsdk.ConnectionErrorSourceUpstream && httpErr.StatusCode == 422 {
-        // Inspect httpErr.Body for the API's domain validation response.
+reserve := func(ctx context.Context, booking Booking) error {
+    resp, err := bookings.Do(ctx, agentsdk.RequestOpts{
+        Method: "POST", Path: "/reservations", Body: booking,
+    })
+    if err != nil {
+        var e *agentsdk.ConnectionHTTPError
+        if errors.As(err, &e) {
+            agent.Logger(ctx).Error("Could not reach booking service",
+                zap.Int("status", e.StatusCode), zap.String("source", string(e.Source)))
+        }
+        return err
     }
-    return err
+    defer resp.Body.Close()
+    if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+        return nil
+    }
+
+    reason := "Reservation request failed"
+    if resp.StatusCode == 422 {
+        const limit = agentsdk.MaxConnectionErrorBodyBytes
+        body, readErr := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+        var detail struct {
+            Code string `json:"code"`
+        }
+        if readErr == nil && len(body) <= limit &&
+            json.Unmarshal(body, &detail) == nil && detail.Code == "slot_taken" {
+            reason = "The selected time slot is already booked"
+        }
+    }
+    agent.Logger(ctx).Error(reason,
+        zap.Int("status", resp.StatusCode), zap.String("source", "upstream"))
+    return fmt.Errorf("%s: HTTP %d", reason, resp.StatusCode)
 }
 ```
 
-`Source` is `host`, `upstream`, or `unknown`. `unknown` means the host did not
+`ConnectionHTTPError.Source` is `host`, `upstream`, or `unknown`. `unknown` means the host did not
 send the trusted response discriminator, including hosts that do not implement
 structured connection errors. `Code` is populated only for host errors such as
 `not_bound`, `forbidden`, `invalid_request`, `gateway`, and `gateway_timeout`.
-An upstream 401, 402, 403, 422, or 5xx remains an upstream
-`ConnectionHTTPError`; only an explicit host `authorization_required` response
+Only an explicit host `authorization_required` response
 becomes `*agentsdk.AuthRequiredError`.
 
-`Body` preserves up to 4096 bytes for domain details, with `BodyTruncated`
+`ConnectionHTTPError.Body` preserves up to 4096 bytes for domain details, with `BodyTruncated`
 reporting overflow. `Error()` never includes `Body`, so ordinary logs do not
-expose response data. Successful responses retain their upstream status,
+expose response data. `Do` responses retain their upstream status,
 headers, and body; the internal discriminator header is not exposed.
 
 Status alone does not establish retry or idempotency safety, and the SDK does

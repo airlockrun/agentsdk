@@ -116,7 +116,7 @@ func (a *Agent) RegisterTopic(t *Topic) *TopicHandle {
 //	gmail := agent.RegisterConnection(&agentsdk.Connection{
 //	    Slug: "gmail", Name: "Gmail", BaseURL: "https://gmail.googleapis.com", BindingMode: agentsdk.BindingPerUser, ...,
 //	})
-//	body, err := gmail.Request(ctx, agentsdk.RequestOpts{Path: "/messages"})
+//	messages, err := agentsdk.RequestJSON[MessageList](ctx, gmail, agentsdk.RequestOpts{Path: "/messages"})
 func (a *Agent) RegisterConnection(c *Connection) *ConnectionHandle {
 	done := a.beginRegistration("RegisterConnection")
 	defer done()

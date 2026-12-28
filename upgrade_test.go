@@ -37,6 +37,10 @@ func TestUpgradeInstructions(t *testing.T) {
 		{name: "search migration target excluded", from: "0.9.0", to: "0.9.1", wantEmpty: true},
 		{name: "search migration source excluded", from: "0.10.0", to: "0.10.1", wantEmpty: true},
 		{name: "reserved app directory", from: "0.16.0", to: "0.17.0", wantContains: "`RegisterDirectory` panics for `Development`"},
+		{name: "connection discarded result", from: "0.17.2", to: "0.18.0", wantContains: "_, err := conn.Request(ctx, opts)"},
+		{name: "connection status", from: "0.18.0-alpha.1", to: "0.18.0", wantContains: "resp.StatusCode >= 300"},
+		{name: "connection close", from: "0.17.0", to: "0.18.0", wantContains: "defer resp.Body.Close()"},
+		{name: "connection source excluded", from: "0.18.0", to: "0.18.1", wantEmpty: true},
 		{name: "same version", from: "0.8.1", to: "v0.8.1", wantEmpty: true},
 		{name: "same-base content addressed prerelease", from: "0.8.1-devabc123", to: "0.8.1", wantContains: "## v0.8.1"},
 		{name: "invalid source", from: "", to: "0.8.1", wantErr: "invalid source SDK version"},
@@ -71,7 +75,7 @@ func TestConsolidatedStableUpgradeInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 11 || entries[0].version != "v0.8.1" || entries[1].version != "v0.8.3" || entries[2].version != "v0.9.0" || entries[3].version != "v0.10.0" || entries[4].version != "v0.11.0" || entries[5].version != "v0.12.0" || entries[6].version != "v0.13.0" || entries[7].version != "v0.13.1" || entries[8].version != "v0.14.0" || entries[9].version != "v0.16.0" || entries[10].version != "v0.17.0" {
+	if len(entries) != 12 || entries[0].version != "v0.8.1" || entries[1].version != "v0.8.3" || entries[2].version != "v0.9.0" || entries[3].version != "v0.10.0" || entries[4].version != "v0.11.0" || entries[5].version != "v0.12.0" || entries[6].version != "v0.13.0" || entries[7].version != "v0.13.1" || entries[8].version != "v0.14.0" || entries[9].version != "v0.16.0" || entries[10].version != "v0.17.0" || entries[11].version != "v0.18.0" {
 		t.Fatalf("unexpected migration entries: %#v", entries)
 	}
 	for _, from := range []string{"0.7.0", "0.8.1-alpha.7", "0.8.1-alpha.8", "0.8.1-alpha.9", "0.8.1-alpha.12", "0.8.1-alpha.13"} {

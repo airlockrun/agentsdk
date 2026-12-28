@@ -17,7 +17,7 @@ type MCPHandle struct {
 }
 
 // CallTool calls a tool on this MCP server via Airlock's proxy. Args
-// encoding mirrors ConnectionHandle.Request:
+// encoding mirrors ConnectionHandle.Do:
 //
 //	nil                           — sent as {} (MCP requires a JSON object)
 //	[]byte, string, json.RawMessage — assumed to be valid JSON, sent as-is

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"mime"
 	"net/http"
 	"strings"
@@ -116,21 +115,6 @@ type Connection struct {
 	BindingMode       BindingMode // required for authenticated connections; unused for AuthMode none
 }
 
-// ConnectionResponse is the streaming primitive returned by
-// ConnectionHandle.RequestStream. Body is the upstream response body,
-// streamed through airlock's proxy with no airlock-side buffering. Caller
-// owns the lifetime — defer Body.Close() once you've finished reading.
-//
-// StatusCode and Headers carry the upstream values verbatim; airlock
-// removes only its own auth-injection headers. A 2xx from upstream comes
-// through as a 2xx here; auth-required surfaces as *AuthRequiredError on
-// the parent Request* call (not via this struct).
-type ConnectionResponse struct {
-	StatusCode int
-	Headers    http.Header
-	Body       io.ReadCloser
-}
-
 // ConnectionErrorSource identifies who produced a non-2xx connection response.
 // Unknown means the Airlock host did not provide a trusted discriminator.
 type ConnectionErrorSource string
@@ -163,26 +147,7 @@ func (e *ConnectionHTTPError) Error() string {
 
 func (e *ConnectionHTTPError) Unwrap() error { return e.cause }
 
-// RequestOpts is the call shape for ConnectionHandle.Request /
-// RequestStream / RequestJSON. Mirrors the options-dict pattern of
-// axios / fetch / python-requests so call sites read declaratively
-// instead of positionally — most calls only need Path, and adding
-// Body or Headers later is a structural edit instead of a shift of
-// every argument.
-//
-//	// Simple GET (Method defaults to "GET"):
-//	body, _ := conn.Request(ctx, agentsdk.RequestOpts{Path: "/v1/me"})
-//
-//	// POST with body:
-//	conn.Request(ctx, agentsdk.RequestOpts{
-//	    Method: "POST", Path: "/v1/playlists", Body: playlist,
-//	})
-//
-//	// With per-call headers:
-//	conn.Request(ctx, agentsdk.RequestOpts{
-//	    Path:    "/v1/me/player",
-//	    Headers: map[string]string{"If-None-Match": etag},
-//	})
+// RequestOpts describes the upstream request for ConnectionHandle.Do and RequestJSON.
 type RequestOpts struct {
 	noUnkeyedLiterals
 
@@ -232,10 +197,9 @@ const (
 	AuthInjectQueryParam AuthInjectionType = "query_param"
 )
 
-// ErrOutputTooLarge is returned by ConnectionHandle.Request and RequestJSON
-// when the response exceeds the 20 MiB total buffered cap. Use errors.Is to
-// test it and choose RequestStream before issuing downloads or large requests.
-var ErrOutputTooLarge = errors.New("agentsdk: Request/RequestJSON response exceeded the 20 MiB total buffered cap; use RequestStream with a streaming decoder or io.Copy to a local temporary file")
+// ErrOutputTooLarge reports a successful RequestJSON response over 20 MiB.
+// Choose ConnectionHandle.Do up front for large responses.
+var ErrOutputTooLarge = errors.New("agentsdk: RequestJSON response exceeded 20 MiB; use ConnectionHandle.Do with a streaming decoder or io.Copy")
 
 // --- Files ---
 
@@ -254,7 +218,7 @@ type FileInfo struct {
 
 // --- Auth errors ---
 
-// AuthRequiredError is returned by ConnectionHandle.Request when a connection needs authorization.
+// AuthRequiredError is returned by ConnectionHandle.Do and RequestJSON when a connection needs authorization.
 type AuthRequiredError struct {
 	Slug     string `json:"slug"`
 	ConnName string `json:"connName"`

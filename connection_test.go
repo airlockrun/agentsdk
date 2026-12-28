@@ -15,11 +15,6 @@ import (
 	"github.com/airlockrun/agentsdk/wire"
 )
 
-// 204 No Content (or any zero-length 2xx body) from upstream is the
-// failure mode that surfaced as "unexpected end of JSON input" in
-// caller code that does its own json.Unmarshal on Request's bytes.
-// RequestJSON skips the unmarshal on empty body and returns the
-// zero T — matching what conn_<slug>.requestJSON does on the JS side.
 func TestRequestJSON_EmptyBodyReturnsZero(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -77,7 +72,8 @@ func TestConnectionHTTPErrorSourceAndAuth(t *testing.T) {
 		wantCode   string
 		wantAuth   bool
 	}{
-		{name: "upstream 402", status: http.StatusPaymentRequired, source: "upstream", body: `{"error":"payment required"}`, wantSource: ConnectionErrorSourceUpstream},
+		{name: "upstream 402", status: http.StatusPaymentRequired, source: "upstream", body: `{"code":"authorization_required"}`, wantSource: ConnectionErrorSourceUpstream},
+		{name: "unrecognized source", status: http.StatusBadGateway, source: "other", body: `{"code":"gateway_timeout"}`, wantSource: ConnectionErrorSourceUnknown},
 		{name: "older host 402", status: http.StatusPaymentRequired, body: `{"code":"authorization_required","slug":"test"}`, wantSource: ConnectionErrorSourceUnknown},
 		{name: "host authorization required", status: http.StatusPaymentRequired, source: "host", body: `{"error":"authorize","code":"authorization_required","slug":"test","connName":"Test API","authUrl":"https://airlock.test/auth"}`, wantAuth: true},
 		{name: "host not bound", status: http.StatusNotFound, source: "host", body: `{"error":"connection not bound","code":"not_bound","slug":"test"}`, wantSource: ConnectionErrorSourceHost, wantCode: "not_bound"},
@@ -101,7 +97,22 @@ func TestConnectionHTTPErrorSourceAndAuth(t *testing.T) {
 			defer srv.Close()
 			h := testConnectionHandle(srv.Client(), srv.URL)
 
-			_, err := h.RequestStream(context.Background(), RequestOpts{Path: "/resource"})
+			opts := RequestOpts{Path: "/resource"}
+			resp, err := h.Do(t.Context(), opts)
+			if tt.wantSource == ConnectionErrorSourceUpstream {
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer resp.Body.Close()
+				body, readErr := io.ReadAll(resp.Body)
+				if readErr != nil || string(body) != tt.body || resp.StatusCode != tt.status {
+					t.Fatalf("Do status %d, body %q, read error %v", resp.StatusCode, body, readErr)
+				}
+				_, err = RequestJSON[any](t.Context(), h, opts)
+			} else if resp != nil {
+				resp.Body.Close()
+				t.Fatal("expected no response for host or unidentified error")
+			}
 			if tt.wantAuth {
 				var authErr *AuthRequiredError
 				if !errors.As(err, &authErr) || authErr.Slug != "test" {
@@ -123,32 +134,88 @@ func TestConnectionHTTPErrorSourceAndAuth(t *testing.T) {
 	}
 }
 
-func TestConnectionHTTPErrorPreservedByBufferedHelpers(t *testing.T) {
+func TestConnectionDoRedirect(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/target" {
+			if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" {
+				t.Error("proxy request replayed")
+			}
+			return
+		}
+		w.Header().Set(wire.ConnectionResponseSourceHeader, "upstream")
+		w.Header().Set("Location", "/target")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+		_, _ = io.WriteString(w, "redirect")
+	}))
+	defer srv.Close()
+	client := srv.Client()
+	h := testConnectionHandle(client, srv.URL)
+	resp, err := h.Do(t.Context(), RequestOpts{Path: "/resource", Method: "POST", Body: "private"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || string(body) != "redirect" || resp.StatusCode != 307 || resp.Header.Get("Location") != "/target" {
+		t.Fatalf("redirect status %d, body %q, read error %v", resp.StatusCode, body, err)
+	}
+	if resp.Request != nil || resp.Header.Get(wire.ConnectionResponseSourceHeader) != "" {
+		t.Fatal("proxy metadata leaked")
+	}
+	normal, err := client.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer normal.Body.Close()
+	if normal.StatusCode != http.StatusOK {
+		t.Fatal("normal client did not follow redirect")
+	}
+}
+
+func TestConnectionDoMalformedRedirect(t *testing.T) {
+	const location = "https://example.test/%zz?signature=private"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set(wire.ConnectionResponseSourceHeader, string(wire.ConnectionResponseSourceUpstream))
-		w.WriteHeader(http.StatusUnprocessableEntity)
-		_, _ = io.WriteString(w, `{"field":"invalid"}`)
+		w.Header().Set(wire.ConnectionResponseSourceHeader, "upstream")
+		w.Header().Set("Location", location)
+		w.WriteHeader(http.StatusFound)
+		_, _ = io.WriteString(w, "redirect")
 	}))
 	defer srv.Close()
 	h := testConnectionHandle(srv.Client(), srv.URL)
-
-	tests := []struct {
-		name string
-		call func() error
-	}{
-		{name: "Request", call: func() error { _, err := h.Request(context.Background(), RequestOpts{Path: "/resource"}); return err }},
-		{name: "RequestJSON", call: func() error {
-			_, err := RequestJSON[map[string]any](context.Background(), h, RequestOpts{Path: "/resource"})
-			return err
-		}},
+	opts := RequestOpts{Path: "/resource"}
+	resp, err := h.Do(t.Context(), opts)
+	if err != nil {
+		t.Fatal("Do returned an error for an upstream redirect")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var httpErr *ConnectionHTTPError
-			if err := tt.call(); !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusUnprocessableEntity {
-				t.Fatalf("error = %#v, want 422 ConnectionHTTPError", err)
-			}
-		})
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || string(body) != "redirect" || resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != location {
+		t.Fatal("Do did not preserve the upstream redirect")
+	}
+	_, err = RequestJSON[any](t.Context(), h, opts)
+	var httpErr *ConnectionHTTPError
+	if !errors.As(err, &httpErr) || httpErr.StatusCode != http.StatusFound || strings.Contains(err.Error(), "private") {
+		t.Fatal("RequestJSON must report the redirect status without the signed query")
+	}
+}
+
+func TestConnectionDoLeavesUpstreamErrorBodyToCaller(t *testing.T) {
+	data := bytes.NewReader(bytes.Repeat([]byte("x"), MaxConnectionErrorBodyBytes+1))
+	body := &trackingReadCloser{Reader: data}
+	h := testConnectionHandle(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusUnprocessableEntity,
+			Header:     http.Header{wire.ConnectionResponseSourceHeader: []string{"upstream"}},
+			Body:       body,
+		}, nil
+	})}, "http://airlock.test")
+	resp, err := h.Do(t.Context(), RequestOpts{Path: "/resource"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if body.closed || data.Len() != MaxConnectionErrorBodyBytes+1 {
+		t.Fatal("Do consumed or closed the upstream error body")
 	}
 }
 
@@ -162,7 +229,7 @@ func TestConnectionHTTPErrorBodyBoundAndClosed(t *testing.T) {
 		}, nil
 	})}, "http://airlock.test")
 
-	_, err := h.RequestStream(context.Background(), RequestOpts{Path: "/resource"})
+	_, err := RequestJSON[any](t.Context(), h, RequestOpts{Path: "/resource"})
 	var httpErr *ConnectionHTTPError
 	if !errors.As(err, &httpErr) {
 		t.Fatalf("error = %#v, want ConnectionHTTPError", err)
@@ -183,7 +250,7 @@ func TestConnectionGatewayTimeoutSupportsErrorsIs(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, err := testConnectionHandle(srv.Client(), srv.URL).RequestStream(context.Background(), RequestOpts{Path: "/resource"})
+	_, err := testConnectionHandle(srv.Client(), srv.URL).Do(context.Background(), RequestOpts{Path: "/resource"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
 	}
@@ -194,7 +261,7 @@ func TestConnectionLocalDeadlineSupportsErrorsIs(t *testing.T) {
 		return nil, context.DeadlineExceeded
 	})}, "http://airlock.test")
 
-	_, err := h.RequestStream(context.Background(), RequestOpts{Path: "/resource"})
+	_, err := h.Do(context.Background(), RequestOpts{Path: "/resource"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want context.DeadlineExceeded", err)
 	}
@@ -208,20 +275,20 @@ func TestConnectionSuccessHidesProtocolHeader(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	resp, err := testConnectionHandle(srv.Client(), srv.URL).RequestStream(context.Background(), RequestOpts{Path: "/resource"})
+	resp, err := testConnectionHandle(srv.Client(), srv.URL).Do(context.Background(), RequestOpts{Path: "/resource"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusNoContent || resp.Headers.Get("X-Upstream") != "kept" {
+	if resp.StatusCode != http.StatusNoContent || resp.Header.Get("X-Upstream") != "kept" || resp.Request != nil {
 		t.Errorf("response = %#v", resp)
 	}
-	if got := resp.Headers.Get(wire.ConnectionResponseSourceHeader); got != "" {
+	if got := resp.Header.Get(wire.ConnectionResponseSourceHeader); got != "" {
 		t.Errorf("protocol header exposed as %q", got)
 	}
 }
 
-func TestConnectionRequestStreamReadsLargeResponse(t *testing.T) {
+func TestConnectionDoReadsLargeResponse(t *testing.T) {
 	const responseSize = MaxBufferedResponseBytes + 4<<20
 	wantHash := patternHash(t, responseSize)
 	tests := []struct {
@@ -244,12 +311,12 @@ func TestConnectionRequestStreamReadsLargeResponse(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			resp, err := testConnectionHandle(srv.Client(), srv.URL).RequestStream(t.Context(), RequestOpts{Path: "/export"})
+			resp, err := testConnectionHandle(srv.Client(), srv.URL).Do(t.Context(), RequestOpts{Path: "/export"})
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer resp.Body.Close()
-			if got := resp.Headers.Get("Content-Disposition"); got != `attachment; filename="export.bin"` {
+			if got := resp.Header.Get("Content-Disposition"); got != `attachment; filename="export.bin"` {
 				t.Errorf("Content-Disposition = %q", got)
 			}
 			hash := sha256.New()
@@ -264,7 +331,7 @@ func TestConnectionRequestStreamReadsLargeResponse(t *testing.T) {
 	}
 }
 
-func TestConnectionBufferedMethodsRejectLargeJSON(t *testing.T) {
+func TestRequestJSONRejectsLargeJSON(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"data":"`)
@@ -274,36 +341,20 @@ func TestConnectionBufferedMethodsRejectLargeJSON(t *testing.T) {
 	defer srv.Close()
 	h := testConnectionHandle(srv.Client(), srv.URL)
 
-	tests := []struct {
-		name string
-		call func() error
-	}{
-		{name: "Request", call: func() error {
-			_, err := h.Request(t.Context(), RequestOpts{Path: "/large.json"})
-			return err
-		}},
-		{name: "RequestJSON", call: func() error {
-			_, err := RequestJSON[map[string]any](t.Context(), h, RequestOpts{Path: "/large.json"})
-			return err
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if err := tt.call(); !errors.Is(err, ErrOutputTooLarge) {
-				t.Fatalf("error = %v, want ErrOutputTooLarge", err)
-			}
-		})
+	_, err := RequestJSON[map[string]any](t.Context(), h, RequestOpts{Path: "/large.json"})
+	if !errors.Is(err, ErrOutputTooLarge) {
+		t.Fatalf("error = %v, want ErrOutputTooLarge", err)
 	}
 }
 
-func TestConnectionRequestStreamReportsPrematureResponseClose(t *testing.T) {
+func TestConnectionDoReportsPrematureResponseClose(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "1024")
 		_, _ = io.WriteString(w, "partial")
 	}))
 	defer srv.Close()
 
-	resp, err := testConnectionHandle(srv.Client(), srv.URL).RequestStream(t.Context(), RequestOpts{Path: "/export"})
+	resp, err := testConnectionHandle(srv.Client(), srv.URL).Do(t.Context(), RequestOpts{Path: "/export"})
 	if err != nil {
 		t.Fatal(err)
 	}
