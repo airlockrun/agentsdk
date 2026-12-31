@@ -448,7 +448,7 @@ Other returned errors become a generic 500.
 - `AccessUser` — **default choice.** Any agent member.
 - `AccessAdmin` — for destructive/sensitive ops (config, delete, reset).
 - `AccessPublic` — anyone, no auth. **Only when the user explicitly asks** for
-  a public-facing page. Never default to public.
+  a public route, including a WebSocket handshake. Never default to public.
 
 ### HTML UI
 

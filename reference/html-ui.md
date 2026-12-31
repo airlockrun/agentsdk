@@ -427,7 +427,21 @@ agent.RegisterRoute(&agentsdk.Route{
 Apps support WebSockets for bidirectional traffic such as player input and
 shared game state. For ordinary UI updates, use the invalidation stream below.
 
-Register an authenticated `GET` with `agent.RegisterRoute` and `agentsdk.AccessUser`.
+Register the WebSocket handshake as a `GET` with `agent.RegisterRoute` for
+either access level. Use `agentsdk.AccessUser` for signed-in app members by
+default. For anonymous visitors, use `agentsdk.AccessPublic` only when the user
+explicitly requests public access and the deployment enables public routes:
+
+```go
+agent.RegisterRoute(&agentsdk.Route{
+    Method:      "GET",
+    Path:        "/ws",
+    Handler:     handleWebSocket, // Your WebSocket upgrade handler.
+    Access:      agentsdk.AccessPublic,
+    Description: "Public WebSocket handshake",
+})
+```
+
 Check the browser's `Origin` against the public app origin (`agent.AgentURL()`)
 before upgrading. Supply an upgrader that follows the response writer's
 `Unwrap()` chain rather than requiring the outer writer to implement
