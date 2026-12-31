@@ -365,3 +365,21 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.
 ## Security
 
 Email `security@airlock.run`. Do not open public issues for vulnerabilities.
+
+## Opening a personal preview
+
+`go tool air preview open` opens the saved personal preview as its developer.
+`go tool air preview signedurl` prints a single-use link valid for 60 seconds.
+Both require a CLI login. Treat the URL as a credential. Add `--as anonymous`,
+`--as alice`, or `--as bob` to test without the developer's app permissions.
+Alice and Bob have distinct user identities scoped to that preview. The same
+identities apply to `go tool air request GET / --target preview --as alice` and
+`go tool air tools invoke NAME --input '{}' --target preview --as bob`.
+Production and named deployments reject preview actors.
+
+For an MCP-assisted CLI login, run `go tool air login ORIGIN --no-wait`, share
+only the public user code with `authorize_cli`, approve ordinary CLI access
+beyond MCP restrictions, then run `go tool air login ORIGIN --check`. CLI access
+includes authorized app, resource and host commands. It excludes account management,
+passwords, passkeys, OAuth consent, device approval and global MCP. Approval
+expires after one hour or earlier if the originating credential is revoked.

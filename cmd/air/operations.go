@@ -18,11 +18,11 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
-func (s selectedDeployment) client(revision string) (*remote.Client, error) {
+func (s selectedDeployment) client(revision, actor string) (*remote.Client, error) {
 	if revision == "" {
 		revision = s.info.SourceRevisionId
 	}
-	return remote.New(remote.Config{URL: s.baseURL, AppID: s.app.AgentID, Target: s.info.Name, Revision: revision, HTTPClient: apiClient,
+	return remote.New(remote.Config{PreviewActor: actor, URL: s.baseURL, AppID: s.app.AgentID, Target: s.info.Name, Revision: revision, HTTPClient: apiClient,
 		Token: func(ctx context.Context) (string, error) {
 			if _, err := checkLauncher(ctx, s.baseURL); err != nil {
 				return "", err
@@ -33,17 +33,26 @@ func (s selectedDeployment) client(revision string) (*remote.Client, error) {
 
 func cmdOperation(command string, args []string) error {
 	input, data, requestID, contractHash, revision, prompt := "{}", "", "", "", "", ""
+	actor := ""
 	headers := http.Header{}
 	var selectionArgs []string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
-		case "--input", "--data", "--header", "--request-id", "--contract", "--revision", "--prompt":
+		case "--as", "--input", "--data", "--header", "--request-id", "--contract", "--revision", "--prompt":
 			key := args[i]
 			if i+1 >= len(args) {
 				return fmt.Errorf("%s requires a value", key)
 			}
 			i++
 			switch key {
+			case "--as":
+				if actor != "" {
+					return errors.New("supply --as once")
+				}
+				actor = args[i]
+				if err := previewActor(actor); err != nil {
+					return err
+				}
 			case "--prompt":
 				prompt = args[i]
 			case "--input":
@@ -58,7 +67,7 @@ func cmdOperation(command string, args []string) error {
 				revision = args[i]
 			case "--header":
 				name, value, ok := strings.Cut(args[i], ":")
-				if !ok || strings.TrimSpace(name) == "" || strings.ContainsAny(name+value, "\r\n") || strings.EqualFold(strings.TrimSpace(name), "Authorization") {
+				if !ok || strings.TrimSpace(name) == "" || strings.ContainsAny(name+value, "\r\n") || strings.EqualFold(strings.TrimSpace(name), "Authorization") || strings.EqualFold(strings.TrimSpace(name), "Airlock-Preview-Actor") {
 					return errors.New("--header requires name:value and cannot override authentication")
 				}
 				headers.Add(strings.TrimSpace(name), strings.TrimSpace(value))
@@ -87,7 +96,10 @@ func cmdOperation(command string, args []string) error {
 	}
 	setSelectedContext(s)
 	fmt.Fprintln(os.Stderr, s.heading())
-	client, err := s.client(revision)
+	if actor != "" && (s.info.Kind != "personal_preview" || (command != "request" && !(command == "tools" && len(positional) > 0 && positional[0] == "invoke"))) {
+		return errors.New("--as is available only for personal preview requests and tool invocations")
+	}
+	client, err := s.client(revision, actor)
 	if err != nil {
 		return err
 	}

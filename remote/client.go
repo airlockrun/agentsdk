@@ -27,6 +27,7 @@ type Policy = airlockv1.SetDeploymentPolicyRequest
 // pins observation to that immutable source revision. Tokens are user/operator
 // credentials, never SDK app credentials or caller assertions.
 type Config struct {
+	PreviewActor                 string
 	URL, AppID, Target, Revision string
 	HTTPClient                   *http.Client
 	Token                        func(context.Context) (string, error)
@@ -38,6 +39,9 @@ type Client struct {
 }
 
 func New(config Config) (*Client, error) {
+	if config.PreviewActor != "" && (config.Target == "" || config.Target == "production" || (config.PreviewActor != "alice" && config.PreviewActor != "bob" && config.PreviewActor != "anonymous")) {
+		return nil, errors.New("remote: invalid preview actor or target")
+	}
 	u, err := url.Parse(config.URL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "" {
 		return nil, errors.New("remote: explicit HTTP(S) Airlock origin is required")
@@ -99,6 +103,9 @@ func (c *Client) call(ctx context.Context, method, path string, input, output pr
 		return err
 	}
 	request.Header.Set("Authorization", "Bearer "+token)
+	if c.config.PreviewActor != "" && strings.HasSuffix(path, "/invoke") {
+		request.Header.Set("Airlock-Preview-Actor", c.config.PreviewActor)
+	}
 	if c.config.Revision != "" {
 		request.Header.Set(wire.ExpectedSourceRevisionHeader, c.config.Revision)
 	}

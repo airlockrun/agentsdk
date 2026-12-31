@@ -107,6 +107,10 @@ func (c *Client) Request(ctx context.Context, method, path string, body io.Reade
 	if request.Header == nil {
 		request.Header = http.Header{}
 	}
+	request.Header.Del("Airlock-Preview-Actor")
+	if c.config.PreviewActor != "" {
+		request.Header.Set("Airlock-Preview-Actor", c.config.PreviewActor)
+	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set(wire.ExpectedSourceRevisionHeader, c.config.Revision)
 	client := *c.config.HTTPClient

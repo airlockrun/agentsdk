@@ -286,7 +286,7 @@ func TestRemoteClientLauncherAdmission(t *testing.T) {
 			defer server.Close()
 			t.Setenv("AIRLOCK_API_URL", server.URL)
 			s := selectedDeployment{baseURL: server.URL, app: agentRemoteBinding{AgentID: testBuildAgentID}, info: &airlockv1.DeploymentInfo{Id: testBuildAgentID, Name: "production"}}
-			client, err := s.client(testSourceRevision)
+			client, err := s.client(testSourceRevision, "")
 			if err != nil {
 				t.Fatal(err)
 			}
