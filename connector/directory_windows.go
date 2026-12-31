@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 )
 
+const rangeOpenFlags = 0
+
 // os.Root rejects Windows device names and keeps reparse-point traversal under
 // the opened root handle.
 func pathIsAbsolute(value string) bool { return filepath.IsAbs(value) }

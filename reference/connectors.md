@@ -247,3 +247,34 @@ func TestConnectorDefinition(t *testing.T) {
 bounded reads and listings, and same-root atomic replacement. Connector handlers
 should use direct Go APIs or typed process arguments rather than interpolating
 request values into a shell.
+
+### Directory writes
+
+`handle.Write(ctx, identity, directory, protocol.DirectoryWriteRequest{...})`
+requires directory write access. Set `Path` and `Data`, then choose one mode:
+
+| Options | Effect |
+| --- | --- |
+| None | Atomically create; fail if the destination exists. |
+| `Overwrite: true` | Atomically create or replace the entire file. |
+| `Offset: &position` | Write at the given `int64` byte position, preserving untouched bytes. Zero can create a file. Positions below zero or beyond EOF fail. |
+| `Append: true` | Write at EOF, creating the file if missing. |
+
+Create and replacement use POST on `/api/agent/connectors/{need}/directories/{directory}/write`.
+Offset and append use PATCH on the same path and require an installed connector
+advertising `directory-write-range-v1`. Never retry PATCH as POST. Each call
+uses the `directory_write` job and JSON payload limit (`MaxJobPayloadBytes`,
+including base64 and metadata). `MaxWriteBytes` bounds the resulting file size.
+
+Offset and append update regular files in place. Readers can observe partial
+changes, and an error, timeout or interruption may leave some or all bytes
+written. Mutations through one local provider serialize; separate providers,
+other processes and external filesystem changes are outside that guarantee.
+Multiple calls do not form a transaction.
+
+Retry only before the original deadline expires, using the same `connector.Request`
+(ID and original deadline), need, directory, path, mode, offset and bytes. Reusing the ID with changed
+content conflicts. An exact replay returns the recorded outcome; an interrupted
+execution with an indeterminate record requires local reconciliation. A fresh
+identity can append the same bytes again. Direct local provider calls have no
+request journal.

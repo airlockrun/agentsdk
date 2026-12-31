@@ -12,12 +12,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/airlockrun/agentsdk/connector/protocol"
@@ -27,7 +29,7 @@ func TestLocalDirectoryOperations(t *testing.T) {
 	root := t.TempDir()
 	directory := LocalDirectory(root)
 	t.Cleanup(func() { _ = directory.Close() })
-	entry, err := directory.Write("nested/file.txt", []byte("abcdef"), false)
+	entry, err := directory.Write(protocol.DirectoryWriteRequest{Path: "nested/file.txt", Data: []byte("abcdef")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +50,7 @@ func TestLocalDirectoryOperations(t *testing.T) {
 	if len(list.Entries) != 1 || list.Entries[0].Path != "nested/file.txt" {
 		t.Fatalf("list = %+v", list)
 	}
-	if _, err := directory.Write("nested/file.txt", []byte("x"), false); !errors.Is(err, os.ErrExist) {
+	if _, err := directory.Write(protocol.DirectoryWriteRequest{Path: "nested/file.txt", Data: []byte("x")}); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("non-overwrite error = %v", err)
 	}
 	if err := directory.Move("nested/file.txt", "moved.txt", false); err != nil {
@@ -56,6 +58,101 @@ func TestLocalDirectoryOperations(t *testing.T) {
 	}
 	if err := directory.Delete("moved.txt"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLocalDirectoryWriteModes(t *testing.T) {
+	root := t.TempDir()
+	d := LocalDirectory(root, LocalDirectoryOptions{MaxWriteBytes: 6})
+	t.Cleanup(func() { _ = d.Close() })
+	for _, tt := range []struct {
+		name                      string
+		before, data, want        string
+		offset                    *int64
+		append, overwrite, reject bool
+	}{
+		{name: "create at zero", data: "ab", offset: new(int64), want: "ab"},
+		{name: "append missing", data: "ab", append: true, want: "ab"},
+		{name: "preserve suffix", before: "abcdef", data: "X", offset: new(int64), want: "Xbcdef"},
+		{name: "extend", before: "abc", data: "defg", offset: new(int64(2)), want: "abdefg"},
+		{name: "at EOF", before: "abc", data: "d", offset: new(int64(3)), want: "abcd"},
+		{name: "append", before: "abc", data: "def", append: true, want: "abcdef"},
+		{name: "replace", before: "abc", data: "d", overwrite: true, want: "d"},
+		{name: "create collision", before: "abc", data: "d", reject: true},
+		{name: "negative", data: "d", offset: new(int64(-1)), reject: true},
+		{name: "gap missing", data: "d", offset: new(int64(1)), reject: true},
+		{name: "gap", before: "abc", data: "d", offset: new(int64(math.MaxInt64)), reject: true},
+		{name: "append limit", before: "abc", data: "defg", append: true, reject: true},
+		{name: "offset limit", before: "abc", data: "defgh", offset: new(int64(2)), reject: true},
+		{name: "oversized existing", before: "abcdefg", data: "x", offset: new(int64), reject: true},
+		{name: "append and offset", append: true, offset: new(int64), reject: true},
+		{name: "overwrite and offset", overwrite: true, offset: new(int64), reject: true},
+		{name: "overwrite and append", overwrite: true, append: true, reject: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(root, tt.name)
+			var original os.FileInfo
+			if tt.before != "" {
+				if err := os.WriteFile(path, []byte(tt.before), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				var err error
+				original, err = os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			entry, err := d.Write(protocol.DirectoryWriteRequest{Path: tt.name, Data: []byte(tt.data), Offset: tt.offset, Append: tt.append, Overwrite: tt.overwrite})
+			if (err != nil) != tt.reject {
+				t.Fatalf("write = %+v, %v", entry, err)
+			}
+			data, err := os.ReadFile(path)
+			if tt.reject {
+				if tt.before == "" && errors.Is(err, os.ErrNotExist) {
+					return
+				}
+				if tt.before == "" || err != nil || string(data) != tt.before {
+					t.Fatalf("rejected write left %q, %v", data, err)
+				}
+				return
+			}
+			if err != nil || string(data) != tt.want || entry.Size != int64(len(tt.want)) {
+				t.Fatalf("read = %q, %v; entry = %+v", data, err, entry)
+			}
+			if original != nil {
+				current, err := os.Stat(path)
+				if err != nil || os.SameFile(original, current) == tt.overwrite {
+					t.Fatalf("unexpected file identity after write: %v", err)
+				}
+			}
+		})
+	}
+	if err := os.MkdirAll(filepath.Join(root, "subdir"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"../outside", "subdir"} {
+		if _, err := d.Write(protocol.DirectoryWriteRequest{Path: path, Append: true, Data: []byte("x")}); err == nil {
+			t.Fatalf("accepted %q", path)
+		}
+	}
+}
+
+func TestLocalDirectoryConcurrentAppendLimit(t *testing.T) {
+	d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{MaxWriteBytes: 8})
+	t.Cleanup(func() { _ = d.Close() })
+	var wg sync.WaitGroup
+	var successes atomic.Int32
+	for range 24 {
+		wg.Go(func() {
+			if _, err := d.Write(protocol.DirectoryWriteRequest{Path: "file", Append: true, Data: []byte("x")}); err == nil {
+				successes.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	entry, err := d.Stat("file")
+	if err != nil || entry.Size != 8 || successes.Load() != 8 {
+		t.Fatalf("entry = %+v, %v; successes = %d", entry, err, successes.Load())
 	}
 }
 
@@ -68,6 +165,179 @@ func TestLocalDirectoryListsEmptyDirectory(t *testing.T) {
 	}
 	if len(result.Entries) != 0 {
 		t.Fatalf("entries = %+v", result.Entries)
+	}
+}
+
+func TestDirectoryImportStreamsBeforePublication(t *testing.T) {
+	root := t.TempDir()
+	synctest.Test(t, func(t *testing.T) {
+		reader, writer := io.Pipe()
+		defer writer.Close()
+		client := &http.Client{Transport: exportTransport(func(*http.Request) (*http.Response, error) {
+			return &http.Response{StatusCode: http.StatusOK, Body: reader}, nil
+		})}
+		d := LocalDirectory(root, LocalDirectoryOptions{HTTPClient: client})
+		defer d.Close()
+		d.setOrigins([]string{"https://storage.example"})
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, err := d.Import(ctx, protocol.DirectoryImportRequest{
+				Path: "file", Overwrite: true, Grant: protocol.TransferGrant{URL: "https://storage.example/object", MaximumSize: 1024, ExpiresAt: time.Now().Add(time.Hour)},
+			})
+			done <- err
+		}()
+		if _, err := writer.Write([]byte("import")); err != nil {
+			t.Fatal(err)
+		}
+		appendCtx, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		if _, err := d.write(appendCtx, protocol.DirectoryWriteRequest{Path: "file", Append: true, Data: []byte("append")}); err != nil {
+			t.Fatalf("append during import: %v", err)
+		}
+		if err := d.lockMutation(ctx); err != nil {
+			t.Fatal(err)
+		}
+		defer d.unlockMutation()
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		select {
+		case err := <-done:
+			t.Fatalf("import did not wait for publication: %v", err)
+		default:
+		}
+		if err := <-done; !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("publication error = %v", err)
+		}
+	})
+	files, err := os.ReadDir(root)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("files after expiry = %v, %v", files, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "file")); err != nil || string(data) != "append" {
+		t.Fatalf("destination after expiry = %q, %v", data, err)
+	}
+}
+
+func TestDirectoryPrivateStaging(t *testing.T) {
+	root := t.TempDir()
+	reader, writer := io.Pipe()
+	client := &http.Client{Transport: exportTransport(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: reader}, nil
+	})}
+	d := LocalDirectory(root, LocalDirectoryOptions{HTTPClient: client})
+	defer d.Close()
+	d.setOrigins([]string{"https://storage.example"})
+	const legitimate = ".airlock-1234567890abcdef12345678"
+	if _, err := d.Write(protocol.DirectoryWriteRequest{Path: legitimate, Data: []byte("user")}); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("verified"))
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Import(t.Context(), protocol.DirectoryImportRequest{
+			Path: "nested/file", Grant: protocol.TransferGrant{
+				URL: "https://storage.example/object", MaximumSize: 1024, ExpectedSHA256: hex.EncodeToString(sum[:]), ExpiresAt: time.Now().Add(time.Hour),
+			},
+		})
+		done <- err
+	}()
+	defer writer.Close()
+	if _, err := writer.Write([]byte("verified")); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "nested"))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("staging entries = %v, %v", entries, err)
+	}
+	stage := "nested/" + entries[0].Name()
+	if err := os.Link(filepath.Join(root, stage), filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	names := []string{stage, "alias"}
+	if runtime.GOOS != "windows" {
+		if err := os.Symlink(stage, filepath.Join(root, "link")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("nested", filepath.Join(root, "via")); err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, "link", "via/"+entries[0].Name())
+	}
+	if list, err := d.List("nested", "", 1); err != nil || len(list.Entries) != 0 || list.NextCursor != "" {
+		t.Fatalf("staging entry listed = %+v, %v", list, err)
+	}
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			if _, err := d.Stat(name); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stat = %v", err)
+			}
+			if _, err := d.Read(name, 0, 0); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("read = %v", err)
+			}
+			if _, err := d.Export(t.Context(), protocol.DirectoryExportRequest{Path: name, PartSize: 8, Grant: testExportGrant("https://storage.example")}); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("export = %v", err)
+			}
+			for _, req := range []protocol.DirectoryWriteRequest{{Append: true}, {Offset: new(int64)}, {Overwrite: true}, {}} {
+				req.Path, req.Data = name, []byte("tamper")
+				if _, err := d.Write(req); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("write %+v = %v", req, err)
+				}
+			}
+			if err := d.Move(name, "moved", true); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("move source = %v", err)
+			}
+			if err := d.Move(legitimate, name, true); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("move destination = %v", err)
+			}
+			if err := d.Delete(name); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("delete = %v", err)
+			}
+		})
+	}
+	if err := d.Move("nested", "renamed", true); err == nil {
+		t.Fatal("moved staging parent")
+	}
+	if _, err := d.Write(protocol.DirectoryWriteRequest{Path: legitimate, Append: true, Data: []byte("!")}); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := d.List("", "", 10); err != nil || len(list.Entries) < 2 || list.Entries[0].Name != legitimate || slices.ContainsFunc(list.Entries, func(e protocol.DirectoryEntry) bool { return e.Name == "alias" || e.Name == "link" }) {
+		t.Fatalf("root listing = %+v, %v", list, err)
+	}
+	// A second publication must recheck its destination even when the alias
+	// appears after this second write starts streaming.
+	r, w := io.Pipe()
+	defer w.Close()
+	second := make(chan error, 1)
+	go func() {
+		_, err := d.atomicWrite(t.Context(), "late", r, 1024, 0, "", true)
+		second <- err
+	}()
+	if _, err := w.Write([]byte("other")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Link(filepath.Join(root, stage), filepath.Join(root, "late")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("overlapping publication = %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"nested/file": "verified", "alias": "verified", "late": "verified", legitimate: "user!"} {
+		if got, err := d.Read(name, 0, 0); err != nil || string(got.Data) != want {
+			t.Errorf("%s = %q, %v", name, got.Data, err)
+		}
 	}
 }
 
@@ -203,7 +473,7 @@ func TestExportStalledErrorCancelsSibling(t *testing.T) {
 	d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
 	defer d.Close()
 	d.setOrigins([]string{server.URL})
-	if _, err := d.Write("file", []byte("ab"), false); err != nil {
+	if _, err := d.Write(protocol.DirectoryWriteRequest{Path: "file", Data: []byte("ab")}); err != nil {
 		t.Fatal(err)
 	}
 	_, err := d.Export(ctx, protocol.DirectoryExportRequest{Path: "file", PartSize: 1, Grant: testExportGrant(server.URL)})
@@ -235,7 +505,7 @@ func TestExportPartBoundaries(t *testing.T) {
 			defer d.Close()
 			d.setOrigins([]string{origin})
 			data := strings.Repeat("x", size)
-			if _, err := d.Write("file", []byte(data), false); err != nil {
+			if _, err := d.Write(protocol.DirectoryWriteRequest{Path: "file", Data: []byte(data)}); err != nil {
 				t.Fatal(err)
 			}
 			reports := 0
@@ -321,7 +591,7 @@ func TestExportTwoPartWindow(t *testing.T) {
 			d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: client})
 			defer d.Close()
 			d.setOrigins([]string{origin})
-			if _, err := d.Write("file", []byte("abcde"), false); err != nil {
+			if _, err := d.Write(protocol.DirectoryWriteRequest{Path: "file", Data: []byte("abcde")}); err != nil {
 				t.Fatal(err)
 			}
 			var progress []int64
@@ -368,7 +638,7 @@ func TestExportRejectsInvalidGrant(t *testing.T) {
 	d := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: client})
 	defer d.Close()
 	d.setOrigins([]string{origin})
-	if _, err := d.Write("file", []byte("x"), false); err != nil {
+	if _, err := d.Write(protocol.DirectoryWriteRequest{Path: "file", Data: []byte("x")}); err != nil {
 		t.Fatal(err)
 	}
 	check := func(t *testing.T, grant protocol.TransferGrant) {
@@ -438,7 +708,7 @@ func TestDirectoryTransferLimitsAndRedirects(t *testing.T) {
 	if err == nil || destinationCalls != 0 {
 		t.Fatalf("redirect error = %v, destination calls = %d", err, destinationCalls)
 	}
-	if _, err := directory.Write("export.bin", []byte("data"), false); err != nil {
+	if _, err := directory.Write(protocol.DirectoryWriteRequest{Path: "export.bin", Data: []byte("data")}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = directory.Export(context.Background(), protocol.DirectoryExportRequest{Path: "export.bin", PartSize: protocol.MaxTransferPartBytes + 1, Grant: testExportGrant(source.URL)})
@@ -483,7 +753,7 @@ func TestExportProgressWaitsForCompleteAcknowledgement(t *testing.T) {
 	directory := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
 	t.Cleanup(func() { _ = directory.Close() })
 	directory.setOrigins([]string{server.URL})
-	if _, err := directory.Write("file", []byte("ab"), false); err != nil {
+	if _, err := directory.Write(protocol.DirectoryWriteRequest{Path: "file", Data: []byte("ab")}); err != nil {
 		t.Fatal(err)
 	}
 	request := protocol.DirectoryExportRequest{
@@ -515,7 +785,7 @@ func TestExportStopsOnProgressErrorOrCancellation(t *testing.T) {
 			directory := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
 			t.Cleanup(func() { _ = directory.Close() })
 			directory.setOrigins([]string{server.URL})
-			if _, err := directory.Write("file", []byte("abc"), false); err != nil {
+			if _, err := directory.Write(protocol.DirectoryWriteRequest{Path: "file", Data: []byte("abc")}); err != nil {
 				t.Fatal(err)
 			}
 			request := protocol.DirectoryExportRequest{

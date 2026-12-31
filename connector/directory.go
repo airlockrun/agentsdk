@@ -42,6 +42,9 @@ type LocalDirectoryProvider struct {
 	path          string
 	binding       *DirectorySetting
 	rootMu        sync.Mutex
+	mutation      chan struct{}
+	stagingMu     sync.RWMutex
+	staging       map[*stagedWrite]struct{}
 	root          *os.Root
 	maxReadBytes  int64
 	maxWriteBytes int64
@@ -91,7 +94,9 @@ func newLocalDirectory(rootPath string, binding *DirectorySetting, options []Loc
 		config.HTTPClient = &http.Client{Timeout: 10 * time.Minute}
 	}
 	return &LocalDirectoryProvider{
-		path: rootPath, binding: binding, maxReadBytes: config.MaxReadBytes,
+		mutation: make(chan struct{}, 1),
+		staging:  make(map[*stagedWrite]struct{}),
+		path:     rootPath, binding: binding, maxReadBytes: config.MaxReadBytes,
 		maxWriteBytes: config.MaxWriteBytes, http: config.HTTPClient, origins: make(map[string]bool),
 	}
 }
@@ -156,6 +161,70 @@ func (d *LocalDirectoryProvider) setOrigins(values []string) {
 	}
 }
 
+// A staged file is private until publication. Its identity also protects
+// aliases, without reserving any user-visible filename prefix.
+type stagedWrite struct {
+	parent     *os.Root
+	parentInfo os.FileInfo
+	name       string
+	info       os.FileInfo
+}
+
+// Caller holds stagingMu for the lookup and the identity check.
+func (d *LocalDirectoryProvider) staged(info os.FileInfo) bool {
+	for stage := range d.staging {
+		if os.SameFile(stage.info, info) {
+			return true
+		}
+	}
+	return false
+}
+
+// Mutations hold the mutation slot, so a new stage cannot appear between
+// checking the target and modifying it. Follow aliases within the root.
+func (d *LocalDirectoryProvider) checkTarget(name string) error {
+	d.stagingMu.RLock()
+	defer d.stagingMu.RUnlock()
+	if len(d.staging) == 0 {
+		return nil
+	}
+	info, err := d.root.Stat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if d.staged(info) {
+		return os.ErrNotExist
+	}
+	if info.IsDir() {
+		for stage := range d.staging {
+			if os.SameFile(info, stage.parentInfo) {
+				return errors.New("connector: directory contains an active write")
+			}
+		}
+	}
+	return nil
+}
+
+func (d *LocalDirectoryProvider) openVisible(name string, flags int) (*os.File, os.FileInfo, error) {
+	d.stagingMu.RLock()
+	defer d.stagingMu.RUnlock()
+	file, err := d.root.OpenFile(name, flags|rangeOpenFlags, 0o600)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err == nil && d.staged(info) {
+		err = os.ErrNotExist
+	}
+	if err != nil {
+		return nil, nil, errors.Join(err, file.Close())
+	}
+	return file, info, nil
+}
+
 func (d *LocalDirectoryProvider) Stat(relative string) (protocol.DirectoryEntry, error) {
 	if err := d.initialize(); err != nil {
 		return protocol.DirectoryEntry{}, err
@@ -164,9 +233,14 @@ func (d *LocalDirectoryProvider) Stat(relative string) (protocol.DirectoryEntry,
 	if err != nil {
 		return protocol.DirectoryEntry{}, err
 	}
+	d.stagingMu.RLock()
+	defer d.stagingMu.RUnlock()
 	info, err := d.root.Stat(name)
 	if err != nil {
 		return protocol.DirectoryEntry{}, err
+	}
+	if d.staged(info) {
+		return protocol.DirectoryEntry{}, os.ErrNotExist
 	}
 	return directoryEntry(relative, info), nil
 }
@@ -189,42 +263,57 @@ func (d *LocalDirectoryProvider) list(ctx context.Context, relative, cursor stri
 	if limit < 1 || limit > maximumListLimit {
 		return protocol.DirectoryListResponse{}, fmt.Errorf("connector: list limit must be between 1 and %d", maximumListLimit)
 	}
-	file, err := d.root.Open(name)
+	file, _, err := d.openVisible(name, os.O_RDONLY)
 	if err != nil {
 		return protocol.DirectoryListResponse{}, err
 	}
 	defer file.Close()
-	entries, err := file.ReadDir(protocol.MaxDirectoryScanEntries + 1)
+	d.stagingMu.RLock()
+	defer d.stagingMu.RUnlock()
+	scanLimit := protocol.MaxDirectoryScanEntries + len(d.staging) + 1
+	entries, err := file.ReadDir(scanLimit)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return protocol.DirectoryListResponse{}, err
 	}
-	if len(entries) > protocol.MaxDirectoryScanEntries {
+	if len(entries) == scanLimit {
 		return protocol.DirectoryListResponse{}, fmt.Errorf("connector: directory scan exceeds %d entries", protocol.MaxDirectoryScanEntries)
 	}
 	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	result := protocol.DirectoryListResponse{Entries: make([]protocol.DirectoryEntry, 0, limit)}
-	for index, entry := range entries {
+	visible := len(entries)
+	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
 			return protocol.DirectoryListResponse{}, err
 		}
+		entryPath := path.Join(name, entry.Name())
+		if len(d.staging) != 0 && (visible > protocol.MaxDirectoryScanEntries || entry.Name() > cursor) {
+			info, err := d.root.Stat(entryPath)
+			if err != nil && entry.Type()&os.ModeSymlink == 0 {
+				return protocol.DirectoryListResponse{}, err
+			}
+			if err == nil && d.staged(info) {
+				visible--
+				continue
+			}
+		}
 		if entry.Name() <= cursor {
+			continue
+		}
+		if len(result.Entries) == limit {
+			result.NextCursor = result.Entries[limit-1].Name
+			if visible <= protocol.MaxDirectoryScanEntries {
+				break
+			}
 			continue
 		}
 		info, err := entry.Info()
 		if err != nil {
 			return protocol.DirectoryListResponse{}, err
 		}
-		entryPath := entry.Name()
-		if name != "." {
-			entryPath = path.Join(name, entry.Name())
-		}
 		result.Entries = append(result.Entries, directoryEntry(entryPath, info))
-		if len(result.Entries) == limit {
-			if index < len(entries)-1 {
-				result.NextCursor = entry.Name()
-			}
-			break
-		}
+	}
+	if visible > protocol.MaxDirectoryScanEntries {
+		return protocol.DirectoryListResponse{}, fmt.Errorf("connector: directory scan exceeds %d entries", protocol.MaxDirectoryScanEntries)
 	}
 	return result, nil
 }
@@ -240,15 +329,11 @@ func (d *LocalDirectoryProvider) Read(relative string, offset, length int64) (pr
 	if offset < 0 || length < 0 {
 		return protocol.DirectoryReadResponse{}, errors.New("connector: read offset and length cannot be negative")
 	}
-	file, err := d.root.Open(name)
+	file, info, err := d.openVisible(name, os.O_RDONLY)
 	if err != nil {
 		return protocol.DirectoryReadResponse{}, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return protocol.DirectoryReadResponse{}, err
-	}
 	if !info.Mode().IsRegular() {
 		return protocol.DirectoryReadResponse{}, errors.New("connector: read requires a regular file")
 	}
@@ -272,22 +357,154 @@ func (d *LocalDirectoryProvider) Read(relative string, offset, length int64) (pr
 	return protocol.DirectoryReadResponse{Entry: directoryEntry(name, info), Data: body}, nil
 }
 
-func (d *LocalDirectoryProvider) Write(relative string, body []byte, overwrite bool) (protocol.DirectoryEntry, error) {
+func mutationError(ctx context.Context) error {
+	if deadline, ok := ctx.Deadline(); ok {
+		return checkExecutionDeadline(ctx, deadline)
+	}
+	return ctx.Err()
+}
+
+func (d *LocalDirectoryProvider) lockMutation(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case d.mutation <- struct{}{}:
+		// Cancellation and an available slot can become ready together.
+		if err := mutationError(ctx); err != nil {
+			d.unlockMutation()
+			return err
+		}
+		return nil
+	}
+}
+
+func (d *LocalDirectoryProvider) unlockMutation() { <-d.mutation }
+
+// Write atomically creates or replaces a file. Offset and append writes modify
+// a regular file in place and may leave partial changes on failure.
+func (d *LocalDirectoryProvider) Write(request protocol.DirectoryWriteRequest) (protocol.DirectoryEntry, error) {
+	return d.write(context.Background(), request)
+}
+
+func (d *LocalDirectoryProvider) write(ctx context.Context, request protocol.DirectoryWriteRequest) (protocol.DirectoryEntry, error) {
+	if err := request.ValidateMode(); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
 	if err := d.initialize(); err != nil {
 		return protocol.DirectoryEntry{}, err
 	}
-	if int64(len(body)) > d.maxWriteBytes {
+	size := int64(len(request.Data))
+	if size > d.maxWriteBytes {
 		return protocol.DirectoryEntry{}, fmt.Errorf("connector: write exceeds %d bytes", d.maxWriteBytes)
 	}
-	return d.atomicWrite(relative, bytes.NewReader(body), int64(len(body)), int64(len(body)), "", overwrite)
+	if request.Offset == nil && !request.Append {
+		return d.atomicWrite(ctx, request.Path, bytes.NewReader(request.Data), size, size, "", request.Overwrite)
+	}
+	return d.writeRange(ctx, request)
+}
+
+func (d *LocalDirectoryProvider) writeRange(ctx context.Context, request protocol.DirectoryWriteRequest) (_ protocol.DirectoryEntry, err error) {
+	name, err := cleanRelative(request.Path, false)
+	if err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	if err := d.lockMutation(ctx); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	defer d.unlockMutation()
+	if err := d.checkTarget(name); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	flags := os.O_WRONLY
+	if request.Append {
+		flags |= os.O_APPEND
+	}
+	// Reject symlinks and special files, then verify the opened descriptor too.
+	info, err := d.root.Lstat(name)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		if request.Offset != nil && *request.Offset != 0 {
+			return protocol.DirectoryEntry{}, errors.New("connector: write offset exceeds file size")
+		}
+		if err := mutationError(ctx); err != nil {
+			return protocol.DirectoryEntry{}, err
+		}
+		if err := d.root.MkdirAll(path.Dir(name), 0o700); err != nil {
+			return protocol.DirectoryEntry{}, err
+		}
+		flags |= os.O_CREATE | os.O_EXCL
+	case err != nil:
+		return protocol.DirectoryEntry{}, err
+	case !info.Mode().IsRegular():
+		return protocol.DirectoryEntry{}, errors.New("connector: range write requires a regular file")
+	}
+	if err := mutationError(ctx); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	file, info, err := d.openRangeFile(name, flags)
+	if err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	offset := info.Size()
+	if request.Offset != nil {
+		offset = *request.Offset
+		if offset > info.Size() {
+			return protocol.DirectoryEntry{}, errors.New("connector: write offset exceeds file size")
+		}
+	}
+	if info.Size() > d.maxWriteBytes || offset > d.maxWriteBytes-int64(len(request.Data)) {
+		return protocol.DirectoryEntry{}, fmt.Errorf("connector: write exceeds %d bytes", d.maxWriteBytes)
+	}
+	if err := mutationError(ctx); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	if request.Append {
+		_, err = file.Write(request.Data)
+	} else {
+		_, err = file.WriteAt(request.Data, offset)
+	}
+	if err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	if err := file.Sync(); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	info, err = file.Stat()
+	if err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	return directoryEntry(name, info), nil
+}
+
+func (d *LocalDirectoryProvider) openRangeFile(name string, flags int) (*os.File, os.FileInfo, error) {
+	file, info, err := d.openVisible(name, flags)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, nil, errors.Join(errors.New("connector: range write requires a regular file"), file.Close())
+	}
+	return file, info, nil
 }
 
 func (d *LocalDirectoryProvider) Delete(relative string) error {
+	return d.delete(context.Background(), relative)
+}
+
+func (d *LocalDirectoryProvider) delete(ctx context.Context, relative string) error {
 	if err := d.initialize(); err != nil {
 		return err
 	}
 	name, err := cleanRelative(relative, false)
 	if err != nil {
+		return err
+	}
+	if err := d.lockMutation(ctx); err != nil {
+		return err
+	}
+	defer d.unlockMutation()
+	if err := d.checkTarget(name); err != nil {
 		return err
 	}
 	info, err := d.root.Lstat(name)
@@ -297,10 +514,17 @@ func (d *LocalDirectoryProvider) Delete(relative string) error {
 	if info.IsDir() {
 		return errors.New("connector: delete does not remove directories")
 	}
+	if err := mutationError(ctx); err != nil {
+		return err
+	}
 	return d.root.Remove(name)
 }
 
 func (d *LocalDirectoryProvider) Move(from, to string, overwrite bool) error {
+	return d.move(context.Background(), from, to, overwrite)
+}
+
+func (d *LocalDirectoryProvider) move(ctx context.Context, from, to string, overwrite bool) error {
 	if err := d.initialize(); err != nil {
 		return err
 	}
@@ -310,6 +534,19 @@ func (d *LocalDirectoryProvider) Move(from, to string, overwrite bool) error {
 	}
 	destination, err := cleanRelative(to, false)
 	if err != nil {
+		return err
+	}
+	if err := d.lockMutation(ctx); err != nil {
+		return err
+	}
+	defer d.unlockMutation()
+	if err := d.checkTarget(source); err != nil {
+		return err
+	}
+	if err := d.checkTarget(destination); err != nil {
+		return err
+	}
+	if err := mutationError(ctx); err != nil {
 		return err
 	}
 	if err := d.root.MkdirAll(path.Dir(destination), 0o700); err != nil {
@@ -323,6 +560,9 @@ func (d *LocalDirectoryProvider) Move(from, to string, overwrite bool) error {
 		if !info.Mode().IsRegular() {
 			return errors.New("connector: non-overwriting move requires a regular file")
 		}
+		if err := mutationError(ctx); err != nil {
+			return err
+		}
 		if err := d.root.Link(source, destination); err != nil {
 			return err
 		}
@@ -331,6 +571,9 @@ func (d *LocalDirectoryProvider) Move(from, to string, overwrite bool) error {
 			return err
 		}
 		return nil
+	}
+	if err := mutationError(ctx); err != nil {
+		return err
 	}
 	return d.root.Rename(source, destination)
 }
@@ -358,7 +601,7 @@ func (d *LocalDirectoryProvider) Import(ctx context.Context, request protocol.Di
 		return protocol.DirectoryEntry{}, fmt.Errorf("connector: import returned HTTP %d", response.StatusCode)
 	}
 	maximum := min(request.Grant.MaximumSize, d.maxWriteBytes)
-	return d.atomicWrite(request.Path, response.Body, maximum, request.Grant.ExpectedSize, request.Grant.ExpectedSHA256, request.Overwrite)
+	return d.atomicWrite(ctx, request.Path, response.Body, maximum, request.Grant.ExpectedSize, request.Grant.ExpectedSHA256, request.Overwrite)
 }
 
 func (d *LocalDirectoryProvider) Export(ctx context.Context, request protocol.DirectoryExportRequest) (protocol.DirectoryExportResponse, error) {
@@ -440,13 +683,12 @@ func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.Di
 	if err != nil {
 		return protocol.DirectoryExportResponse{}, err
 	}
-	file, err := d.root.Open(name)
+	file, info, err := d.openVisible(name, os.O_RDONLY)
 	if err != nil {
 		return protocol.DirectoryExportResponse{}, err
 	}
 	defer file.Close()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() {
+	if !info.Mode().IsRegular() {
 		return protocol.DirectoryExportResponse{}, errors.New("connector: export requires a regular file")
 	}
 	if request.Grant.MaximumSize > 0 && info.Size() > request.Grant.MaximumSize {
@@ -562,20 +804,75 @@ func (d *LocalDirectoryProvider) export(ctx context.Context, request protocol.Di
 	return result, nil
 }
 
-func (d *LocalDirectoryProvider) atomicWrite(relative string, reader io.Reader, maximum, expectedSize int64, expectedHash string, overwrite bool) (protocol.DirectoryEntry, error) {
+func (d *LocalDirectoryProvider) beginStage(ctx context.Context, name string) (*stagedWrite, *os.File, error) {
+	if err := d.lockMutation(ctx); err != nil {
+		return nil, nil, err
+	}
+	defer d.unlockMutation()
+	if err := d.checkTarget(name); err != nil {
+		return nil, nil, err
+	}
+	if err := mutationError(ctx); err != nil {
+		return nil, nil, err
+	}
+	if err := d.root.MkdirAll(path.Dir(name), 0o700); err != nil {
+		return nil, nil, err
+	}
+	// Pin the parent so a concurrent directory move cannot redirect cleanup.
+	parent, err := d.root.OpenRoot(path.Dir(name))
+	if err != nil {
+		return nil, nil, err
+	}
+	parentInfo, err := parent.Stat(".")
+	if err != nil {
+		parent.Close()
+		return nil, nil, err
+	}
+	stage := &stagedWrite{parent: parent, parentInfo: parentInfo, name: ".airlock-" + randomSuffix()}
+	d.stagingMu.Lock()
+	defer d.stagingMu.Unlock()
+	if err := mutationError(ctx); err != nil {
+		parent.Close()
+		return nil, nil, err
+	}
+	file, err := parent.OpenFile(stage.name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		parent.Close()
+		return nil, nil, err
+	}
+	stage.info, err = file.Stat()
+	if err != nil {
+		return nil, nil, errors.Join(err, file.Close(), parent.Remove(stage.name), parent.Close())
+	}
+	d.staging[stage] = struct{}{}
+	return stage, file, nil
+}
+
+func (d *LocalDirectoryProvider) discardStage(stage *stagedWrite) error {
+	d.stagingMu.Lock()
+	defer d.stagingMu.Unlock()
+	defer delete(d.staging, stage)
+	info, err := stage.parent.Lstat(stage.name)
+	if err == nil && os.SameFile(info, stage.info) {
+		err = stage.parent.Remove(stage.name)
+	}
+	return errors.Join(err, stage.parent.Close())
+}
+
+func (d *LocalDirectoryProvider) atomicWrite(ctx context.Context, relative string, reader io.Reader, maximum, expectedSize int64, expectedHash string, overwrite bool) (_ protocol.DirectoryEntry, err error) {
 	name, err := cleanRelative(relative, false)
 	if err != nil {
 		return protocol.DirectoryEntry{}, err
 	}
-	if err := d.root.MkdirAll(path.Dir(name), 0o700); err != nil {
-		return protocol.DirectoryEntry{}, err
-	}
-	temporary := path.Join(path.Dir(name), ".airlock-"+randomSuffix())
-	file, err := d.root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	stage, file, err := d.beginStage(ctx, name)
 	if err != nil {
 		return protocol.DirectoryEntry{}, err
 	}
-	defer d.root.Remove(temporary)
+	defer func() {
+		if stage != nil {
+			err = errors.Join(err, d.discardStage(stage))
+		}
+	}()
 	hasher := sha256.New()
 	if maximum < math.MaxInt64 {
 		reader = io.LimitReader(reader, maximum+1)
@@ -601,19 +898,47 @@ func (d *LocalDirectoryProvider) atomicWrite(relative string, reader io.Reader, 
 	if expectedHash != "" && !strings.EqualFold(expectedHash, hex.EncodeToString(hasher.Sum(nil))) {
 		return protocol.DirectoryEntry{}, errors.New("connector: imported file checksum mismatch")
 	}
+	// Recheck both identities after streaming outside the mutation slot.
+	if err := d.lockMutation(ctx); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	defer d.unlockMutation()
+	if err := d.checkTarget(name); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
+	d.stagingMu.Lock()
+	defer d.stagingMu.Unlock()
+	parentInfo, err := d.root.Stat(path.Dir(name))
+	if err != nil || !os.SameFile(parentInfo, stage.parentInfo) {
+		return protocol.DirectoryEntry{}, errors.New("connector: destination directory changed during write")
+	}
+	info, err := stage.parent.Lstat(stage.name)
+	if err != nil || !os.SameFile(info, stage.info) || info.Size() != written {
+		return protocol.DirectoryEntry{}, errors.New("connector: staging file changed during write")
+	}
+	if err := mutationError(ctx); err != nil {
+		return protocol.DirectoryEntry{}, err
+	}
 	if overwrite {
-		if err := d.root.Rename(temporary, name); err != nil {
+		if err := stage.parent.Rename(stage.name, path.Base(name)); err != nil {
 			return protocol.DirectoryEntry{}, err
 		}
 	} else {
-		if err := d.root.Link(temporary, name); err != nil {
+		if err := stage.parent.Link(stage.name, path.Base(name)); err != nil {
 			return protocol.DirectoryEntry{}, err
 		}
-		if err := d.root.Remove(temporary); err != nil {
+		if err := stage.parent.Remove(stage.name); err != nil {
 			return protocol.DirectoryEntry{}, err
 		}
 	}
-	return d.Stat(name)
+	delete(d.staging, stage)
+	err = stage.parent.Close()
+	stage = nil
+	info, statErr := d.root.Stat(name)
+	if err != nil || statErr != nil {
+		return protocol.DirectoryEntry{}, errors.Join(err, statErr)
+	}
+	return directoryEntry(name, info), nil
 }
 
 func (d *LocalDirectoryProvider) validateGrant(grant protocol.TransferGrant) error {

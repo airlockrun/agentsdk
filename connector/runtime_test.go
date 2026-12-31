@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/airlockrun/agentsdk/connector/protocol"
@@ -253,6 +254,104 @@ func requestRuntime(t *testing.T) *Runtime {
 
 func requestJob() protocol.JobRequest {
 	return protocol.JobRequest{RequestContractVersion: protocol.RequestContractVersion, JobID: "job", AttemptToken: "attempt", IdempotencyID: "request", Kind: protocol.JobKindCommand, Operation: "execute", Mode: protocol.CommandModeUnary, Input: json.RawMessage(`{}`), Deadline: time.Now().Add(time.Minute)}
+}
+
+func TestDirectoryQueuedMutationCancellation(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		kind  protocol.JobKind
+		input string
+	}{
+		{"append", protocol.JobKindDirectoryWrite, `{"path":"file","append":true,"data":"eA=="}`},
+		{"offset", protocol.JobKindDirectoryWrite, `{"path":"file","offset":0,"data":"eA=="}`},
+		{"replace", protocol.JobKindDirectoryWrite, `{"path":"file","overwrite":true,"data":"eA=="}`},
+		{"delete", protocol.JobKindDirectoryDelete, `{"path":"file"}`},
+		{"move", protocol.JobKindDirectoryMove, `{"from":"file","to":"other"}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			if err := os.WriteFile(filepath.Join(root, "file"), []byte("original"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Test(t, func(t *testing.T) {
+				provider := LocalDirectory(root)
+				defer provider.Close()
+				if err := provider.lockMutation(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				defer provider.unlockMutation()
+				directory := directoryRegistration{descriptor: protocol.DirectoryDescriptor{Write: true}, provider: provider}
+				job := protocol.JobRequest{Kind: tt.kind, Input: json.RawMessage(tt.input)}
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() {
+					_, err := new(Runtime).dispatchDirectoryOperation(&executionContext{Context: ctx, job: job}, directory, job)
+					done <- err
+				}()
+				synctest.Wait()
+				cancel()
+				synctest.Wait()
+				select {
+				case err := <-done:
+					if !errors.Is(err, context.Canceled) {
+						t.Fatalf("mutation error = %v", err)
+					}
+				default:
+					t.Fatal("canceled mutation is still waiting for the provider")
+				}
+			})
+			files, err := os.ReadDir(root)
+			if err != nil || len(files) != 1 {
+				t.Fatalf("files after cancellation = %v, %v", files, err)
+			}
+			if body, err := os.ReadFile(filepath.Join(root, "file")); err != nil || string(body) != "original" {
+				t.Fatalf("file after cancellation = %q, %v", body, err)
+			}
+		})
+	}
+}
+
+func TestDirectoryAppendReplay(t *testing.T) {
+	runtime, job := requestRuntime(t), requestJob()
+	provider := LocalDirectory(t.TempDir())
+	t.Cleanup(func() { _ = provider.Close() })
+	runtime.directories["files"] = directoryRegistration{descriptor: protocol.DirectoryDescriptor{Name: "files", Revision: 1, Write: true}, provider: provider}
+	if !slices.Contains(runtime.Manifest().Features, protocol.FeatureDirectoryWriteRangeV1) {
+		t.Fatal("missing range write feature")
+	}
+	job.Kind, job.Operation, job.Revision = protocol.JobKindDirectoryWrite, "files", 1
+	job.Input = json.RawMessage(`{"path":"file","append":true,"data":"eA=="}`)
+	dispatch := func() (json.RawMessage, error) {
+		return runtime.dispatchDirectory(&executionContext{Context: t.Context(), job: job}, job)
+	}
+	first, err := dispatch()
+	if err != nil {
+		t.Fatal(err)
+	}
+	job.AttemptToken = "redelivery"
+	if output, err := dispatch(); err != nil || !bytes.Equal(output, first) {
+		t.Fatalf("replay = %s, %v", output, err)
+	}
+	job.Input = json.RawMessage(`{"path":"file","offset":0,"data":"eA=="}`)
+	if _, err := dispatch(); err == nil {
+		t.Fatal("reused request with different write mode")
+	}
+	job.IdempotencyID = "interrupted"
+	job.Input = json.RawMessage(`{"path":"file","append":true,"data":"eA=="}`)
+	hash, err := idempotencyRequestHash(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.saveIdempotency(runtime.idempotencyPath(job), idempotencyRecord{Version: 2, Status: "indeterminate", Deadline: job.Deadline, RequestHash: hash, ReservedBytes: idempotencyRecordReserve}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dispatch(); err == nil || !strings.Contains(err.Error(), "indeterminate") {
+		t.Fatalf("interrupted append = %v", err)
+	}
+	if entry, err := provider.Stat("file"); err != nil || entry.Size != 1 {
+		t.Fatalf("append result = %+v, %v", entry, err)
+	}
 }
 
 func TestDirectoryOutcomeBoundAtJournalCapacity(t *testing.T) {
@@ -839,7 +938,7 @@ func TestDirectoryExportProgress(t *testing.T) {
 			provider := LocalDirectory(t.TempDir(), LocalDirectoryOptions{HTTPClient: server.Client()})
 			t.Cleanup(func() { _ = provider.Close() })
 			provider.setOrigins([]string{server.URL})
-			if _, err := provider.Write("private.bin", []byte(tt.data), false); err != nil {
+			if _, err := provider.Write(protocol.DirectoryWriteRequest{Path: "private.bin", Data: []byte(tt.data)}); err != nil {
 				t.Fatal(err)
 			}
 			runtime, job := requestRuntime(t), requestJob()

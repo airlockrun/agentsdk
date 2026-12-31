@@ -44,6 +44,12 @@ func TestConnectorDirectoryRoutesAreExact(t *testing.T) {
 		requests = append(requests, r.Method+" "+r.URL.RequestURI())
 		mu.Unlock()
 		switch {
+		case r.Method == http.MethodPatch:
+			var body protocol.DirectoryWriteRequest
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || (!body.Append && (body.Offset == nil || *body.Offset != 0)) {
+				t.Errorf("PATCH payload = %+v, %v", body, err)
+			}
+			http.Error(w, "unsupported method", http.StatusMethodNotAllowed)
 		case strings.HasSuffix(r.URL.Path, "/list"):
 			_, _ = w.Write([]byte(`{"entries":[]}`))
 		case strings.HasSuffix(r.URL.Path, "/read"):
@@ -63,6 +69,12 @@ func TestConnectorDirectoryRoutesAreExact(t *testing.T) {
 	_, _ = handle.Stat(ctx, newConnectorRequest(t), directory, "a b.txt")
 	_, _ = handle.Read(ctx, newConnectorRequest(t), directory, protocol.DirectoryReadRequest{Path: "a b.txt", Offset: 1, Length: 2})
 	_, _ = handle.Write(ctx, newConnectorRequest(t), directory, protocol.DirectoryWriteRequest{Path: "x", Data: []byte("x")})
+	_, _ = handle.Write(ctx, newConnectorRequest(t), directory, protocol.DirectoryWriteRequest{Path: "x", Data: []byte("y"), Overwrite: true})
+	for _, request := range []protocol.DirectoryWriteRequest{{Path: "x", Offset: new(int64)}, {Path: "x", Append: true}, {Path: "x", Append: true, Overwrite: true}} {
+		if _, err := handle.Write(ctx, newConnectorRequest(t), directory, request); err == nil {
+			t.Fatalf("unexpected success for %+v", request)
+		}
+	}
 	_ = handle.Delete(ctx, newConnectorRequest(t), directory, "x")
 	_ = handle.Move(ctx, newConnectorRequest(t), directory, protocol.DirectoryMoveRequest{From: "x", To: "y"})
 	want := []string{
@@ -70,6 +82,9 @@ func TestConnectorDirectoryRoutesAreExact(t *testing.T) {
 		"GET /api/agent/connectors/host/directories/files/stat?path=a+b.txt",
 		"GET /api/agent/connectors/host/directories/files/read?length=2&offset=1&path=a+b.txt",
 		"POST /api/agent/connectors/host/directories/files/write",
+		"POST /api/agent/connectors/host/directories/files/write",
+		"PATCH /api/agent/connectors/host/directories/files/write",
+		"PATCH /api/agent/connectors/host/directories/files/write",
 		"DELETE /api/agent/connectors/host/directories/files/delete",
 		"POST /api/agent/connectors/host/directories/files/move",
 	}

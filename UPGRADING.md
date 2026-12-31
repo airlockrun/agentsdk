@@ -14,6 +14,16 @@ require a validated content reference. Servers without this support cannot
 serve reads to this SDK. The upgraded server accepts unconditional GETs from
 older apps. See [file reads and caching](reference/files.md#file-reads-and-caching).
 
+## v0.19.0
+
+**Connector directory providers.** Replace direct calls to
+`provider.Write(path, data, overwrite)` with
+`provider.Write(protocol.DirectoryWriteRequest{Path: path, Data: data, Overwrite: overwrite})`.
+Update matching interfaces and mocks. Use keyed fields in `DirectoryWriteRequest`
+literals. App calls through `ConnectorHandle.Write` keep the same signature.
+For offset and append writes, deploy PATCH-capable Airlock replicas and rebuild
+and install the connector with this SDK. See [directory writes](reference/connectors.md#directory-writes).
+
 ## v0.18.0
 
 **Go connection calls.** Replace `ConnectionHandle.Request` and
