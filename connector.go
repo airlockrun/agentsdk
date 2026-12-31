@@ -264,7 +264,14 @@ func (h *ConnectorHandle) Read(ctx context.Context, identity connector.Request, 
 
 func (h *ConnectorHandle) Write(ctx context.Context, identity connector.Request, directory connector.Directory, request protocol.DirectoryWriteRequest) (protocol.DirectoryEntry, error) {
 	var result protocol.DirectoryEntry
-	err := h.directoryCall(ctx, identity, directory, "write", request, &result)
+	if err := request.ValidateMode(); err != nil {
+		return result, err
+	}
+	method := http.MethodPost
+	if request.Offset != nil || request.Append {
+		method = http.MethodPatch
+	}
+	err := h.directoryCallMethod(ctx, identity, directory, "write", method, request, &result)
 	return result, err
 }
 

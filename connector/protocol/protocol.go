@@ -24,7 +24,8 @@ const (
 	Major = 2
 	Minor = 0
 
-	FeatureHostedChildV2 = "hosted-child-v2"
+	FeatureHostedChildV2         = "hosted-child-v2"
+	FeatureDirectoryWriteRangeV1 = "directory-write-range-v1"
 
 	// RequestTTL bounds admission identities independently of task execution.
 	RequestTTL = 30 * time.Second
@@ -241,6 +242,19 @@ type DirectoryWriteRequest struct {
 	Path      string `json:"path"`
 	Data      []byte `json:"data"`
 	Overwrite bool   `json:"overwrite"`
+	Offset    *int64 `json:"offset,omitempty"`
+	Append    bool   `json:"append,omitempty"`
+}
+
+// ValidateMode checks the write options independently of the destination file.
+func (r DirectoryWriteRequest) ValidateMode() error {
+	if r.Offset != nil && *r.Offset < 0 {
+		return errors.New("connector: write offset must be non-negative")
+	}
+	if r.Offset != nil && (r.Append || r.Overwrite) || r.Append && r.Overwrite {
+		return errors.New("connector: offset, append and overwrite are mutually exclusive")
+	}
+	return nil
 }
 
 type DirectoryMoveRequest struct {

@@ -216,7 +216,7 @@ func (r *Runtime) Manifest() protocol.Manifest {
 	}
 	manifest := protocol.Manifest{
 		ProtocolMajor: protocol.Major, ProtocolMinor: protocol.Minor,
-		Features: []string{"cancellation", "commands", "directories", protocol.FeatureHostedChildV2, "long-jobs"},
+		Features: []string{"cancellation", "commands", "directories", protocol.FeatureDirectoryWriteRangeV1, protocol.FeatureHostedChildV2, "long-jobs"},
 		Targets:  targets, Interface: iface, InterfaceHash: interfaceHash, ArtifactDigest: artifactDigest, Settings: settings,
 	}
 	if err := protocol.ValidateManifest(manifest); err != nil {
@@ -673,7 +673,7 @@ func (r *Runtime) dispatchDirectoryOperation(ctx *executionContext, directory di
 		if err := strictUnmarshal(job.Input, &request); err != nil {
 			return nil, err
 		}
-		value, err := directory.provider.Write(request.Path, request.Data, request.Overwrite)
+		value, err := directory.provider.write(ctx, request)
 		if err != nil {
 			return nil, err
 		}
@@ -688,7 +688,7 @@ func (r *Runtime) dispatchDirectoryOperation(ctx *executionContext, directory di
 		if err := strictUnmarshal(job.Input, &request); err != nil {
 			return nil, err
 		}
-		if err := directory.provider.Delete(request.Path); err != nil {
+		if err := directory.provider.delete(ctx, request.Path); err != nil {
 			return nil, err
 		}
 		result = struct{}{}
@@ -700,7 +700,7 @@ func (r *Runtime) dispatchDirectoryOperation(ctx *executionContext, directory di
 		if err := strictUnmarshal(job.Input, &request); err != nil {
 			return nil, err
 		}
-		if err := directory.provider.Move(request.From, request.To, request.Overwrite); err != nil {
+		if err := directory.provider.move(ctx, request.From, request.To, request.Overwrite); err != nil {
 			return nil, err
 		}
 		result = struct{}{}
