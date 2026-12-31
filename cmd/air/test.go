@@ -159,7 +159,7 @@ func cmdRemoteTest(args []string) error {
 	if err != nil {
 		return err
 	}
-	client, err := s.client(revision)
+	client, err := s.client(revision, "")
 	if err != nil {
 		return err
 	}

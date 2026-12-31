@@ -19,6 +19,9 @@ import (
 )
 
 func cmdPreview(args []string) error {
+	if len(args) > 0 && (args[0] == "open" || args[0] == "signedurl") {
+		return previewBrowser(args[0], args[1:])
+	}
 	if len(args) > 0 && args[0] == "configuration" {
 		return cmdCandidateConfiguration(args[1:])
 	}

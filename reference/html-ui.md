@@ -422,6 +422,22 @@ agent.RegisterRoute(&agentsdk.Route{
 })
 ```
 
+## WebSockets and Three.js
+
+Apps support WebSockets for bidirectional traffic such as player input and
+shared game state. For ordinary UI updates, use the invalidation stream below.
+
+Register an authenticated `GET` with `agent.RegisterRoute` and `agentsdk.AccessUser`.
+Check the browser's `Origin` against the public app origin (`agent.AgentURL()`)
+before upgrading. Supply an upgrader that follows the response writer's
+`Unwrap()` chain rather than requiring the outer writer to implement
+`http.Hijacker`. Set read and write deadlines. On reconnect, resync the client
+from authoritative server state.
+
+For 3D graphics and games, bundle Three.js with your app's JavaScript and serve
+the bundle with `agent.RegisterStaticAsset`. Render into a responsive canvas,
+updating the renderer size and camera projection when the canvas resizes.
+
 ## Live updates without disrupting work
 
 Declare late-bound topics in `newAgent()` and inject them into the domain
